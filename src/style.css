@@ -199,7 +199,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   --left: max(var(--edge), env(safe-area-inset-left));
   --right: max(var(--edge), env(safe-area-inset-right));
 }
-.hud-vitals, .hud-mission, .hud-nav, .hud-weapon, .boss-hud, .notification, .interact-prompt, .debug {
+.hud-vitals, .hud-nav, .boss-hud, .notification, .interact-prompt, .debug {
   position: absolute;
 }
 .hud-vitals { left: var(--left); top: var(--top); width: clamp(140px, 21vw, 250px); }
@@ -213,20 +213,20 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .meter > i.low { background: var(--pink); }
 .depth { margin-top: 8px; }
 .depth > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 4px; color: #9eacc2; letter-spacing: 0; }
-.hud-mission { left: 50%; top: var(--top); width: min(34vw, 360px); transform: translateX(-50%); text-align: center; padding: 8px; border-top: 1px solid #365364; background: #0a111cbd; }
+.hud-mission { margin-top: 7px; padding: 5px 7px; border-left: 1px solid #3c6579; background: #0a111c9c; }
 .hud-mission strong, .hud-mission small { display: block; }
-.hud-mission strong { font: 700 14px/1.2 system-ui, sans-serif; margin-top: 4px; }
-.hud-mission small { margin-top: 6px; color: #a9bacb; font-size: 9px; }
+.hud-mission strong { font: 650 12px/1.2 system-ui, sans-serif; }
+.hud-mission small { margin-top: 4px; color: #b6c4d6; font-size: 10px; }
 .security-status {
   --signal: #46ff91;
-  display: grid; gap: 4px; width: min(100%, 148px); margin: 6px auto 0;
+  display: flex; align-items: center; gap: 7px; margin-top: 4px;
   color: #b6c4d6; font: 9px var(--mono); letter-spacing: .03em;
 }
 .security-status[data-level="1"] { --signal: #69a5ff; }
 .security-status[data-level="2"] { --signal: #ffb629; }
 .security-status[data-level="3"] { --signal: #ff5277; }
 .security-status b { color: var(--signal); }
-.security-status i { display: block; height: 3px; background: #243248; }
+.security-status i { display: block; flex: 1; min-width: 13px; max-width: 58px; height: 2px; background: #243248; }
 .security-status em { display: block; height: 100%; background: var(--signal); }
 .hud-nav { right: var(--right); top: var(--top); width: 112px; }
 .nav-buttons { display: flex; gap: 3px; }
@@ -242,11 +242,12 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .hud-cyber { display: grid; gap: 2px; margin-top: 6px; color: var(--load-color); font: 9px/1.2 var(--mono); }
 .hud-cyber > div { display: flex; justify-content: space-between; gap: 3px; }
 .hud-cyber .heat { color: #ffcc8a; }
-.boss-hud { top: max(91px, 11vh); left: 50%; width: min(33vw, 340px); transform: translateX(-50%); }
+.boss-hud { top: var(--top); left: 50%; width: clamp(185px, 28vw, 310px); padding: 4px 7px; transform: translateX(-50%); background: #0c111da8; }
+.boss-hud .meter { height: 6px; margin-top: 3px; }
 .boss-hud .hud-kicker { display: flex; justify-content: space-between; }
 .boss-attack { margin-top: 5px; text-align: center; color: #ffacc6; font-size: 10px; }
 .boss-hud .meter > i { background: var(--pink); box-shadow: 0 0 7px #ff238c80; }
-.hud-weapon { left: var(--left); bottom: max(22px, env(safe-area-inset-bottom)); width: clamp(145px, 23vw, 243px); }
+.hud-weapon { position: fixed; left: var(--left); bottom: max(22px, env(safe-area-inset-bottom)); width: clamp(145px, 23vw, 243px); }
 .hud-weapon > button { position: relative; width: 100%; min-height: 41px; border: 1px solid #324257; background: #101827ed; padding: 6px 9px; display: flex; align-items: center; justify-content: space-between; gap: 4px; pointer-events: auto; }
 .hud-weapon > button strong { color: var(--cyan); font-size: 15px; white-space: nowrap; }
 .hud-weapon > button small { position: absolute; left: 4px; bottom: calc(100% + 5px); color: #ffb629; font-size: 9px; }
@@ -290,7 +291,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .rotate span { color: var(--cyan); font-size: 40px; }
 .rotate small { color: #a8c1d9; }
 .touch .hud-weapon > button { min-height: 30px; }
-.touch .hud-weapon { bottom: auto; top: 65px; width: 145px; }
+.touch .hud-weapon { position: static; width: 100%; margin-top: 16px; }
 .touch .hud-skills kbd { display: none; }
 .touch .touch-controls { display: block; }
 .stick {
@@ -470,10 +471,16 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .map-legend span:nth-child(5) { color: #ffb629; }
 .map-legend span:nth-child(6) { color: #a7b3c5; }
 .map-legend span:nth-child(7) { color: #46ff91; }
-.map-legend span:nth-child(8) { color: #69a5ff; }
-.map-legend span:nth-child(9) { color: #ffd670; }
-.map-legend span:nth-child(10) { color: #ff84bd; }
+.map-legend .legend-service { color: #69a5ff; }
+.map-legend .legend-merchant { color: #ffd670; }
+.map-legend .legend-clinic { color: #ff84bd; }
 .map-legend .event-legend { color: #dbb9ff; }
+.map-directory { margin: 9px 0 2px; color: #aec8d9; font-size: 12px; }
+.map-directory summary { width: fit-content; cursor: pointer; }
+.map-directory ul { margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 4px 9px; list-style: none; }
+.map-directory b { color: var(--cyan); font-family: var(--mono); }
+.weapon-spec { color: #b8c6d6; font: 11px/1.45 var(--mono); padding: 2px 4px; }
+.weapon-spec b { color: #e7f2ff; }
 .seed { color: #8392aa; }
 .result-grid { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; border-block: 1px solid #354255; margin: 17px 0 12px; padding: 11px 0; font: 10px var(--mono); color: #afbcd1; }
 .result-grid b { display: block; font-size: 23px; color: var(--cyan); margin-top: 5px; }
@@ -481,7 +488,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .gear-list button { width: 100%; }
 .gear-list p { padding: 0 4px; color: #b4bfd2; font-size: 13px; line-height: 1.4; }
 .inventory-list { margin: 8px 0; }
-.inventory-list div { grid-template-columns: 115px 1fr; }
+.inventory-list div { grid-template-columns: minmax(135px, .7fr) 1fr; }
 
 @media (max-width: 900px) {
   .menu { --frame: calc(100% - 52px); }
@@ -506,8 +513,6 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .hud { --top: max(8px, env(safe-area-inset-top)); }
   .hud-mission { padding: 4px; }
   .hud-mission strong { font-size: 12px; }
-  .boss-hud { top: 81px; }
-  .touch .hud-weapon { top: 49px; }
   .touch .hud-skills span { padding-top: 3px; }
   .hud-vitals .depth { margin-top: 4px; }
 }
@@ -542,7 +547,6 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .implant { min-height: 0; }
 }
 @media (orientation: portrait) {
-  .hud-mission { top: 110px; width: min(88%, 340px); }
   .boss-hud { top: 32%; width: min(66%, 320px); }
 }
 
@@ -568,20 +572,13 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .touch .hud { --edge: 12px; }
   .touch .hud-vitals { width: clamp(150px, 22vw, 190px); }
   .touch .hud-kicker, .touch .hud-skills span, .touch .hud-cyber { font-size: 11px; }
-  .touch .hud-mission {
-    padding: 5px 8px;
-    background: #0a111cdb;
-    border-bottom: 1px solid #29394b;
-  }
-  .touch .hud-mission strong { font-size: 14px; }
+  .touch .hud-mission strong { font-size: 12px; }
   .touch .hud-mission small, .touch .security-status { font-size: 10px; }
-  .touch .hud-weapon { top: max(67px, calc(env(safe-area-inset-top) + 60px)); width: clamp(150px, 24vw, 188px); }
   .touch .hud-weapon > button { padding: 4px 6px; min-height: 34px; }
   .touch .hud-nav { width: 111px; }
   .touch .nav-buttons button { height: 34px; font-size: 18px; }
   .touch .interact-prompt, .touch .notification { font-size: 12px; max-width: 42%; padding: 6px 8px; }
-  .touch .boss-hud { top: max(107px, calc(env(safe-area-inset-top) + 100px)); }
 }
 @media (orientation: landscape) and (max-width: 620px) {
-  .touch .boss-hud { top: max(124px, calc(env(safe-area-inset-top) + 116px)); }
+  .touch .boss-hud { width: min(34vw, 200px); }
 }

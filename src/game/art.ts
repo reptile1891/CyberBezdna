@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { loadActorColors } from './architecture-actors';
 import { ARCHITECTURE_TILES, preloadArchitecture } from './architecture-art';
 import { filterMetroPilot, loadMetroPilot } from './metro-pilot-art';
 import tiles from '../art/metro/tiles.png';
@@ -52,11 +53,10 @@ import dataPropFrames from '../art/data/props.json';
 import dataMotion from '../art/data/motion.png';
 import dataMotionFrames from '../art/data/motion.json';
 
-export function preloadArt(scene: Phaser.Scene, metroPilot = false) {
-  if (metroPilot) {
-    loadMetroPilot(scene);
-    preloadArchitecture(scene);
-  }
+export function preloadArt(scene: Phaser.Scene) {
+  loadMetroPilot(scene);
+  preloadArchitecture(scene);
+  loadActorColors(scene);
   scene.load.image('iron-tiles', ironTiles);
   scene.load.atlas('iron-actors', ironActors, ironActorFrames);
   scene.load.atlas('iron-props', ironProps, ironPropFrames);

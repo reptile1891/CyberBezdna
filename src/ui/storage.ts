@@ -8,7 +8,7 @@ import type { RunCheckpoint, RunRecord } from '../game/checkpoint';
 import { isUnlockableStarter, starterCosts } from '../game/catalog';
 import type { Starter, UnlockableStarter } from '../game/catalog';
 
-export interface Settings extends Mix { shake: boolean; effects: EffectsLevel; quality: 'full' | 'light'; debug: boolean }
+export interface Settings extends Mix { shake: boolean; effects: EffectsLevel; quality: 'full' | 'light'; art: 'authored' | 'classic'; debug: boolean }
 export interface Stats {
   runs: number;
   wins: number;
@@ -25,7 +25,7 @@ export interface Stats {
 
 export const HISTORY_LIMIT = 20;
 
-const settings: Settings = { ...DEFAULT_MIX, shake: true, effects: 'balanced', quality: 'full', debug: false };
+const settings: Settings = { ...DEFAULT_MIX, shake: true, effects: 'balanced', quality: 'full', art: 'authored', debug: false };
 const initialStats: Stats = {
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
   starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: []
@@ -60,6 +60,7 @@ export function loadSettings() {
     saved[bus] = Math.max(0, Math.min(1, value));
   }
   if (saved.effects !== 'reduced' && saved.effects !== 'full') saved.effects = 'balanced';
+  if (saved.art !== 'classic') saved.art = 'authored';
   if (saved.quality !== 'light') saved.quality = 'full';
   return saved;
 }

@@ -51,10 +51,11 @@ export function merchantMarkup(state: MerchantStatus) {
       const item = merchandise(offer);
       const blocked = state.blocked[index];
       const preview = state.previews[index];
-      const icon = offer.kind === 'weapon' ? gearIcon(offer.id) :
-        offer.kind === 'implant' ? gearIcon(`implant-${offer.id}`) : '';
+      const icon = offer.kind === 'weapon' ? gearIcon(offer.id, true) :
+        offer.kind === 'implant' ? gearIcon(`implant-${offer.id}`, true) : '';
       return `<article class="starter-card" data-stock-kind="${offer.kind}" data-stock-id="${offer.id}">
         <small class="gear-label">${icon}${item.group}</small><h3>${item.title}</h3><p>${item.description}</p>
+        ${offer.kind === 'weapon' ? `<div class="weapon-spec">Урон <b>${weapons[offer.id].damage}${weapons[offer.id].pellets > 1 ? ' × ' + weapons[offer.id].pellets : ''}</b> · Магазин <b>${weapons[offer.id].magazine}</b></div>` : ''}
         ${preview ? loadPreview(state.cyber, preview) : ''}
         <button type="button" class="btn primary" data-offer="${index}" ${blocked ? 'disabled' : ''}>
           ${blocked || 'Купить'} <span>${offer.sold ? '' : offer.price + ' кр.'}</span>
@@ -80,7 +81,7 @@ export function clinicMarkup(state: ClinicStatus) {
       'Врач выполнит одну операцию. Цена — часть максимального здоровья до конца экспедиции.'}</p>
     ${cyberSummary(state.cyber)}
     <div class="starter-grid clinic-stock">${state.offers.map((id, index) => `<article class="starter-card ${state.installed === id ? 'selected' : ''}">
-      <small class="gear-label">${gearIcon(`implant-${id}`)}ЭКСПЕРИМЕНТАЛЬНЫЙ ИМПЛАНТ</small><h3>${implants[id].name}</h3><p>${implants[id].text}</p>
+      <small class="gear-label">${gearIcon(`implant-${id}`, true)}ЭКСПЕРИМЕНТАЛЬНЫЙ ИМПЛАНТ</small><h3>${implants[id].name}</h3><p>${implants[id].text}</p>
       ${state.installed ? '' : loadPreview(state.cyber, state.previews[index])}
       <button type="button" class="btn clinic-buy" data-treatment="${id}" ${state.blocked[index] ? 'disabled' : ''}>
         ${state.installed === id ? 'Установлен' : state.blocked[index] || 'Установить'}

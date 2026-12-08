@@ -3,6 +3,28 @@ import type { Metro, Point } from '../game/world';
 import type { Facility } from '../game/facilities';
 import type { ExpeditionEvent } from '../game/expedition-events';
 
+function labelLines(ctx: CanvasRenderingContext2D, value: string, width: number) {
+  const words = value.split(' ');
+  const lines: string[] = [];
+  let row = words.shift() ?? '';
+  while (words.length && lines.length < 1) {
+    if (ctx.measureText(row + ' ' + words[0]).width <= width) row += ' ' + words.shift();
+    else {
+      lines.push(row);
+      row = words.shift()!;
+    }
+  }
+  if (lines.length < 2) {
+    row += words.map(word => ' ' + word).join('');
+    if (ctx.measureText(row).width > width) {
+      while (row && ctx.measureText(row + '…').width > width) row = row.slice(0, -1);
+      row = row.trimEnd() + '…';
+    }
+    lines.push(row);
+  }
+  return lines;
+}
+
 export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false,
   serviceRooms: readonly number[] = [], facilities: readonly Facility[] = [], events: readonly ExpeditionEvent[] = []) {
   const ctx = canvas.getContext('2d')!;
@@ -39,6 +61,12 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     ctx.strokeStyle = color;
     ctx.fillRect(x - w / 2, y - h / 2, w, h);
     ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+    if (large) {
+      ctx.fillStyle = color;
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(room.id.toString().padStart(2, '0'), x - w / 2 + 4, y + h / 2 - 5);
+    }
     if (serviceRooms.includes(room.id)) {
       const size = large ? 8 : 3;
       ctx.fillStyle = '#69a5ff';
@@ -60,7 +88,15 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
       ctx.fillStyle = '#d6dbe9';
       ctx.font = '13px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(room.name, x, y + h / 2 + 13, cell + 9);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#0c111d';
+      const lines = labelLines(ctx, room.name, cell - 8);
+      for (const [index, line] of lines.entries()) {
+        const row = y + h / 2 + 13 + index * 13;
+        ctx.strokeText(line, x, row, cell - 8);
+        ctx.fillText(line, x, row, cell - 8);
+      }
+      ctx.lineWidth = 2;
     }
   }
   for (const room of metro.relays) {

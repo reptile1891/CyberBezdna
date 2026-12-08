@@ -135,11 +135,27 @@ export class View {
           <div class="hud-kicker"><span class="status-pip"></span> БИОСИГНАЛ <strong data-field="health"></strong></div>
           <div class="meter"><i data-field="healthbar"></i></div>
           <div class="hud-kicker depth">ГЛУБИНА <b data-field="depth">−01</b><span data-field="room"></span></div>
-        </div>
-        <div class="hud-mission"><span class="hud-kicker">ЗАДАЧА</span><strong data-field="objective"></strong><small data-field="progress"></small>
-          <div class="security-status" data-field="security" hidden>
-            <span>УГРОЗА <b data-field="threat"></b></span>
-            <i aria-hidden="true"><em data-field="threatbar"></em></i>
+          <div class="hud-mission">
+            <strong data-field="objective"></strong><small data-field="progress"></small>
+            <div class="security-status" data-field="security" hidden>
+              <span>Угроза <b data-field="threat"></b></span>
+              <i aria-hidden="true"><em data-field="threatbar"></em></i>
+            </div>
+          </div>
+          <div class="hud-weapon">
+            <button data-command="swap" aria-label="Сменить оружие"><span class="hud-loadout"><span class="gear-art" data-field="weapon-art" aria-hidden="true"></span><span data-field="weapon"></span></span><strong data-field="ammo"></strong><small data-field="reload"></small></button>
+            <div class="hud-skills">
+              <span><kbd>ПРОБЕЛ</kbd> РЫВОК<i data-field="dash"></i></span>
+              <span><kbd>Q</kbd> ЭМИ<i data-field="ability"></i></span>
+            </div>
+            <div class="hud-pouch" data-field="pouch" hidden>
+              <button type="button" data-command="medkit" title="${consumables.medkit.description}" aria-label="Использовать аптечку">
+                <kbd>Z</kbd><span aria-hidden="true">✚</span><b data-field="medkit">0</b>
+              </button>
+              <button type="button" data-command="jammer" title="${consumables.jammer.description}" aria-label="Использовать глушилку">
+                <kbd>X</kbd><span aria-hidden="true">⌁</span><b data-field="jammer">0</b>
+              </button>
+            </div>
           </div>
         </div>
         <div class="hud-nav">
@@ -153,21 +169,6 @@ export class View {
           </div>
         </div>
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
-        <div class="hud-weapon">
-          <button data-command="swap" aria-label="Сменить оружие"><span class="hud-loadout"><span class="gear-art" data-field="weapon-art" aria-hidden="true"></span><span data-field="weapon"></span></span><strong data-field="ammo"></strong><small data-field="reload"></small></button>
-          <div class="hud-skills">
-            <span><kbd>ПРОБЕЛ</kbd> РЫВОК<i data-field="dash"></i></span>
-            <span><kbd>Q</kbd> ЭМИ<i data-field="ability"></i></span>
-          </div>
-          <div class="hud-pouch" data-field="pouch" hidden>
-            <button type="button" data-command="medkit" title="${consumables.medkit.description}" aria-label="Использовать аптечку">
-              <kbd>Z</kbd><span aria-hidden="true">✚</span><b data-field="medkit">0</b>
-            </button>
-            <button type="button" data-command="jammer" title="${consumables.jammer.description}" aria-label="Использовать глушилку">
-              <kbd>X</kbd><span aria-hidden="true">⌁</span><b data-field="jammer">0</b>
-            </button>
-          </div>
-        </div>
         <div class="interact-prompt" data-field="interaction" hidden></div>
         <div class="notification" data-field="notice" hidden role="status"></div>
         <pre class="debug" data-field="debug" hidden></pre>
@@ -261,6 +262,8 @@ export class View {
         this.settings.shake = input.checked;
       } else if (input.name === 'effects') {
         this.settings.effects = input.value === 'full' || input.value === 'reduced' ? input.value : 'balanced';
+      } else if (input.name === 'art') {
+        this.settings.art = input.value === 'classic' ? 'classic' : 'authored';
       } else if (input.name === 'quality') {
         this.settings.quality = input.value === 'light' ? 'light' : 'full';
       } else if (input.name === 'debug' && input instanceof HTMLInputElement) {
@@ -521,6 +524,7 @@ export class View {
     if (old?.bossPhase !== hud.bossPhase) set('boss-title', hud.bossPhase ? 'ФАЗА ' + hud.bossPhase + (this.run?.metro.biome === 'zero' ? ' / 4' : ' / 3') : 'СМОТРИТЕЛЬ');
     set('bossAttack', hud.bossAttack);
     set('room', hud.room);
+    if (old?.room !== hud.room) this.fields.room.title = hud.room;
     set('progress', hud.progress);
     set('objective', hud.objective);
     this.lastHUD = hud;
@@ -655,9 +659,10 @@ export class View {
         const label = selected ? 'Выбрано' : unlocked ? 'Взять в забег' :
           price === 4 ? 'Открыть за 4 ядра' : 'Открыть за ' + price + ' ядер';
         return `<article class="starter-card ${selected ? 'selected' : ''}">
-          <small class="gear-label">${gearIcon(weapon ? id as WeaponId : 'shard')}${weapon?.type ?? 'Пистолет и запасной ствол'}</small>
+          <small class="gear-label">${gearIcon(weapon ? id as WeaponId : 'shard', true)}${weapon?.type ?? 'Пистолет и запасной ствол'}</small>
           <h3>${weapon?.name ?? 'Стандарт'}</h3>
           <p>${weapon?.description ?? '«Осколок» и один случайный ствол — «Могильщик» или «Нерв».'}</p>
+          ${weapon ? `<div class="weapon-spec">Урон <b>${weapon.damage}${weapon.pellets > 1 ? ' × ' + weapon.pellets : ''}</b> · Магазин <b>${weapon.magazine}</b></div>` : ''}
           <button class="btn ${selected ? '' : 'primary'}" data-action="starter/${id}"
             ${selected || (!unlocked && this.stats.cores < price) ? 'disabled' : ''}>${label}</button>
         </article>`;
@@ -702,7 +707,7 @@ export class View {
       this.open(panel, `<div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2><div class="dialog-actions stack">
         ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);
     } else if (panel === 'settings') {
-      const { shake, effects, quality, debug } = this.settings;
+      const { shake, effects, quality, art, debug } = this.settings;
       const sliders = [['music', 'Музыка'], ['sfx', 'Звуковые эффекты'], ['ambience', 'Окружение']] as const;
       this.open(panel, `<h2>${text.settings}</h2>
         <div class="settings-grid">${sliders.map(([name, label]) => {
@@ -711,6 +716,7 @@ export class View {
         }).join('')}
         <label>Тряска камеры<input name="shake" type="checkbox" ${shake ? 'checked' : ''}></label>
         <label>Интенсивность эффектов<select name="effects"><option value="reduced" ${effects === 'reduced' ? 'selected' : ''}>Низкая</option><option value="balanced" ${effects === 'balanced' ? 'selected' : ''}>Обычная</option><option value="full" ${effects === 'full' ? 'selected' : ''}>Высокая</option></select></label>
+        <label>Оформление новых этажей<select name="art"><option value="authored" ${art === 'authored' ? 'selected' : ''}>Авторское</option><option value="classic" ${art === 'classic' ? 'selected' : ''}>Классическое</option></select></label>
         <label>Графика<select name="quality"><option value="full" ${quality === 'full' ? 'selected' : ''}>Полная</option><option value="light" ${quality === 'light' ? 'selected' : ''}>Облегчённая</option></select></label>
         <label>Диагностика<input name="debug" type="checkbox" ${debug ? 'checked' : ''}></label></div>${close}`);
     } else if (panel === 'controls') {
@@ -718,17 +724,26 @@ export class View {
         `<div><kbd>${key}</kbd><span>${description}</span></div>`).join('')}</div>
         <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${close}`);
     } else if (panel === 'map' && this.run) {
+      const discovered = this.run.metro.rooms.filter(room => room.discovered);
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biomes[this.run.metro.biome].depth}</div><h2>${biomes[this.run.metro.biome].name}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
-        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ ${enemies[biomes[this.run.metro.biome].boss].name}</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span>■ Сервисный терминал</span>' : ''}
-          ${this.run.facilities.length ? '<span>■ Торговец</span><span>■ Клиника</span>' : ''}
+        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ ${enemies[biomes[this.run.metro.biome].boss].name}</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span class="legend-service">■ Сервисный терминал</span>' : ''}
+          ${this.run.facilities.length ? '<span class="legend-merchant">■ Торговец</span><span class="legend-clinic">■ Клиника</span>' : ''}
           ${this.run.eventSites.length ? '<span class="event-legend">● Событие</span>' : ''}</div>
+        <details class="map-directory"><summary>Названия секторов</summary><ul>${discovered.map(room =>
+          `<li><b>${room.id.toString().padStart(2, '0')}</b> ${room.name}</li>`).join('')}</ul></details>
         <div class="map-footer">${close}<small class="seed">SEED ${this.run.seed}</small></div>`);
       drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true, this.run.serviceRooms, this.run.facilities, this.run.eventSites);
     } else if (panel === 'inventory' && this.run) {
       this.open(panel, `<h2>Снаряжение</h2>${cyberSummary(this.run.cyber)}
-        <div class="gear-list">${this.run.gunIds.map((id, i) => `<div>
-          ${button(String(i + 1) + ' · ' + weapons[id].name, 'equip/' + id)}
-          <p>${weapons[id].description}</p></div>`).join('')}</div>
+        <div class="gear-list">${this.run.gunIds.map((id, i) => {
+          const gun = weapons[id];
+          const chosen = this.lastHUD?.weapon === id;
+          return `<div class="starter-card ${chosen ? 'selected' : ''}">
+            <button type="button" class="btn gear-label" aria-pressed="${chosen}" data-action="equip/${id}">
+              ${gearIcon(id, true)}<span>${i + 1} · ${gun.name}</span></button>
+            <div class="weapon-spec">Урон <b>${gun.damage}${gun.pellets > 1 ? ' × ' + gun.pellets : ''}</b> · Магазин <b>${gun.magazine}</b></div>
+            <p>${gun.description}</p></div>`;
+        }).join('')}</div>
         <div class="inventory-list">${[...this.run.implants].map(id => `<div><b class="gear-label" style="color:${implants[id].color}">${gearIcon(`implant-${id}`)}${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);
     }
   }

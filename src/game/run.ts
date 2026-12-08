@@ -39,7 +39,7 @@ import type { EventCost, EventOutcome, EventReward, EventSprite } from './data/e
 import { CALIBRATION_COST } from './cybernetics';
 import { records } from './data/records';
 import type { MobileDisplay } from '../ui/mobile';
-import { metroPilotRequested, worldArtRequested } from '../ui/mobile';
+import { classicArtRequested, metroPilotRequested, worldArtRequested } from '../ui/mobile';
 import { metroPilotTrainBay } from './metro-pilot-decor';
 import { installStation } from './metro-station';
 import type { StationPlacement } from './data/metro-station';
@@ -157,10 +157,11 @@ export class Run extends Phaser.Scene implements RunView {
       (Date.now().toString(36) + '-' + options.seed.toString(36) + '-' + Math.random().toString(36).slice(2));
     this.metro = generateMetro(options.seed, options.checkpoint?.biome ?? options.biome);
     const savedStation = options.checkpoint?.station;
-    const newArt = architectureBiomes.includes(this.metro.biome) && (worldArtRequested ||
-      metroPilotRequested && this.metro.biome === 'metro');
-    this.metroPilot = newArt || (!!savedStation || !!options.checkpoint?.architecture) &&
-      this.textures.exists('metro-pilot-tiles');
+    const requested = worldArtRequested || (metroPilotRequested ? this.metro.biome === 'metro' :
+      !classicArtRequested && options.view.settings.art === 'authored');
+    const newArt = architectureBiomes.includes(this.metro.biome) && requested;
+    const savedArt = !!savedStation || !!options.checkpoint?.architecture;
+    this.metroPilot = savedArt || newArt && (!options.checkpoint || metroPilotRequested || worldArtRequested);
     options.mobile.useMetroPilot(this.metroPilot);
     this.facilities = options.checkpoint ? copyFacilities(options.checkpoint.facilities ?? []) : planFacilities(this.metro);
     for (const room of this.metro.rooms) prepareFacilityRoom(room, this.facilities);
@@ -1482,7 +1483,7 @@ export class Run extends Phaser.Scene implements RunView {
     const exitReady = this.exitReady;
     for (const item of this.loot) {
       if (item.room !== this.room) continue;
-      animateLoot(item, this.elapsed, dt, DISTANCE(item, this.player), item.kind !== 'exit' || exitReady);
+      animateLoot(item, this.elapsed, dt, DISTANCE(item, this.player), item.kind !== 'exit' || exitReady, this.metroPilot);
     }
     this.locateInteraction();
     const nearby = this.nearby;

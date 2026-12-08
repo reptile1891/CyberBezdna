@@ -25,7 +25,9 @@ export function hasClip(clip: string) {
 // A phase of 0–1 plays one sequence. Repeating sequences wrap at whole phases.
 export function animate(sprite: Phaser.GameObjects.Image, clip: string, phase: number, repeat = false, metroPilot = false) {
   const pilot = metroPilot ? pilotClips[clip] : undefined;
-  const { frames, atlas: texture } = pilot ?? clips[clip];
+  const { frames, atlas } = pilot ?? clips[clip];
+  const colors = atlas + '-color';
+  const texture = metroPilot && sprite.scene.textures.exists(colors) ? colors : atlas;
   const progress = repeat ? phase - Math.floor(phase) : Math.max(0, Math.min(1, phase));
   const frame = frames[Math.min(frames.length - 1, Math.floor(progress * frames.length))];
   if (sprite.texture.key !== texture || sprite.frame.name !== frame) {
