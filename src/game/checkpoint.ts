@@ -1,3 +1,5 @@
+import { isBiome } from './biomes';
+import type { IndustryCheckpoint } from './industry';
 import type { BiomeId } from './biomes';
 import { clinicCosts, consumables, enemies, implantIds, implants, weapons } from './catalog';
 import type { ImplantId, Pouch, WeaponId } from './catalog';
@@ -57,6 +59,7 @@ export interface RunCheckpoint {
   cacheDrops?: { roomId: number; weapon: WeaponId }[];
   weaponEffects?: WeaponEffectsCheckpoint;
   security?: SecurityCheckpoint;
+  industry?: IndustryCheckpoint;
   revealedTiles: number[];
   combat: CombatCheckpoint;
   force: ForceCheckpoint;
@@ -91,7 +94,7 @@ function isGun(value: unknown) {
 
 function isEnemy(value: unknown) {
   const e = asObject<EnemyCheckpoint>(value);
-  const maxPhase = e?.kind === 'butcher' ? 2 : 1;
+  const maxPhase = e?.kind === 'butcher' || e?.kind === 'architect' ? 2 : 1;
   return !!e && position(e) && natural(e.id) && inCatalog(e.kind, enemies) &&
     (e.elite === undefined || typeof e.elite === 'boolean') &&
     ['idle', 'chase', 'windup', 'attack', 'recover', 'dead'].some(state => state === e.state) &&
@@ -105,7 +108,7 @@ function isProjectile(value: unknown) {
   const p = asObject<ProjectileCheckpoint>(value);
   return !!p && position(p) && list(p.hit, 32, natural) && typeof p.hostile === 'boolean' &&
     (p.radius === 2 || p.radius === 4) && finite(p.left) && p.left > 0 &&
-    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma' || p.payload === 'corrosion') &&
+    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma' || p.payload === 'corrosion' || p.payload === 'magnetic') &&
     (p.gang === undefined || p.gang === 'thorns' || p.gang === 'frame') &&
     (p.flight === undefined || p.flight === 'return' || p.flight === 'homing') &&
     (p.returning === undefined || typeof p.returning === 'boolean') &&
@@ -124,6 +127,7 @@ function isWeaponEffects(value: unknown) {
   }) && list(effects.wells, MAX_WELLS, item => {
     const well = asObject<WeaponEffectsCheckpoint['wells'][number]>(item);
     return !!well && position(well) && finite(well.left) && well.left > 0 && well.left <= 10 &&
+      (well.magnetic === undefined || typeof well.magnetic === 'boolean') &&
       [well.radius, well.damage, well.pull].every(value => value === undefined || finite(value) && value > 0 && value <= 200);
   }) && (effects.plasma === undefined || list(effects.plasma, MAX_PLASMA, item => {
     const pool = asObject<NonNullable<WeaponEffectsCheckpoint['plasma']>[number]>(item);
@@ -162,7 +166,7 @@ function isFacility(value: unknown) {
 
 export function readCheckpoint(value: unknown): RunCheckpoint | null {
   const c = asObject<RunCheckpoint>(value);
-  if (!c || c.format !== 1 || (c.biome !== undefined && c.biome !== 'metro' && c.biome !== 'slums') || !id(c.id) || !seed(c.seed) || !roomId(c.roomId) || !position(c.player) ||
+  if (!c || c.format !== 1 || (c.biome !== undefined && !isBiome(c.biome)) || !id(c.id) || !seed(c.seed) || !roomId(c.roomId) || !position(c.player) ||
       !finite(c.hp) || c.hp <= 0 || c.hp > 100 || !finite(c.elapsed) || c.elapsed < 0 ||
       ![c.credits, c.cores, c.kills].every(natural) ||
       ![c.aim, c.abilityAt, c.dashAt, c.dashEnd, c.dashDirection, c.protectedUntil].every(finite) ||
@@ -173,6 +177,16 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (c.pouch !== undefined && (!c.pouch || !natural(c.pouch.medkit) || !natural(c.pouch.jammer))) return null;
   if (c.facilities !== undefined &&
       (!list(c.facilities, 2, isFacility) || new Set(c.facilities.map(site => site.kind)).size !== c.facilities.length)) return null;
+  if (c.industry !== undefined) {
+    const field = asObject<IndustryCheckpoint>(c.industry);
+    const machine = (id: unknown) => natural(id) && id < 64;
+    if (c.biome !== 'iron' || !field || !list(field.off, 16, roomId) || !list(field.cells, 64, machine) ||
+        !list(field.cover, MAP_W * MAP_H, n => natural(n) && n < MAP_W * MAP_H) ||
+        !list(field.charge, 64, item => {
+          const charge = asObject<IndustryCheckpoint['charge'][number]>(item);
+          return !!charge && machine(charge.id) && finite(charge.left) && charge.left >= 0 && charge.left <= .701;
+        })) return null;
+  }
   if (c.events !== undefined && (!list(c.events, EVENTS_PER_DIVE, isExpeditionEvent) ||
       new Set(c.events.map(site => site.roomId)).size !== c.events.length ||
       new Set(c.events.map(site => site.id)).size !== c.events.length)) return null;
@@ -201,6 +215,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
 
   if (combat.calibrated !== undefined && typeof combat.calibrated !== 'boolean') return null;
   if (combat.heat !== undefined && (!finite(combat.heat) || combat.heat < 0 || combat.heat > 100)) return null;
+  if (combat.armor !== undefined && (!natural(combat.armor) || combat.armor > 24)) return null;
   if (combat.hitSerial !== undefined && !natural(combat.hitSerial)) return null;
   if (combat.siphonAt !== undefined && (!finite(combat.siphonAt) || combat.siphonAt < 0)) return null;
   if (combat.drones !== undefined && !list(combat.drones, 2, item => {
@@ -220,7 +235,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
 export function isRunRecord(value: unknown): value is RunRecord {
   const r = asObject<RunRecord>(value);
   return !!r && id(r.id) && seed(r.seed) && finite(r.elapsed) && r.elapsed >= 0 &&
-    (r.biome === undefined || r.biome === 'metro' || r.biome === 'slums') &&
+    (r.biome === undefined || isBiome(r.biome)) &&
     natural(r.kills) && natural(r.secured) && natural(r.finishedAt) && r.finishedAt < 8640000000000000 &&
     ['victory', 'evacuation', 'death', 'abandoned'].some(outcome => outcome === r.outcome);
 }

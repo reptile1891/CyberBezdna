@@ -13,5 +13,11 @@ export const shotArt = {
   rift: { flash: 'flash-pulse', scale: 1.43, recoil: 5.2, kick: .004, sparks: 8, color: 0xdb9aff },
   corrosion: { flash: 'flash-plasma', scale: .83, recoil: 2, kick: .0015, sparks: 6, color: 0xb9ff61 },
   boomer: { flash: 'flash-cross', scale: .92, recoil: 2.7, kick: .0015, sparks: 5, color: 0x6eedff },
+  forge: { flash: 'flash-plasma', scale: 1.38, recoil: 4, kick: .0029, sparks: 7, color: 0xff9b54 },
+  rail: { flash: 'flash-pulse', scale: 1.6, recoil: 7, kick: .0048, sparks: 8, color: 0x9deaff },
+  cyclone: { flash: 'flash-cone', scale: .75, recoil: 1.5, kick: .001, sparks: 4, color: 0xffd871 },
+  magnetar: { flash: 'flash-cross', scale: 1.2, recoil: 3, kick: .0021, sparks: 5, color: 0x9da2ff },
+  cutter: { flash: 'flash-cross', scale: .56, recoil: .8, kick: 0, sparks: 1, color: 0x92efff },
+  overloader: { flash: 'flash-plasma', scale: 1.1, recoil: 3.8, kick: .0025, sparks: 5, color: 0xff7048 },
   thermite: { flash: 'flash-plasma', scale: 0.88, recoil: 3, kick: 0.0020, sparks: 6, color: 0xffae76 }
 } satisfies Record<WeaponId, { flash: string; scale: number; recoil: number; kick: number; sparks: number; color: number }>;

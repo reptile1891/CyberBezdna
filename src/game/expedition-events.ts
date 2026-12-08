@@ -1,3 +1,5 @@
+import { ironEvents } from './data/iron-events';
+import { slumEvents } from './data/slum-events';
 import { eventDefinitions, metroEvents } from './data/events';
 import type { EventChoice, EventCost, EventDefinition, EventId, EventOutcome } from './data/events';
 import { isRecordId } from './data/records';
@@ -6,7 +8,7 @@ import type { EnemyId } from './catalog';
 import { randomFrom } from './world';
 import type { Metro } from './world';
 
-export const EVENTS_PER_DIVE = 5;
+export const EVENTS_PER_DIVE = 6;
 
 export interface ExpeditionEvent {
   id: EventId;
@@ -31,9 +33,12 @@ function shuffled<T>(items: readonly T[], random: () => number) {
 export function planEvents(metro: Metro): ExpeditionEvent[] {
   const random = randomFrom(metro.seed ^ 0x3e31f43b);
   const rooms = shuffled(metro.rooms.filter(room => room.kind === 'combat' && !room.relay && !room.safe), random);
-  const pool = metro.biome === 'metro' ? Object.keys(metroEvents) : Object.keys(eventDefinitions).filter(id => !Object.hasOwn(metroEvents, id));
+  if (metro.biome === 'iron' && rooms.length < EVENTS_PER_DIVE) {
+    rooms.push(...metro.relays.slice(0, EVENTS_PER_DIVE - rooms.length));
+  }
+  const pool = metro.biome === 'metro' ? Object.keys(metroEvents) : Object.keys(metro.biome === 'iron' ? ironEvents : slumEvents);
   const ids = shuffled(pool as EventId[], random);
-  return rooms.slice(0, metro.biome === 'metro' ? 3 : EVENTS_PER_DIVE).map((room, index) => {
+  return rooms.slice(0, metro.biome === 'metro' ? 3 : metro.biome === 'slums' ? 5 : EVENTS_PER_DIVE).map((room, index) => {
     const id = ids[index];
     const records = eventDefinitions[id].records;
     const record = records[Math.floor(random() * records.length)];

@@ -1,3 +1,4 @@
+import { ironWeapons, ironImplants, ironEnemies } from './data/iron-gear';
 import { slumWeapons, slumImplants, slumEnemies } from './data/slum-gear';
 
 export const weapons = {
@@ -9,7 +10,7 @@ export const weapons = {
   parasite: { name: 'Паразит', type: 'Заражающий карабин', description: 'Наносит урон с задержкой. При гибели заражённой цели заражение передаётся соседям.', damage: 15, magazine: 10, reload: 1.1, interval: 0.33, pellets: 1, spread: 0.035, speed: 510, range: 310, pierce: 0, bounce: 0, tint: 0x46ff91, payload: 'infection' },
   collapse: { name: 'Коллапс', type: 'Гравитационная пушка', description: 'В месте удара стягивает врагов и наносит урон при схлопывании.', damage: 22, magazine: 3, reload: 1.5, interval: 0.88, pellets: 1, spread: 0, speed: 244, range: 235, pierce: 0, bounce: 0, tint: 0xb495ff, payload: 'gravity' },
   thermite: { name: 'Термит', type: 'Плазменный карабин', description: 'Снаряд оставляет на месте удара горячую зону. Враги внутри получают урон, пока плазма не рассеется.', damage: 14, magazine: 6, reload: 1.35, interval: 0.43, pellets: 1, spread: 0.028, speed: 450, range: 255, pierce: 0, bounce: 0, tint: 0xff934b, payload: 'plasma' },
-  ...slumWeapons
+  ...slumWeapons, ...ironWeapons
 } as const;
 export type WeaponId = keyof typeof weapons;
 export const classicWeapons = ['shard', 'grave', 'nerve', 'prism', 'pulse'] as const satisfies readonly WeaponId[];
@@ -63,7 +64,7 @@ export const implants = {
   coldBus: { name: 'Холодная шина', family: 'Стабилизация', load: 7, color: '#a3dbf2', text: 'Снимает по 3 единицы нагрузки с каждого импланта электроники, суммарно до 18.' },
   heatSink: { name: 'Теплоотвод', family: 'Стабилизация', load: 9, color: '#a3dbf2', text: 'Уменьшает нагрев от ЭМИ на 45% и ускоряет охлаждение.' },
   redline: { name: 'Красная черта', family: 'Перегрузка', load: 23, color: '#ff8b79', text: 'При перегрузке ЭМИ наносит +28 урона и выделяет ещё 8 тепла до охлаждения.' },
-  ...slumImplants
+  ...slumImplants, ...ironImplants
 } as const;
 export type ImplantId = keyof typeof implants;
 export const clinicCosts = { reactor: 26, cascade: 24, phase: 22 } as const satisfies Partial<Record<ImplantId, number>>;
@@ -85,6 +86,6 @@ export const enemies = {
   guard: { name: 'Щитоносец', hp: 95, speed: 44, range: 105, windup: 0.53, recovery: 1.18, damage: 12, radius: 9, tint: 0x9655ff },
   brute: { name: 'Тяжёлый робот', hp: 135, speed: 38, range: 129, windup: 0.72, recovery: 1.40, damage: 16, radius: 10, tint: 0xffb629 },
   warden: { name: 'WARDEN-09', hp: 780, speed: 41, range: 174, windup: 0.75, recovery: 1.35, damage: 17, radius: 15, tint: 0xff238c },
-  ...slumEnemies
+  ...slumEnemies, ...ironEnemies
 } as const;
 export type EnemyId = keyof typeof enemies;

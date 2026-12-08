@@ -7,17 +7,18 @@ import boss from '../audio/music-boss.mp3';
 import safe from '../audio/amb-safe.mp3';
 import tunnel from '../audio/amb-tunnel.mp3';
 import platform from '../audio/amb-platform.mp3';
+import foundry from '../audio/amb-foundry.mp3';
 import danger from '../audio/amb-danger.mp3';
 
 export type Sound = keyof typeof cues;
 type Music = 'menu' | 'explore' | 'combat' | 'boss';
-type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger';
+type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry';
 type Track = Music | Ambience;
 type Bus = 'music' | 'ambience' | 'sfx';
 
 export interface Mix { music: number; ambience: number; sfx: number }
 
-const urls: Record<Track, string> = { menu, explore, combat, boss, safe, tunnel, platform, danger };
+const urls: Record<Track, string> = { menu, explore, combat, boss, safe, tunnel, platform, danger, foundry };
 export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60 };
 const VOICE_LIMIT = 12;
 

@@ -22,7 +22,7 @@ import { gearIcon, gearStyle } from './gear-art';
 
 export interface Hud {
   hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
-  dash: number; ability: number; cyber: CyberProfile; heat: number; credits: number; cores: number; room: string; progress: string;
+  dash: number; ability: number; cyber: CyberProfile; armor: number; heat: number; credits: number; cores: number; room: string; progress: string;
   objective: string; interaction: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
@@ -145,7 +145,7 @@ export class View {
           <div class="hud-kicker cargo">ЯДРА <strong data-field="cores"></strong></div>
           <div class="hud-cyber" data-field="cyber">
             <div>НАГРУЗКА <b data-field="load-value"></b></div>
-            <span data-field="load-band"></span><span class="heat" data-field="heat" hidden></span>
+            <span data-field="load-band"></span><span class="heat" data-field="heat" hidden></span><span data-field="armor" hidden></span>
           </div>
         </div>
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
@@ -300,7 +300,7 @@ export class View {
     const biome = biomes[run.metro.biome];
     this.fields.depth.textContent = biome.depth;
     this.fields['boss-name'].textContent = enemies[biome.boss].name;
-    this.fields['boss-title'].textContent = biome.boss === 'warden' ? 'СМОТРИТЕЛЬ' : 'ХИРУРГ';
+    this.fields['boss-title'].textContent = enemies[biome.boss].name;
     this.result = false;
     this.lastHUD = undefined;
     this.settingsFromPause = false;
@@ -390,7 +390,7 @@ export class View {
     this.open('evacuation', `
       <div class="dialog-kicker">ВХОДНОЙ ШЛЮЗ</div>
       <h2>Завершить экспедицию?</h2>
-      <p>Ты вернёшься на поверхность. Ядер к сохранению — <strong>${this.run.cores}</strong>. Оружие и импланты останутся в метро.</p>
+      <p>Ты вернёшься на поверхность. Ядер к сохранению — <strong>${this.run.cores}</strong>. Оружие и импланты останутся на глубине.</p>
       <div class="dialog-actions">
         <button class="btn primary" data-evacuate>Эвакуироваться${arrow}</button>
         ${button('Продолжить забег', 'close', 'quiet')}
@@ -406,8 +406,10 @@ export class View {
     const secured = this.record(outcome);
     const { elapsed, credits, kills, cores, seed } = this.run;
     const messages = {
-      victory: ['Выход найден', 'Охрана отключена. Экспедиция завершена через выходной шлюз.'],
-      evacuation: ['Эвакуация завершена', 'Ты вернулся на поверхность через входной шлюз.'],
+      victory: run.metro.biome === 'iron'
+        ? ['Эвакуация завершена', 'АРХИТЕКТОР отключён. Ты вернулся с глубины −03 через выходной шлюз.']
+        : ['Выход найден', 'Охрана отключена. Ты эвакуировался через выходной шлюз.'],
+      evacuation: ['Эвакуация завершена', 'Ты вернулся на поверхность и сохранил ядра данных.'],
       death: ['Связь оборвалась', 'Твоё снаряжение осталось на глубине.']
     } as const;
     const [title, description] = messages[outcome];
@@ -477,6 +479,10 @@ export class View {
       this.fields.heat.hidden = hud.heat === 0;
       set('heat', 'НАГРЕВ ' + hud.heat + '%');
     }
+    if (old?.armor !== hud.armor) {
+      this.fields.armor.hidden = hud.armor <= 0;
+      set('armor', 'БРОНЯ ' + hud.armor);
+    }
     if (old?.weapon !== hud.weapon) {
       set('weapon', weapons[hud.weapon].name);
       this.fields['weapon-art'].setAttribute('style', gearStyle(hud.weapon));
@@ -504,7 +510,7 @@ export class View {
       set('threat', Math.max(0, hud.threat) + '% · ' + threatNames[hud.threatLevel]);
       this.fields.threatbar.style.width = Math.max(0, hud.threat) + '%';
     }
-    if (old?.bossPhase !== hud.bossPhase) set('boss-title', hud.bossPhase ? 'ФАЗА ' + hud.bossPhase + ' / 3' : 'СМОТРИТЕЛЬ');
+    if (old?.bossPhase !== hud.bossPhase) set('boss-title', hud.bossPhase ? enemies[biomes[this.run!.metro.biome].boss].name + ' · ФАЗА ' + hud.bossPhase + ' / 3' : 'СМОТРИТЕЛЬ');
     set('bossAttack', hud.bossAttack);
     set('room', hud.room);
     set('progress', hud.progress);
@@ -705,7 +711,7 @@ export class View {
         <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${close}`);
     } else if (panel === 'map' && this.run) {
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biomes[this.run.metro.biome].depth}</div><h2>${biomes[this.run.metro.biome].name}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
-        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ ${this.run.metro.biome === 'slums' ? 'Мясник' : 'Смотритель'}</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span>■ Сервисный терминал</span>' : ''}
+        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ ${enemies[biomes[this.run.metro.biome].boss].name}</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span>■ Сервисный терминал</span>' : ''}
           ${this.run.facilities.length ? '<span>■ Торговец</span><span>■ Клиника</span>' : ''}
           ${this.run.eventSites.length ? '<span class="event-legend">● Событие</span>' : ''}</div>
         <div class="map-footer">${close}<small class="seed">SEED ${this.run.seed}</small></div>`);

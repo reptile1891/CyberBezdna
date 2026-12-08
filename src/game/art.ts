@@ -19,7 +19,19 @@ import slumPropFrames from '../art/slums/props.json';
 import slumMotion from '../art/slums/motion.png';
 import slumMotionFrames from '../art/slums/motion.json';
 
+import ironTiles from '../art/iron/tiles.png';
+import ironActors from '../art/iron/actors.png';
+import ironActorFrames from '../art/iron/actors.json';
+import ironProps from '../art/iron/props.png';
+import ironPropFrames from '../art/iron/props.json';
+import ironMotion from '../art/iron/motion.png';
+import ironMotionFrames from '../art/iron/motion.json';
+
 export function preloadArt(scene: Phaser.Scene) {
+  scene.load.image('iron-tiles', ironTiles);
+  scene.load.atlas('iron-actors', ironActors, ironActorFrames);
+  scene.load.atlas('iron-props', ironProps, ironPropFrames);
+  scene.load.atlas('iron-motion', ironMotion, ironMotionFrames);
   scene.load.image('metro-tiles', tiles);
   scene.load.image('slum-tiles', slumTiles);
   scene.load.atlas('slum-actors', slumActors, slumActorFrames);
@@ -33,7 +45,7 @@ export function preloadArt(scene: Phaser.Scene) {
 }
 
 export function usePixelFiltering(scene: Phaser.Scene) {
-  for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion']) {
+  for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion', 'iron-tiles', 'iron-actors', 'iron-props', 'iron-motion']) {
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
 }

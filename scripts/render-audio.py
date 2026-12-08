@@ -188,6 +188,31 @@ def render_fx():
     add('butcher-sweep', .85, combine((0,.81,report(.38,105,.51,640)),(.02,.7,grain(.45,300,4500,.23,.041))),.21,3)
     add('butcher-tech', .84, combine((0,.69,tone(.54,468,120,.27,'fm')),(.17,.71,report(.45,91,.58,313))),.33,3)
     add('slum-clash', .62, combine((0,.54,grain(.19,530,5300,.07)),(.021,.68,tone(.21,351,187,.067,'metal'))),.08)
+    add('gun-forge', .86, combine((0,.93,report(.34,115,.46,780)),(.03,.72,grain(.56,680,5100,.21,.03))),.15,3)
+    add('gun-rail', 1.0, combine((0,.93,report(.47,172,.72,1100)),(.008,.58,tone(.27,1380,230,.12,'square')),(.07,.62,report(.60,56,.56,323))),.18,3)
+    add('gun-cyclone', .61, combine((0,.87,report(.18,119,.30,940)),(.047,.6,tone(.14,451,295,.04,'metal'))),.058,2)
+    add('gun-magnetar', .73, combine((0,.72,tone(.36,260,86,.19,'fm')),(.03,.82,report(.32,182,.41,866))),.13,3)
+    add('gun-cutter', .36, combine((0,.77,tone(.18,147,168,.065,'fm')), (.01,.44,grain(.13,1150,4800,.055))),.13,2)
+    add('gun-overloader', .82, combine((0,.73,report(.31,77,.53,810)),(.02,.77,tone(.33,377,159,.13,'square'))),.14,3)
+    add('mill-weld', .67, combine((0,.83,grain(.43,950,4800,.20,.02)),(.03,.51,tone(.27,389,192,.1,'fm'))),.24)
+    add('mill-press', .87, combine((0,.89,report(.44,56,.73,315)),(.011,.64,tone(.21,167,105,.085,'metal'))),.24,2)
+    add('mill-repair', .54, combine((0,.67,tone(.21,349,390,.07,'fm')),(.11,.65,tone(.2,580,690,.08,'sine'))),.23)
+    add('mill-servos', .63, combine((0,.71,grain(.23,310,3500,.13)),(.12,.67,tone(.19,482,192,.07,'metal'))),.19)
+    add('mill-magnet', .68, combine((0,.75,tone(.38,91,208,.19,'fm')),(.16,.52,tone(.28,452,75,.08,'square'))),.29,2)
+    add('mill-laser', .82, combine((0,.74,tone(.31,1420,200,.12,'fm')), (.041,.66,report(.44,77,.55,545))),.22,2)
+    add('mill-crush', .70, combine((0,.55,grain(.30,220,2350,.12)),(.038,.69,report(.31,87,.48,615))),.18,2)
+    add('mill-cast', .60, combine((0,.68,tone(.38,238,357,.11,'metal')), (.16,.64,grain(.24,420,4800,.12))),.21)
+    add('mill-alarm', .57, combine((0,.78,tone(.21,364,380,.12,'triangle')), (.25,.70,tone(.23,468,457,.13,'triangle'))),.58,2)
+    add('mill-steam', .58, grain(.69,430,4800,.28,.05),.38)
+    add('mill-grid', .65, combine((0,.6,tone(.41,133,106,.17,'fm')), (.03,.84,grain(.37,1500,5900,.16))),.26)
+    add('mill-explode', .91, combine((0,.96,report(.55,72,.72,402)), (.08,.73,grain(.48,320,5300,.22))),.22,3)
+    add('architect-entry', .89, combine((0,.68,tone(.83,46,74,.45,'fm')), (.16,.83,report(.7,69,.65,478)), (.36,.68,tone(.61,249,75,.29,'metal'))),.45,3)
+    add('architect-wind', .62, combine((0,.75,tone(.68,88,269,.35,'fm')), (.17,.55,grain(.53,350,2300,.25))),.51,2)
+    add('architect-ray', .91, combine((0,.86,report(.55,79,.62,903)), (.03,.73,tone(.5,1036,187,.23,'fm'))),.28,3)
+    add('architect-slam', .92, combine((0,.89,report(.64,52,.73,323)), (.15,.58,report(.38,103,.5,632))),.30,3)
+    add('architect-build', .81, combine((0,.70,tone(.56,254,508,.26,'metal')), (.11,.70,grain(.37,603,4700,.17)), (.38,.6,tone(.3,629,106,.14,'square'))),.36,3)
+    add('architect-surge', .90, combine((0,.64,tone(.69,315,833,.33,'fm')), (.145,.85,report(.66,63,.68,454)), (.37,.66,grain(.38,631,5400,.17))),.47,3)
+    add('architect-break', .99, combine((0,.95,report(.73,48,.75,570)), (.17,.83,grain(.82,420,5050,.35)), (.37,.81,report(.65,60,.66,361)), (.73,.62,tone(.72,734,63,.28,'metal'))),.64,3)
     gutter = np.zeros(round(RATE * .076))
     bank = [gutter]
     index = {}
@@ -260,6 +285,14 @@ def ambience(name):
         place(a,6.1,rail,.28,.34,[(.35,.20)])
         place(a,8.4,steel(),.24,-.35,[(.29,.34)])
         place(a,2.9,relay(),.18,.40,[(.31,.27)])
+    elif name=='foundry':
+        rotor = (np.sin(TAU*62*t) + .36*np.sin(TAU*124*t)) * (.018 + .012*np.sin(TAU*t/2))
+        a += rotor[:,None]
+        for index, moment in enumerate([.85, 3.48, 6.26, 9.17]):
+            side = -.49 if index%2 else .48
+            place(a,moment,tone(.75,60,45,.28,'drive',.037),.15,side,[(.19,.24),(.48,.13)])
+            place(a,moment+.28,grain(.91,310,3800,.36,.15),.13,-side)
+        place(a,11.1,steel(),.16,-.36,[(.33,.22)])
     else:
         place(a,1.3,steel(),.27,-.41,[(.33,.24)])
         for s in [3.8,4.7,9.1]:
@@ -342,6 +375,6 @@ def render_music():
 
 if __name__ == '__main__':
     render_fx()
-    for zone in ['safe','tunnel','platform','danger']:
+    for zone in ['safe','tunnel','platform','danger','foundry']:
         encode('amb-'+zone,ambience(zone),'72k')
     render_music()

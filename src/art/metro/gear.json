@@ -57,7 +57,28 @@
     "implant-orbitStep": {"frame": {"x": 145, "y": 177, "w": 16, "h": 16}},
     "implant-ionFangs": {"frame": {"x": 163, "y": 177, "w": 16, "h": 16}},
     "implant-glitch": {"frame": {"x": 1, "y": 195, "w": 16, "h": 16}},
-    "implant-emergencyNano": {"frame": {"x": 19, "y": 195, "w": 16, "h": 16}}
+    "implant-emergencyNano": {"frame": {"x": 19, "y": 195, "w": 16, "h": 16}},
+    "forge": {"frame": {"x": 1, "y": 213, "w": 44, "h": 24}},
+    "rail": {"frame": {"x": 48, "y": 213, "w": 44, "h": 24}},
+    "cyclone": {"frame": {"x": 95, "y": 213, "w": 44, "h": 24}},
+    "magnetar": {"frame": {"x": 142, "y": 213, "w": 44, "h": 24}},
+    "cutter": {"frame": {"x": 1, "y": 238, "w": 44, "h": 24}},
+    "overloader": {"frame": {"x": 48, "y": 238, "w": 44, "h": 24}},
+    "implant-heatValve": {"frame": {"x": 1, "y": 264, "w": 15, "h": 15}},
+    "implant-slagLining": {"frame": {"x": 18, "y": 264, "w": 15, "h": 15}},
+    "implant-induction": {"frame": {"x": 35, "y": 264, "w": 15, "h": 15}},
+    "implant-magneticBoot": {"frame": {"x": 52, "y": 264, "w": 15, "h": 15}},
+    "implant-lanceCoil": {"frame": {"x": 69, "y": 264, "w": 15, "h": 15}},
+    "implant-slagFall": {"frame": {"x": 86, "y": 264, "w": 15, "h": 15}},
+    "implant-boilerHeart": {"frame": {"x": 103, "y": 264, "w": 15, "h": 15}},
+    "implant-kilovolt": {"frame": {"x": 120, "y": 264, "w": 15, "h": 15}},
+    "implant-forgePlate": {"frame": {"x": 137, "y": 264, "w": 15, "h": 15}},
+    "implant-bunker": {"frame": {"x": 154, "y": 264, "w": 15, "h": 15}},
+    "implant-weldSwarm": {"frame": {"x": 171, "y": 264, "w": 15, "h": 15}},
+    "implant-droneMagnet": {"frame": {"x": 1, "y": 280, "w": 15, "h": 15}},
+    "implant-quench": {"frame": {"x": 18, "y": 280, "w": 15, "h": 15}},
+    "implant-chainFuse": {"frame": {"x": 35, "y": 280, "w": 15, "h": 15}},
+    "implant-anchorBus": {"frame": {"x": 52, "y": 280, "w": 15, "h": 15}}
   },
-  "meta": {"size": {"w": 190, "h": 212}}
+  "meta": {"size": {"w": 190, "h": 306}}
 }

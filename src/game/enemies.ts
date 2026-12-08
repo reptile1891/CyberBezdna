@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { animate } from './animation';
 import { biomes } from './biomes';
+import { ironEnemies } from './data/iron-gear';
 import { gangs } from './data/slum-gear';
 import { enemies } from './catalog';
 import type { EnemyId } from './catalog';
@@ -39,6 +40,7 @@ export interface ForceCheckpoint {
 }
 
 const TAU = Math.PI * 2;
+const ironLineup: readonly EnemyId[] = ['welder', 'breaker', 'repair', 'assembler', 'magnetGuard', 'laserDeck', 'disposer', 'replicator'];
 const slumLineup: readonly EnemyId[] = ['samurai', 'bandit', 'runner', 'smuggler', 'psycho', 'merc'];
 const gangOf = (kind: EnemyId) => kind in gangs ? gangs[kind as keyof typeof gangs] : undefined;
 const butcherArc = (phase: number) => 70 + 11 * phase;
@@ -50,8 +52,14 @@ const reinforcementTypes: readonly (readonly EnemyId[])[] = [
 const eliteHealth = (base: number, elite?: boolean) => elite ? Math.ceil(base * 1.35) : base;
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-const gaitRate: Record<EnemyId, number> = { cyborg: 2.8, gunner: 2.3, sniper: 1.65, guard: 1.35, brute: 1.45, drone: 3.2, warden: 1.45, samurai: 2.8, bandit: 1.8, runner: 2, smuggler: 1.7, psycho: 3.2, merc: 1.35, turret: 1.2, butcher: 1.4 };
-const collapseTime = (enemy: Enemy) => enemy.kind === 'butcher' ? 1.5 : enemy.kind === 'warden' ? 1.12 : 0.55;
+const gaitRate: Record<EnemyId, number> = { cyborg: 2.8, gunner: 2.3, sniper: 1.65, guard: 1.35, brute: 1.45, drone: 3.2, warden: 1.45, samurai: 2.8, bandit: 1.8, runner: 2, smuggler: 1.7, psycho: 3.2, merc: 1.35, turret: 1.2, butcher: 1.4, welder: 1.6, breaker: 1.3, repair: 2.8, assembler: 2.3, magnetGuard: 1.4,
+  laserDeck: 1.1, disposer: 2.4, replicator: 1.8, ironMite: 3.1, ironSentry: 1, architect: 1.18 };
+const collapseTime = (enemy: Enemy) => enemy.kind === 'architect' ? 2.15 : enemy.kind === 'butcher' ? 1.5 : enemy.kind === 'warden' ? 1.12 : 0.55;
+const coastRadius = (enemy: Enemy) => enemy.kind === 'architect' ? 78 : enemy.kind === 'breaker' ? 58 : 48;
+const ironRay = (enemy: Enemy) => enemy.kind === 'welder' || enemy.kind === 'laserDeck' ||
+  (enemy.kind === 'architect' && enemy.attack === 0);
+const surgeRadius = 47;
+
 const wardenAttacks = ['', 'laser-', 'drone-'];
 const wardenFan = [
   [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54],
@@ -73,6 +81,8 @@ export class EnemyForce {
   constructor(private readonly scene: Phaser.Scene, private readonly metro: Metro, private readonly hooks: {
     launch: (origin: Point, spec: ShotSpec) => void;
     hurt: (amount: number) => void;
+    pullPlayer: (dx: number, dy: number) => void;
+    collapseCover: (at: Point, radius: number) => void;
     rivalHit: (target: Target, amount: number) => void;
     infected: (enemyId: number) => boolean;
     beam: (a: Point, b: Point, tint: number) => void;
@@ -110,7 +120,7 @@ export class EnemyForce {
   private spawn(kind: EnemyId, point: Point, room: Room, elite = false) {
     const def = enemies[kind];
     const sprite = this.scene.add.image(point.x, point.y,
-      this.scene.textures.get('actors').has(kind) ? 'actors' : 'slum-actors', kind)
+      Object.hasOwn(ironEnemies, kind) ? 'iron-actors' : this.scene.textures.get('actors').has(kind) ? 'actors' : 'slum-actors', kind)
       .setDepth(10);
     const enemy: Enemy = {
       id: this.nextId++, kind, room, elite, gang: gangOf(kind), x: point.x, y: point.y, hp: eliteHealth(def.hp, elite), radius: def.radius,
@@ -125,9 +135,9 @@ export class EnemyForce {
     if (room.kind === 'boss') composition.push(biomes[this.metro.biome].boss);
     if (room.kind === 'combat' && !room.safe) {
       const size = room.distance > 3 ? 5 : room.distance > 1 ? 4 : 3;
-      const table = this.metro.biome === 'slums' ? slumLineup : lineup;
+      const table = this.metro.biome === 'iron' ? ironLineup : this.metro.biome === 'slums' ? slumLineup : lineup;
       for (let i = 0; i < size; i++) {
-        const tier = room.distance > 2 ? 6 : room.distance > 1 ? 5 : 3;
+        const tier = room.distance > 2 ? table.length : room.distance > 1 ? 5 : 3;
         composition.push(table[(room.style + i * (i + 1) / 2) % tier]);
       }
       const introduction = this.encounters.indexOf(room);
@@ -137,14 +147,14 @@ export class EnemyForce {
         composition[2] = 'bandit';
       }
     }
-    const sector = composition.map((kind, i) => this.spawn(kind,
+    const sector = composition.slice(0, room.kind === 'boss' ? 1 : room.spawns.length).map((kind, i) => this.spawn(kind,
       room.kind === 'boss' ? center(room) : room.spawns[i], room));
     this.sectors.set(room.id, sector);
     return sector;
   }
 
   reinforce(points: readonly Point[], stage: number) {
-    const lineup = this.metro.biome === 'slums' ? [slumLineup[stage], slumLineup[stage + 3]] : reinforcementTypes[stage];
+    const lineup = this.metro.biome === 'iron' ? [ironLineup[stage + 2], ironLineup[stage + 5]] : this.metro.biome === 'slums' ? [slumLineup[stage], slumLineup[stage + 3]] : reinforcementTypes[stage];
     if (lineup) this.deploy(points, lineup, stage === 2);
   }
 
@@ -197,7 +207,7 @@ export class EnemyForce {
     }
     enemy.hp = Math.max(0, enemy.hp - applied);
     enemy.flashUntil = time + 0.095;
-    if (knock && enemy.kind !== 'warden' && enemy.kind !== 'butcher') {
+    if (knock && enemy.kind !== biomes[this.metro.biome].boss) {
       const power = 88;
       const length = Math.hypot(knock.x, knock.y) || 1;
       enemy.knockX = -knock.x / length * power;
@@ -267,7 +277,107 @@ export class EnemyForce {
     return !blocked(this.metro, enemy.x + dx, enemy.y + dy, 8);
   }
 
+  private repairTarget(source: Enemy) {
+    return this.active.find(ally => ally !== source && ally.hp > 0 && ally.hp < eliteHealth(enemies[ally.kind].hp, ally.elite) - 7 &&
+      ally.kind !== 'architect' && distance(source, ally) < 112 && canSee(this.metro, source, ally));
+  }
+
+  private manufacture(source: Enemy, kind: 'ironMite' | 'ironSentry', count: number) {
+    let remaining = Math.min(count, 7 - this.alive, 3 - this.active.filter(other =>
+      other.hp > 0 && (other.kind === 'ironMite' || other.kind === 'ironSentry')).length);
+    let made = false;
+    for (const [dx, dy] of dronePorts) {
+      if (remaining <= 0) break;
+      const point = { x: source.x + dx, y: source.y + dy };
+      if (blocked(this.metro, point.x, point.y, 8) ||
+          this.active.some(other => other.hp > 0 && distance(point, other) < 16)) continue;
+      const unit = this.spawn(kind, point, source.room);
+      this.active.push(unit);
+      this.sectors.get(source.room.id)!.push(unit);
+      remaining--;
+      made = true;
+    }
+    return made;
+  }
+
+  private industrialStrike(enemy: Enemy, player: Point) {
+    const { kind, angle, attack } = enemy;
+    const def = enemies[kind];
+    const hit = (radius: number, power = def.damage) => {
+      if (distance(enemy, player) < radius && canSee(this.metro, enemy, player)) this.harm(player, power);
+    };
+    switch (kind) {
+      case 'welder':
+      case 'laserDeck':
+        this.hooks.sound(kind === 'welder' ? 'mill-weld' : 'mill-laser');
+        this.laser(enemy, player, def.damage, kind === 'welder' ? 16 : 11);
+        return;
+      case 'breaker':
+      case 'disposer': {
+        const radius = coastRadius(enemy);
+        this.hooks.sound(kind === 'breaker' ? 'mill-press' : 'mill-crush');
+        this.hooks.ring(enemy, def.tint, radius);
+        if (kind === 'breaker') this.hooks.collapseCover(enemy, radius);
+        hit(radius);
+        return;
+      }
+      case 'repair': {
+        const target = this.repairTarget(enemy);
+        this.hooks.sound('mill-repair');
+        if (target) {
+          target.hp = Math.min(eliteHealth(enemies[target.kind].hp, target.elite), target.hp + 27);
+          this.hooks.beam(enemy, target, 0x84f8d7);
+          this.hooks.ring(target, 0x84f8d7, 18);
+        } else this.fire(enemy, angle, def.damage, 175);
+        return;
+      }
+      case 'assembler':
+      case 'replicator':
+        this.hooks.sound(kind === 'assembler' ? 'mill-servos' : 'mill-cast');
+        if (!this.manufacture(enemy, kind === 'assembler' ? 'ironSentry' : 'ironMite', kind === 'assembler' ? 1 : 2)) {
+          this.fire(enemy, angle, def.damage, 210, true);
+        }
+        return;
+      case 'magnetGuard':
+        this.hooks.sound('mill-magnet');
+        this.hooks.ring(enemy, def.tint, def.range);
+        if (distance(enemy, player) < def.range && canSee(this.metro, enemy, player)) {
+          const direction = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+          this.hooks.pullPlayer(Math.cos(direction) * 47, Math.sin(direction) * 47);
+          hit(49);
+        }
+        return;
+      case 'ironSentry':
+        this.hooks.sound('mill-servos', 1.25);
+        this.fire(enemy, angle, def.damage, 246);
+        return;
+      case 'ironMite':
+        this.hooks.sound('mill-crush', 1.61);
+        hit(34);
+        return;
+      case 'architect':
+        if (attack === 0) {
+          this.hooks.sound('architect-ray');
+          this.laser(enemy, player, def.damage + enemy.attackPhase * 3, 15);
+        } else if (attack === 1) {
+          this.hooks.sound('architect-slam');
+          this.hooks.ring(enemy, def.tint, coastRadius(enemy));
+          hit(coastRadius(enemy));
+        } else if (enemy.attackPhase === 1) {
+          this.hooks.sound('architect-build');
+          this.manufacture(enemy, 'ironMite', 2);
+          for (const offset of [-.35, 0, .35]) this.fire(enemy, angle + offset, 16, 175, true);
+        } else {
+          this.hooks.sound('architect-surge');
+          this.hooks.ring(enemy.laserEnd, 0xff743e, surgeRadius);
+          if (distance(enemy.laserEnd, player) < surgeRadius) this.harm(player, 34);
+          for (let i = 0; i < 10; i++) this.fire(enemy, angle + i * TAU / 10, 15, 173, true);
+        }
+    }
+  }
+
   private strike(enemy: Enemy, player: Point, dt: number) {
+    if (Object.hasOwn(ironEnemies, enemy.kind)) { this.industrialStrike(enemy, player); return; }
     const def = enemies[enemy.kind];
     const angle = enemy.angle;
     const ranged = ['gunner', 'guard', 'brute', 'bandit', 'merc', 'turret'].includes(enemy.kind) ||
@@ -382,7 +492,7 @@ export class EnemyForce {
     this.ground.clear();
     this.tell.clear();
     this.bars.clear();
-    if (this.sector && (this.sector.kind === 'boss' || this.metro.biome === 'slums')) this.removeDestroyedDrones(this.sector, time);
+    if (this.sector && (this.sector.kind === 'boss' || this.metro.biome !== 'metro')) this.removeDestroyedDrones(this.sector, time);
     if (this.alive) this.flow.update(this.metro, player, time);
 
     for (const enemy of this.active) {
@@ -396,11 +506,11 @@ export class EnemyForce {
       const target = this.opponent(enemy, player);
       const range = distance(enemy, target);
       const ratio = enemy.hp / def.hp;
-      const phase = enemy.kind === 'butcher' ? (ratio < .32 ? 2 : ratio < .67 ? 1 : 0) :
+      const phase = (enemy.kind === 'butcher' || enemy.kind === 'architect') ? (ratio < .32 ? 2 : ratio < .67 ? 1 : 0) :
         enemy.kind === 'warden' && ratio < .45 ? 1 : 0;
       const seen = range < 268 && canSee(this.metro, enemy, target);
       if (phase > enemy.phase) {
-        this.hooks.sound('warden-phase', enemy.kind === 'butcher' ? 0.73 : 1);
+        this.hooks.sound(enemy.kind === 'architect' ? 'architect-surge' : 'warden-phase', enemy.kind === 'butcher' ? 0.73 : 1);
         this.hooks.ring(enemy, 0xff238c, 90);
         enemy.phase = phase;
         enemy.visual.phaseAt = time;
@@ -415,10 +525,17 @@ export class EnemyForce {
       if (enemy.state === 'recover' && time >= enemy.until) enemy.state = 'chase';
       if (enemy.state === 'chase') {
         enemy.angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
-        if (range <= def.range && seen) {
+        const breakerHit = enemy.kind === 'breaker' && range < 120 &&
+          blocked(this.metro, enemy.x + Math.cos(enemy.angle) * 19, enemy.y + Math.sin(enemy.angle) * 19);
+        if ((range <= def.range && seen) || breakerHit) {
           enemy.state = 'windup';
           enemy.until = time + def.windup * (phase ? 0.72 : 1);
           enemy.attackPhase = phase;
+          if (enemy.kind === 'architect' && phase > 0 && enemy.attack === 1) enemy.attack = 2;
+          if (enemy.kind === 'architect') {
+            enemy.laserEnd = { x: target.x, y: target.y };
+            this.hooks.sound('architect-wind', 1 + phase * .11);
+          }
           enemy.lockAt = enemy.until - (enemy.attack === 1 ? 0.40 : 0.30);
           if (enemy.kind === 'warden' || enemy.kind === 'butcher') this.hooks.sound('warden-charge', enemy.kind === 'butcher' ? 0.76 + phase * 0.12 : phase ? 1.24 : 1);
         } else {
@@ -433,11 +550,12 @@ export class EnemyForce {
         }
       }
       if (enemy.state === 'windup') {
-        if (enemy.kind === 'warden' && enemy.attack !== 2 && seen && time < enemy.lockAt) {
+        if ((enemy.kind === 'warden' && enemy.attack !== 2 || enemy.kind === 'architect' && enemy.attack === 0) &&
+            seen && time < enemy.lockAt) {
           enemy.angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
         }
-        if (enemy.kind === 'sniper' || enemy.kind === 'runner' || (enemy.kind === 'warden' && enemy.attack === 1)) {
-          this.trace(enemy, enemy.angle, 330);
+        if (ironRay(enemy) || enemy.kind === 'sniper' || enemy.kind === 'runner' || (enemy.kind === 'warden' && enemy.attack === 1)) {
+          this.trace(enemy, enemy.angle, enemy.kind === 'welder' ? 110 : 330);
         }
         if (time >= enemy.until) {
           enemy.state = 'attack';
@@ -456,7 +574,8 @@ export class EnemyForce {
         if (time >= enemy.until) {
           enemy.state = 'recover';
           if (enemy.kind === 'butcher') enemy.attack = (enemy.attack + 1) % (phase ? 3 : 2);
-          enemy.until = time + def.recovery * (enemy.kind === 'butcher' ? 1 - phase * 0.18 : phase ? 0.60 : 1);
+          if (enemy.kind === 'architect') enemy.attack = enemy.attack === 0 ? (phase ? 2 : 1) : 0;
+          enemy.until = time + def.recovery * (enemy.kind === 'butcher' || enemy.kind === 'architect' ? 1 - phase * 0.18 : phase ? 0.60 : 1);
         }
       }
       this.separate(enemy, dt);
@@ -465,7 +584,7 @@ export class EnemyForce {
         .fillRect(enemy.x - 2, enemy.y - enemy.radius - 6, 4, 2);
       if (enemy.elite) this.bars.lineStyle(1, 0xffb629, 0.8).strokeCircle(enemy.x, enemy.y, enemy.radius + 3);
       const maximumHealth = eliteHealth(def.hp, enemy.elite);
-      if (enemy.hp < maximumHealth && enemy.kind !== 'warden' && enemy.kind !== 'butcher') {
+      if (enemy.hp < maximumHealth && enemy.kind !== biomes[this.metro.biome].boss) {
         this.bars.fillStyle(0x0b0d17, 0.85).fillRect(enemy.x - 9, enemy.y - 17, 18, 3);
         this.bars.fillStyle(def.tint, 0.9).fillRect(enemy.x - 8, enemy.y - 16, 16 * enemy.hp / maximumHealth, 1);
       }
@@ -474,8 +593,8 @@ export class EnemyForce {
 
   private render(enemy: Enemy, time: number) {
     const { kind, state, visual } = enemy;
-    const flying = kind === 'drone';
-    const boss = kind === 'warden' || kind === 'butcher';
+    const flying = kind === 'drone' || kind === 'repair' || kind === 'ironMite';
+    const boss = kind === biomes[this.metro.biome].boss;
     const moving = state === 'chase';
     const strikeAge = time - visual.strikeAt;
     const strikeDuration = boss ? 0.42 : 0.27;
@@ -494,11 +613,11 @@ export class EnemyForce {
       phase = 1 - hurt / 0.16;
       loop = false;
     } else if (state === 'windup') {
-      clip = (kind === 'warden' ? wardenAttacks[enemy.attack] : kind === 'butcher' ? ['', 'sweep-', 'tech-'][enemy.attack] : '') + 'windup';
+      clip = (kind === 'warden' ? wardenAttacks[enemy.attack] : kind === 'butcher' || kind === 'architect' ? ['', 'sweep-', 'tech-'][enemy.attack] : '') + 'windup';
       phase = 1 - (enemy.until - time) / (enemies[kind].windup * (enemy.attackPhase ? 0.72 : 1));
       loop = false;
     } else if (strikeAge < strikeDuration) {
-      clip = (kind === 'warden' ? wardenAttacks[visual.strike] : kind === 'butcher' ? ['', 'sweep-', 'tech-'][visual.strike] : '') + 'attack';
+      clip = (kind === 'warden' ? wardenAttacks[visual.strike] : kind === 'butcher' || kind === 'architect' ? ['', 'sweep-', 'tech-'][visual.strike] : '') + 'attack';
       phase = strikeAge / strikeDuration;
       loop = false;
     }
@@ -514,7 +633,7 @@ export class EnemyForce {
     const sector = this.sectors.get(room.id)!;
     for (let i = this.active.length - 1; i >= 0; i--) {
       const enemy = this.active[i];
-      if ((enemy.kind !== 'drone' && enemy.kind !== 'turret') || enemy.state !== 'dead' || time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy)) continue;
+      if ((enemy.kind !== 'drone' && enemy.kind !== 'turret' && enemy.kind !== 'ironSentry' && enemy.kind !== 'ironMite') || enemy.state !== 'dead' || time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy)) continue;
       enemy.sprite.destroy();
       this.active.splice(i, 1);
       sector.splice(sector.indexOf(enemy), 1);
@@ -542,7 +661,36 @@ export class EnemyForce {
     const mx = Math.round(enemy.x + Math.cos(enemy.angle) * muzzle);
     const my = Math.round(enemy.y + Math.sin(enemy.angle) * muzzle);
     tell.fillStyle(0xffe6ad, alpha).fillRect(mx - 1, my - 1, 3, 3);
-    if (enemy.kind === 'butcher' || enemy.kind === 'samurai') {
+    if (ironRay(enemy)) {
+      tell.lineStyle(enemy.kind === 'welder' ? 32 : 29, color, alpha * .25).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
+      tell.lineStyle(2, 0xffd18a, alpha).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
+    } else if (enemy.kind === 'architect' || enemy.kind === 'breaker' || enemy.kind === 'disposer' || enemy.kind === 'magnetGuard') {
+      if (enemy.kind === 'architect' && enemy.attack === 2 && enemy.attackPhase === 1) {
+        for (const [dx, dy] of dronePorts) {
+          tell.lineStyle(2, 0xffc478, alpha).strokeCircle(enemy.x + dx, enemy.y + dy, 13);
+        }
+        for (const offset of [-.35, 0, .35]) {
+          tell.lineStyle(2, color, alpha).lineBetween(enemy.x, enemy.y,
+            enemy.x + Math.cos(enemy.angle + offset) * 65, enemy.y + Math.sin(enemy.angle + offset) * 65);
+        }
+      } else {
+        const surge = enemy.kind === 'architect' && enemy.attack === 2;
+        const point = surge ? enemy.laserEnd : enemy;
+        const radius = surge ? surgeRadius : enemy.kind === 'magnetGuard' ? enemies.magnetGuard.range : coastRadius(enemy);
+        tell.fillStyle(color, .14).fillCircle(point.x, point.y, radius);
+        tell.lineStyle(2, color, alpha).strokeCircle(point.x, point.y, radius);
+        if (surge) {
+          for (let i = 0; i < 10; i++) {
+            const angle = enemy.angle + i * TAU / 10;
+            tell.lineStyle(1, color, alpha).lineBetween(enemy.x, enemy.y,
+              enemy.x + Math.cos(angle) * 52, enemy.y + Math.sin(angle) * 52);
+          }
+        }
+      }
+    } else if (enemy.kind === 'repair' && this.repairTarget(enemy)) {
+      const target = this.repairTarget(enemy)!;
+      tell.lineStyle(1, 0x77ffe4, alpha).lineBetween(enemy.x, enemy.y, target.x, target.y);
+    } else if (enemy.kind === 'butcher' || enemy.kind === 'samurai') {
       if (enemy.kind === 'butcher' && enemy.attack === 1) {
         const radius = butcherArc(enemy.attackPhase);
         tell.fillStyle(color, .17).fillCircle(enemy.x, enemy.y, radius);

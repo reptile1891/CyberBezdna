@@ -48,6 +48,12 @@ const effects: Partial<Record<ImplantId, { base?: Boost; overloaded?: Boost }>> 
   heatSink: { base: { heatReduction: 45, cooling: 7 } },
   furnace: { overloaded: { heatBonus: 10 } },
   glitch: { overloaded: {} },
+  anchorBus: { base: { capacity: 14 }, overloaded: { fieldRadius: 16, fieldPull: 28 } },
+  quench: { base: { cooling: 4 } },
+  boilerHeart: { overloaded: {} },
+  kilovolt: { overloaded: {} },
+  weldSwarm: { overloaded: {} },
+  chainFuse: { overloaded: {} },
   redline: { overloaded: { abilityDamage: 28, heatBonus: 8 } }
 };
 

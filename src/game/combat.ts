@@ -16,7 +16,7 @@ export interface Target extends Point {
   gang?: Gang;
 }
 
-export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity' | 'plasma' | 'support' | 'melee' | 'rival';
+export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity' | 'plasma' | 'support' | 'melee' | 'rival' | 'machine' | 'magnetic' | 'beam';
 
 export interface ShotSpec {
   angle: number;
@@ -59,6 +59,7 @@ export type ProjectileCheckpoint = Omit<Projectile, 'sprite'>;
 interface ProjectileHandlers {
   hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary'], rival?: boolean) => void;
   hurt: (amount: number) => void;
+  cell: (x: number, y: number) => boolean;
   impact: (x: number, y: number, tint: number) => void;
   field: (point: Point, payload: Exclude<WeaponPayload, 'infection' | 'corrosion'>) => void;
 }
@@ -100,7 +101,7 @@ export class Projectiles {
     shot.returning = spec.returning;
     shot.gang = spec.gang;
     shot.secondary = spec.secondary;
-    const frame = spec.hostile ? 'hostile' : spec.flight === 'return' ? 'orb' : shot.payload === 'plasma' ? 'hotbolt' : shot.payload === 'gravity' ? 'orb' :
+    const frame = spec.hostile ? 'hostile' : spec.flight === 'return' ? 'orb' : shot.payload === 'plasma' ? 'hotbolt' : (shot.payload === 'gravity' || shot.payload === 'magnetic') ? 'orb' :
       spec.large ? 'beam-dart' : 'slug';
     shot.sprite.setTexture('effects', frame).setDepth(spec.hostile ? 17 : 14)
       .setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
@@ -176,6 +177,12 @@ export class Projectiles {
       for (let step = 0; step < steps && shot.left > 0; step++) {
         const nextX = shot.x + shot.vx * stepTime;
         const nextY = shot.y + shot.vy * stepTime;
+        if (this.handlers.cell(nextX, nextY)) {
+          shot.x = nextX;
+          shot.y = nextY;
+          this.remove(shot);
+          break;
+        }
         if (blocked(metro, nextX, nextY, 1)) {
           this.handlers.impact(shot.x, shot.y, shot.tint);
           if (shot.bounce <= 0) {
@@ -231,7 +238,7 @@ export class Projectiles {
 }
 
 interface CombatEvents {
-  shot: { origin: Point; spec: ShotSpec; serial: number };
+  shot: { origin: Point; spec: ShotSpec; serial: number; gun: WeaponId };
   hit: { target: Target; source: DamageSource };
   kill: { target: Target; source: DamageSource };
   dash: { from: Point; to: Point };
@@ -247,6 +254,7 @@ export interface CombatCheckpoint {
   rammed: number[];
   calibrated?: boolean;
   heat?: number;
+  armor?: number;
   hitSerial?: number;
   siphonAt?: number;
   drones?: Drone[];
@@ -257,6 +265,7 @@ export class Combat {
   private cyber = cyberProfile(this.installed);
   private calibrated = false;
   private temperature = 0;
+  private plating = 0;
   private hitSerial = 0;
   private siphonAt = 0;
   private readonly drones: Drone[] = [];
@@ -273,13 +282,21 @@ export class Combat {
     heal: (amount: number) => void;
     infect: (target: Target) => void;
     gravity: (origin: Point) => void;
+    field: (origin: Point, type: 'plasma' | 'magnetic') => void;
+    trace: (origin: Point, angle: number, range: number) => Point;
+    beam: (start: Point, end: Point, color: number, heavy: boolean) => void;
     corrode: (target: Target) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
     arc: (from: Point, to: Point) => void;
     burst: (point: Point, radius: number, color: number, sound: 'explosion' | 'emp') => void;
     visible: (from: Point, to: Point) => boolean;
   }) {
-    this.on('shot', ({ origin, spec, serial }) => {
+    this.on('shot', ({ origin, spec, serial, gun }) => {
+      if (this.cyber.tier && this.has('kilovolt') && serial % 4 === 0 &&
+          (gun === 'forge' || gun === 'rail' || gun === 'overloader')) {
+        this.hooks.launch(origin, { ...spec, angle: spec.angle - .13, range: 170, damage: 22,
+          tint: 0x7ae9ff, payload: 'magnetic', secondary: 'echo' });
+      }
       if (this.has('echo') && serial % 3 === 0) {
         this.hooks.launch(origin, { ...spec, angle: spec.angle + 0.18, damage: Math.ceil(spec.damage * 0.7), secondary: 'echo' });
       }
@@ -292,11 +309,15 @@ export class Combat {
       }
       if (source === 'chain' && this.has('coolant')) this.temperature = Math.max(0, this.temperature - 3);
       if (source === 'ability' && this.cyber.tier && this.has('glitch')) target.slowUntil = this.time + 3;
-      const direct = source === 'shot' || source === 'melee';
+      const direct = source === 'shot' || source === 'melee' || source === 'beam';
+      if (source === 'beam' && this.has('quench')) this.changeHeat(-4);
+      if (source === 'support' && this.has('droneMagnet')) this.hooks.field(target, 'magnetic');
+      if (source === 'magnetic' && this.has('induction')) target.slowUntil = Math.max(target.slowUntil, this.time + 1.5);
       if (direct && this.has('frost')) target.slowUntil = this.time + 1.7;
       if (direct && mods.nanites && ++this.hitSerial % 4 === 0) this.hooks.infect(target);
       const chain = (direct ? mods.chain : 0) + (source === 'dash' && this.has('arcBoots') ? 1 : 0) +
-        (source === 'melee' && this.has('ionFangs') ? 2 : 0);
+        (source === 'melee' && this.has('ionFangs') ? 2 : 0) +
+        (source === 'magnetic' && this.has('induction') ? 1 : 0);
       if (!chain) return;
       const targets = this.hooks.targets().filter(other => other !== target && other.hp > 0 &&
         Math.hypot(target.x - other.x, target.y - other.y) < 70 && this.hooks.visible(target, other));
@@ -307,12 +328,18 @@ export class Combat {
       }
     });
     this.on('kill', ({ target, source }) => {
+      if (source === 'plasma' && this.has('slagFall')) this.hooks.field(target, 'magnetic');
+      if (this.has('forgePlate')) this.repairArmor(4);
       const healing = this.cyber.modifiers.killHealing;
       if (healing) this.hooks.heal(healing);
       if (this.has('rupture') && source !== 'blast') {
         this.hooks.burst(target, 42, 0xff67b3, 'explosion');
         this.area(target, 42, 26, 'blast');
       }
+    });
+    this.on('reload', () => {
+      if (this.has('bunker')) this.repairArmor(3);
+      if (this.cyber.tier && this.has('weldSwarm')) this.deployDrones(1, 2);
     });
     this.on('dash', ({ from, to }) => {
       const { dashDamage, dashRange } = this.cyber.modifiers;
@@ -338,6 +365,16 @@ export class Combat {
   get augments(): ReadonlySet<ImplantId> { return this.installed; }
   get profile() { return this.cyber; }
   get heat() { return this.temperature; }
+  get armor() { return this.plating; }
+  changeHeat(amount: number) { this.temperature = Phaser.Math.Clamp(this.temperature + amount, 0, 100); }
+  absorb(amount: number) {
+    const blocked = Math.min(amount, this.plating);
+    this.plating -= blocked;
+    return amount - blocked;
+  }
+  private repairArmor(amount: number) {
+    this.plating = Math.min(16 + (this.has('bunker') ? 8 : 0), this.plating + amount);
+  }
   get isCalibrated() { return this.calibrated; }
   has(id: ImplantId) { return this.installed.has(id); }
   setTime(time: number) { this.time = time; }
@@ -362,6 +399,16 @@ export class Combat {
 
   startDash(origin: Point, angle: number) {
     this.rammed.clear();
+    if (this.has('heatValve')) {
+      if (this.temperature >= 18) this.hooks.field(origin, 'plasma');
+      this.changeHeat(-18);
+    }
+    if (this.has('magneticBoot')) {
+      const target = this.hooks.targets().filter(other => other.hp > 0 && this.hooks.visible(origin, other))
+        .map(other => ({ other, range: Math.hypot(origin.x - other.x, origin.y - other.y) }))
+        .filter(({ range }) => range < 84).sort((a, b) => a.range - b.range)[0];
+      if (target) this.hooks.field(origin, 'magnetic');
+    }
     if (this.has('orbitStep')) this.hooks.gravity(origin);
     if (this.cyber.modifiers.dashShot) this.hooks.launch(origin, {
       angle, speed: 500, range: 235, damage: 24, tint: 0xc4a4ff, bounce: 1, secondary: 'support'
@@ -394,7 +441,7 @@ export class Combat {
   checkpoint(): CombatCheckpoint {
     return {
       implants: [...this.installed], serial: this.serial, rammed: [...this.rammed],
-      calibrated: this.calibrated, heat: this.temperature, hitSerial: this.hitSerial,
+      calibrated: this.calibrated, heat: this.temperature, armor: this.plating, hitSerial: this.hitSerial,
       siphonAt: this.siphonAt, drones: this.drones.map(drone => ({ ...drone }))
     };
   }
@@ -405,6 +452,7 @@ export class Combat {
     for (const enemyId of saved.rammed) this.rammed.add(enemyId);
     this.calibrated = saved.calibrated ?? false;
     this.temperature = saved.heat ?? 0;
+    this.plating = saved.armor ?? 0;
     this.hitSerial = saved.hitSerial ?? 0;
     this.siphonAt = saved.siphonAt ?? 0;
     this.drones.push(...(saved.drones ?? []).map(drone => ({ ...drone })));
@@ -438,7 +486,7 @@ export class Combat {
   }
 
   tickGun(gun: Gun, dt: number) {
-    gun.heat = Math.max(0, gun.heat - dt * 1.8);
+    gun.heat = Math.max(0, gun.heat - dt * (gun.id === 'cyclone' ? .61 : 1.8));
     if (!gun.reloadAt || gun.reloadAt > this.time) return;
     gun.reloadAt = 0;
     gun.rounds = this.magazine(gun.id);
@@ -449,16 +497,55 @@ export class Combat {
     if (gun.rounds <= 0 || gun.reloadAt || gun.ready > this.time) return false;
     const def = weapons[gun.id];
     gun.rounds--;
-    gun.ready = this.time + def.interval;
-    gun.heat = Math.min(1, gun.heat + 0.24);
+    gun.ready = this.time + def.interval * (gun.id === 'cyclone' ? 1 - gun.heat * .66 : 1);
+    gun.heat = Math.min(1, gun.heat + (gun.id === 'cyclone' ? .22 : .24));
     const spec: ShotSpec = {
       angle, speed: def.speed, damage: this.has('cascade') ? Math.ceil(def.damage * 1.4) : def.damage,
       range: def.range, tint: def.tint,
       bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
       flight: 'flight' in def ? def.flight : undefined,
-      large: gun.id === 'rift' || gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
+      large: gun.id === 'forge' || gun.id === 'magnetar' || gun.id === 'overloader' || gun.id === 'rift' || gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined
     };
+    if (gun.id === 'overloader') {
+      const tier = this.cyber.tier;
+      spec.damage += tier * 9;
+      this.changeHeat(tier * 1.7);
+      if (this.has('boilerHeart') && this.temperature >= 40) {
+        spec.pierce = (spec.pierce ?? 0) + 1;
+        this.changeHeat(-12);
+      }
+      if (tier === 3) this.hooks.launch(origin, { ...spec, angle: angle + .14, damage: Math.floor(spec.damage * .62), secondary: 'echo' });
+    }
+    const beam = gun.id === 'rail' || gun.id === 'cutter';
+    if (beam) {
+      const heavy = gun.id === 'rail';
+      if (!heavy) this.changeHeat(2.4);
+      const end = this.hooks.trace(origin, angle, spec.range);
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      const reach = Math.hypot(end.x - origin.x, end.y - origin.y);
+      const pierced = (spec.pierce ?? 0) + (heavy ? 0 : this.has('lanceCoil') ? 2 : 0);
+      const seen = this.hooks.targets().filter(target => target.hp > 0).map(target => {
+        const x = target.x - origin.x, y = target.y - origin.y;
+        return { target, along: x * dx + y * dy, across: Math.abs(x * dy - y * dx) };
+      }).filter(({ target, along, across }) => along >= 0 && along <= reach + target.radius * .3 && across <= target.radius + 3 &&
+        this.hooks.visible(origin, target)).sort((a, b) => a.along - b.along);
+      const hit = seen.slice(0, pierced + 1);
+      const last = hit[hit.length - 1];
+      const tip = last && hit.length === pierced + 1 && last.along < reach && !heavy ? last.target : end;
+      this.hooks.beam(origin, tip, def.tint, heavy);
+      for (const { target } of hit) this.hooks.damage(target, spec.damage, heavy ? 'shot' : 'beam');
+      if (heavy && hit.length) {
+        const from = hit[0].target;
+        const extended = this.has('lanceCoil');
+        const neighbor = this.hooks.targets().filter(other => other !== from && other.hp > 0 &&
+          Math.hypot(from.x - other.x, from.y - other.y) < (extended ? 104 : 61) && this.hooks.visible(from, other));
+        for (const other of neighbor.slice(0, extended ? 2 : 1)) {
+          this.hooks.arc(from, other);
+          this.hooks.damage(other, 16, 'chain');
+        }
+      }
+    }
     if (gun.id === 'mono') {
       const covered = this.hooks.targets().filter(target => target.hp > 0 && this.hooks.visible(origin, target) &&
         Math.hypot(target.x - origin.x, target.y - origin.y) <= def.range + target.radius &&
@@ -468,12 +555,12 @@ export class Combat {
         this.hooks.damage(target, spec.damage, 'melee');
       }
     }
-    for (let i = 0; i < (gun.id === 'mono' ? 0 : def.pellets); i++) {
+    for (let i = 0; i < (gun.id === 'mono' || beam ? 0 : def.pellets); i++) {
       const offset = def.pellets > 1 ? i / (def.pellets - 1) - 0.5 : Math.random() - 0.5;
-      const spread = def.spread + (gun.id === 'nerve' ? gun.heat * 0.36 : 0);
+      const spread = def.spread + (gun.id === 'nerve' ? gun.heat * 0.36 : gun.id === 'cyclone' ? gun.heat * .17 : 0);
       this.hooks.launch(origin, { ...spec, angle: angle + offset * spread });
     }
-    this.emit('shot', { origin, spec, serial: ++this.serial });
+    this.emit('shot', { origin, spec, serial: ++this.serial, gun: gun.id });
     return true;
   }
 

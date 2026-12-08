@@ -3,6 +3,7 @@ import { center, MAP_H, MAP_W, randomFrom, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { Facility } from './facilities';
 import type { PlatformStyle } from './metro-decor';
+import { ironPlans } from './data/iron-rooms';
 import { slumPlans } from './data/slum-rooms';
 import { platformStyles, roomStyles } from './metro-decor';
 import { animate, hasClip } from './animation';
@@ -32,7 +33,19 @@ const slumStyles: Record<string, PlatformStyle> = {
     southern: [['slum-wall'], ['slum-cables', 0xc36bfd]], mark: 'deck-check' }
 };
 
-const styleFor = (metro: Metro, room: Room) => metro.biome === 'slums' ?
+const ironStyles: Record<string, PlatformStyle> = {
+  assembly: { material: 2, hue: 0xff9a43, sign: 'mill-sign-assembly', northern: [['mill-arm', 0xffa753], ['mill-pipe', 0x7bdfff]],
+    southern: [['mill-gears'], ['mill-arm', 0xe9933d]], mark: 'deck-arrow' },
+  foundry: { material: 3, hue: 0xff7741, sign: 'mill-sign-foundry', northern: [['mill-smelter', 0xff8144], ['mill-pipe', 0xfa553b]],
+    southern: [['mill-slag', 0xff6e3d], ['mill-vent']], mark: 'deck-x' },
+  control: { material: 5, hue: 0x7bdfff, sign: 'mill-sign-control', northern: [['mill-terminal', 0x64d5fd], ['mill-pipe', 0xd98055]],
+    southern: [['mill-vent'], ['mill-gears', 0xdd8835]], mark: 'deck-check' },
+  cargo: { material: 4, hue: 0xf2bb56, sign: 'mill-sign-cargo', northern: [['mill-crates', 0xf2bb56], ['mill-arm', 0xefad50]],
+    southern: [['mill-crates'], ['mill-gears']], mark: 'deck-arrow' }
+};
+
+const styleFor = (metro: Metro, room: Room) => metro.biome === 'iron' ?
+  ironStyles[room.kind === 'boss' ? 'foundry' : room.safe ? 'control' : ironPlans[room.style].style] : metro.biome === 'slums' ?
   slumStyles[room.safe ? 'market' : slumPlans[room.style].style] :
   room.kind !== 'combat' ? platformStyles[room.kind] : room.safe ? platformStyles.safe : roomStyles[room.style];
 
@@ -60,6 +73,7 @@ function displayTile(metro: Metro, tile: Tile, x: number, y: number) {
 
 export class Scenery {
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
+  private readonly ironCover = new Map<number, Phaser.GameObjects.Image>();
   private readonly decor = new Map<number, Phaser.GameObjects.Image[]>();
   private readonly lights = new Map<number, RoomLight[]>();
   private readonly cycles = new Map<number, DecorMotion[]>();
@@ -89,7 +103,7 @@ export class Scenery {
       }
     }
     const map = scene.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const texture = metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
+    const texture = metro.biome === 'iron' ? 'iron-tiles' : metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
     const set = map.addTilesetImage(texture, texture, TILE, TILE, 0, 0, 0)!;
     this.layer = map.createLayer(0, set, 0, 0)!.setDepth(0);
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
@@ -110,7 +124,7 @@ export class Scenery {
         businesses[0]?.kind === 'clinic' ? 'sign-clinic' : style.sign;
       const cycles: DecorMotion[] = [];
       const place = (frame: string, dx: number, dy: number, depth = 1) => {
-        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), frame.startsWith('slum-') ? 'slum-props' : 'props', frame)
+        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), frame.startsWith('mill-') ? 'iron-props' : frame.startsWith('slum-') ? 'slum-props' : 'props', frame)
           .setDepth(depth).setVisible(false);
         const clip = frame + '-loop';
         if (hasClip(clip)) cycles.push({ sprite, clip, rate: frame.startsWith('sign') ? 0.43 : 0.83, atmospheric: false });
@@ -147,8 +161,8 @@ export class Scenery {
         items.push(place(lower, objectX, lowerY, 3).setAlpha(0.94));
         if (upperLight) glow(objectX, upperY + 7, upperLight, 0.77);
         if (lowerLight) glow(objectX, lowerY + 5, lowerLight, 0.64);
-        if (upper === 'pressure-pipes' || upper === 'duct' || upper === 'slum-heap') device('steam-loop', objectX + 10, upperY - 1, 0.52, true);
-        if (lower === 'loose-cable' || lower === 'robot-wreck' || lower === 'slum-cables') device('cable-loop', objectX + 1, lowerY, 0.57, true);
+        if (upper === 'pressure-pipes' || upper === 'duct' || upper === 'slum-heap' || upper === 'mill-pipe' || upper === 'mill-smelter') device('steam-loop', objectX + 10, upperY - 1, 0.52, true);
+        if (lower === 'loose-cable' || lower === 'robot-wreck' || lower === 'slum-cables' || lower === 'mill-gears') device('cable-loop', objectX + 1, lowerY, 0.57, true);
         items.push(place(style.mark, side * (halfWidth - 2) * TILE, side * TILE)
           .setTint(style.hue).setRotation(side * Math.PI / 2));
         items.push(place(metro.biome === 'slums' ? 'slum-water' : 'oil', objectX - side * 8, side * (halfHeight - 2.2) * TILE)
@@ -163,7 +177,10 @@ export class Scenery {
       for (let y = -halfHeight; y <= halfHeight; y++) {
         for (let x = -halfWidth; x <= halfWidth; x++) {
           if (metro.tiles[room.y + y][room.x + x] !== Tile.Block) continue;
-          items.push(place(metro.biome === 'slums' ? 'slum-wall' : 'duct', x * TILE, y * TILE).setScale(0.54).setAlpha(0.95));
+          const cover = place(metro.biome === 'iron' ? 'mill-cover' : metro.biome === 'slums' ? 'slum-wall' : 'duct',
+            x * TILE, y * TILE).setScale(metro.biome === 'iron' ? 1 : .54).setAlpha(.95);
+          items.push(cover);
+          if (metro.biome === 'iron') this.ironCover.set((room.y + y) * MAP_W + room.x + x, cover);
         }
       }
       this.decor.set(room.id, items);
@@ -249,6 +266,21 @@ export class Scenery {
     for (const [i, lamp] of lamps.entries()) {
       lamp.sprite.setAlpha(lamp.alpha * (i % 2 ? 1 + pulse * strength : 1));
     }
+  }
+
+  removeCover(x: number, y: number) {
+    const tile = this.layer.getTileAt(x, y);
+    const alpha = tile?.alpha ?? .18;
+    this.layer.putTileAt(displayTile(this.metro, Tile.Grate, x, y), x, y).alpha = alpha;
+    const index = y * MAP_W + x;
+    const cover = this.ironCover.get(index);
+    if (!cover) return;
+    this.ironCover.delete(index);
+    for (const decor of this.decor.values()) {
+      const index = decor.indexOf(cover);
+      if (index >= 0) { decor.splice(index, 1); break; }
+    }
+    cover.destroy();
   }
 
   openGate(elapsed?: number) {
