@@ -224,7 +224,7 @@ export class Combat {
     gravity: (origin: Point) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
     arc: (from: Point, to: Point) => void;
-    burst: (point: Point, radius: number, color: number) => void;
+    burst: (point: Point, radius: number, color: number, sound: 'explosion' | 'emp') => void;
     visible: (from: Point, to: Point) => boolean;
   }) {
     this.on('shot', ({ origin, spec, serial }) => {
@@ -254,7 +254,7 @@ export class Combat {
       const healing = this.cyber.modifiers.killHealing;
       if (healing) this.hooks.heal(healing);
       if (this.has('rupture') && source !== 'blast') {
-        this.hooks.burst(target, 42, 0xff67b3);
+        this.hooks.burst(target, 42, 0xff67b3, 'explosion');
         this.area(target, 42, 26, 'blast');
       }
     });
@@ -419,7 +419,7 @@ export class Combat {
     const experimental = this.has('reactor');
     const boosted = this.has('overdrive');
     const radius = experimental ? 120 : boosted ? 105 : 72;
-    this.hooks.burst(origin, radius, 0x00e5ff);
+    this.hooks.burst(origin, radius, 0x00e5ff, 'emp');
     this.area(origin, radius, (experimental ? 96 : boosted ? 64 : 32) + mods.abilityDamage, 'ability');
     if (mods.fields) this.hooks.gravity(origin);
 

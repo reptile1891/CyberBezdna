@@ -12,9 +12,13 @@ import { MobileDisplay } from './ui/mobile';
 const app = document.querySelector<HTMLElement>('#app')!;
 const view = new View(document.querySelector<HTMLElement>('#ui')!);
 const audio = new Audio();
+audio.setMix(view.settings);
 
 const command = (action: Command) => {
-  if (['pause', 'map', 'inventory', 'debug'].includes(action)) view.toggle(action);
+  if (['pause', 'map', 'inventory', 'debug'].includes(action)) {
+    view.toggle(action);
+    if (action !== 'debug') audio.play('ui');
+  }
   else if (!view.panel) controls.queue(action);
 };
 const controls = new Controls(app, command);
@@ -37,6 +41,7 @@ export const game = new Phaser.Game({
   antialias: false,
   roundPixels: true,
   scale: { mode: Phaser.Scale.NONE, width: 440, height: 248 },
+  audio: { noAudio: true },
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
   scene: [Boot, Run]
 });
@@ -45,19 +50,31 @@ view.bind((seed, checkpoint) => {
     view.showMenu();
     game.scene.stop('run');
   }
-  audio.volume = view.settings.volume;
-  audio.unlock();
   void mobile.enter();
   game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, view, controls, audio, mobile });
 }, () => {
   view.showMenu();
   game.scene.stop('run');
-}, command);
+  audio.setPaused(false);
+  audio.scene('menu');
+}, command, settings => audio.setMix(settings));
+
+app.addEventListener('pointerdown', event => { if (event.isTrusted && event.pointerType === 'mouse') audio.unlock(); });
+app.addEventListener('pointerup', event => { if (event.isTrusted && event.pointerType !== 'mouse') audio.unlock(); });
+document.addEventListener('keydown', event => { if (event.isTrusted && !event.repeat) audio.unlock(); }, true);
+app.addEventListener('click', event => {
+  if (!event.isTrusted) return;
+  audio.unlock();
+  const button = (event.target as Element).closest('button');
+  if (button && !button.disabled) audio.play(button.dataset.action === 'close' ? 'ui-back' : 'ui');
+}, true);
 
 document.addEventListener('visibilitychange', () => {
+  audio.setHidden(document.hidden);
   if (!document.hidden || !view.run) return;
   if (view.panel) view.saveActive();
   else view.show('pause');
 });
-window.addEventListener('pagehide', () => view.saveActive());
+window.addEventListener('pagehide', () => { audio.setHidden(true); view.saveActive(); });
+window.addEventListener('pageshow', () => audio.setHidden(document.hidden));
 app.addEventListener('contextmenu', event => event.preventDefault());

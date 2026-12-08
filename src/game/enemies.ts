@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { enemies } from './catalog';
 import type { EnemyId } from './catalog';
 import type { ShotSpec, Target } from './combat';
+import type { Sound } from './audio';
 import { blocked, canSee, FlowField, move } from './motion';
 import { center, inRoom } from './world';
 import type { Metro, Point, Room } from './world';
@@ -64,6 +65,7 @@ export class EnemyForce {
     beam: (a: Point, b: Point, tint: number) => void;
     ring: (a: Point, tint: number, radius: number) => void;
     muzzle: (point: Point, angle: number, heavy: boolean) => void;
+    sound: (sound: Sound, rate?: number) => void;
   }) {
     this.encounters = metro.rooms.filter(room => room.kind === 'combat' && !room.safe).sort((a, b) => a.distance - b.distance);
     this.ground = scene.add.graphics().setDepth(7);
@@ -228,6 +230,7 @@ export class EnemyForce {
       const barrel = enemy.kind === 'warden' ? 23 : enemy.radius + 3;
       this.hooks.muzzle({ x: enemy.x + Math.cos(angle) * barrel, y: enemy.y + Math.sin(angle) * barrel }, angle,
         enemy.kind === 'warden' || enemy.kind === 'brute');
+      if (enemy.kind !== 'warden') this.hooks.sound('hostile', enemy.kind === 'brute' ? 0.79 : 1);
     }
     switch (enemy.kind) {
       case 'cyborg':
@@ -238,6 +241,7 @@ export class EnemyForce {
         this.fire(enemy, angle, def.damage, 211);
         break;
       case 'sniper':
+        this.hooks.sound('electric', 0.84);
         this.laser(enemy, player, def.damage, 9);
         break;
       case 'drone':
@@ -257,8 +261,10 @@ export class EnemyForce {
       case 'warden':
         this.hooks.ring(enemy, 0xff238c, 28);
         if (enemy.attack === 1) {
+          this.hooks.sound('warden-laser');
           this.laser(enemy, player, enemy.attackPhase ? 30 : 24, 11);
         } else if (enemy.attack === 2) {
+          this.hooks.sound('warden-drones');
           for (let port = 0; port < 2 + enemy.attackPhase && this.alive < 7; port++) {
             if (!this.canDeployDrone(enemy, port)) continue;
             const [dx, dy] = dronePorts[port];
@@ -267,6 +273,7 @@ export class EnemyForce {
             this.sectors.get(enemy.room.id)!.push(drone);
           }
         } else {
+          this.hooks.sound('warden-fan');
           for (const offset of wardenFan[enemy.attackPhase]) {
             this.fire(enemy, angle + offset, def.damage, enemy.attackPhase ? 216 : 171, true);
           }
@@ -291,6 +298,7 @@ export class EnemyForce {
       const phase = enemy.kind === 'warden' && enemy.hp < def.hp * 0.45 ? 1 : 0;
       const seen = range < 268 && canSee(this.metro, enemy, player);
       if (phase > enemy.phase) {
+        this.hooks.sound('warden-phase');
         this.hooks.ring(enemy, 0xff238c, 90);
         enemy.phase = phase;
       }
@@ -309,6 +317,7 @@ export class EnemyForce {
           enemy.until = time + def.windup * (phase ? 0.72 : 1);
           enemy.attackPhase = phase;
           enemy.lockAt = enemy.until - (enemy.attack === 1 ? 0.40 : 0.30);
+          if (enemy.kind === 'warden') this.hooks.sound('warden-charge', phase ? 1.24 : 1);
         } else {
           const target = !inRoom(enemy.room, enemy.x, enemy.y, 1.5) ? center(enemy.room) :
             seen ? player : this.flow.next(enemy);

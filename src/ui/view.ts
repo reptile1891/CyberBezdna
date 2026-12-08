@@ -1,3 +1,4 @@
+import type { Mix } from '../game/audio';
 import { version } from '../../package.json';
 import { consumables, implants, isUnlockableStarter, starterCosts, supplies, weapons } from '../game/catalog';
 import type { ClinicImplantId, ImplantId, Pouch, Starter, SupplyService, WeaponId } from '../game/catalog';
@@ -186,7 +187,8 @@ export class View {
     this.fillStats();
   }
 
-  bind(launch: (seed?: number, checkpoint?: RunCheckpoint) => void, leave: () => void, command: (command: Command) => void) {
+  bind(launch: (seed?: number, checkpoint?: RunCheckpoint) => void, leave: () => void, command: (command: Command) => void,
+    setMix: (settings: Mix) => void) {
     this.launch = launch;
     this.leave = leave;
     this.root.addEventListener('click', event => {
@@ -244,9 +246,11 @@ export class View {
     });
     this.root.addEventListener('input', event => {
       const input = event.target as HTMLInputElement | HTMLSelectElement;
-      if (input.name === 'volume') {
-        this.settings.volume = Number(input.value) / 100;
-        this.modal.querySelector('output')!.textContent = input.value + '%';
+      const name = input.name;
+      if (name === 'music' || name === 'sfx' || name === 'ambience') {
+        this.settings[name] = Number(input.value) / 100;
+        input.parentElement!.querySelector('output')!.textContent = input.value + '%';
+        setMix(this.settings);
       } else if (input.name === 'shake' && input instanceof HTMLInputElement) {
         this.settings.shake = input.checked;
       } else if (input.name === 'effects') {
@@ -658,9 +662,13 @@ export class View {
       this.open(panel, `<div class="dialog-kicker">${text.biome}</div><h2>Пауза</h2><div class="dialog-actions stack">
         ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);
     } else if (panel === 'settings') {
-      const { volume, shake, effects, quality, debug } = this.settings;
+      const { shake, effects, quality, debug } = this.settings;
+      const sliders = [['music', 'Музыка'], ['sfx', 'Звуковые эффекты'], ['ambience', 'Окружение']] as const;
       this.open(panel, `<h2>${text.settings}</h2>
-        <div class="settings-grid"><label>Громкость<output>${Math.round(volume * 100)}%</output><input name="volume" type="range" min="0" max="100" value="${Math.round(volume * 100)}"></label>
+        <div class="settings-grid">${sliders.map(([name, label]) => {
+          const value = Math.round(this.settings[name] * 100);
+          return `<label>${label}<output>${value}%</output><input name="${name}" type="range" min="0" max="100" value="${value}"></label>`;
+        }).join('')}
         <label>Тряска камеры<input name="shake" type="checkbox" ${shake ? 'checked' : ''}></label>
         <label>Интенсивность эффектов<select name="effects"><option value="reduced" ${effects === 'reduced' ? 'selected' : ''}>Низкая</option><option value="balanced" ${effects === 'balanced' ? 'selected' : ''}>Обычная</option><option value="full" ${effects === 'full' ? 'selected' : ''}>Высокая</option></select></label>
         <label>Графика<select name="quality"><option value="full" ${quality === 'full' ? 'selected' : ''}>Полная</option><option value="light" ${quality === 'light' ? 'selected' : ''}>Облегчённая</option></select></label>

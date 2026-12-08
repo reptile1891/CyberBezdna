@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { Audio } from './audio';
+import type { Audio, Sound } from './audio';
 import { classicWeapons, clinicCosts, consumables, enemies, implantIds, implants, supplies, weapons } from './catalog';
 import type { EnemyId, ClinicImplantId, ConsumableId, ImplantId, Pouch, SupplyService, WeaponId } from './catalog';
 import { Combat, Projectiles } from './combat';
@@ -11,7 +11,7 @@ import type { Enemy } from './enemies';
 import { Effects } from './fx';
 import { blocked, canSee, move } from './motion';
 import { Scenery } from './scenery';
-import { center, generateMetro, inRoom, randomFrom } from './world';
+import { center, generateMetro, inRoom, randomFrom, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { RunView, View } from '../ui/view';
 import type { RunCheckpoint, RunOutcome } from './checkpoint';
@@ -47,6 +47,7 @@ interface Loot extends Point {
 const DASH_TIME = 0.20;
 const MAX_HEALTH = 100;
 const SAVE_INTERVAL = 8;
+const TECHNICAL_STYLES = [1, 3, 4, 7, 9, 10, 11];
 const DISTANCE = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const ready = (time: number, when: number, cooldown: number) =>
   Math.round(100 * Phaser.Math.Clamp(1 - (when - time) / cooldown, 0, 1));
@@ -67,6 +68,11 @@ export class Run extends Phaser.Scene implements RunView {
   private room!: Room;
   private nextHud = 0;
   private nextSave = 0;
+  private nextAudio = 0;
+  private stepDistance = 0;
+  private foot = 0;
+  private battleUntil = 0;
+  private threatAudio = 0;
   private random!: () => number;
   private pilot!: Phaser.GameObjects.Image;
   private pilotShadow!: Phaser.GameObjects.Image;
@@ -121,10 +127,13 @@ export class Run extends Phaser.Scene implements RunView {
       pay: cost => this.payEvent(cost),
       deploy: foes => this.deployEvent(foes),
       alive: ids => this.force.active.some(enemy => enemy.hp > 0 && ids.includes(enemy.id)),
-      started: site => this.options.view.notice(site.id === 'last-train' ? 'Состав входит на станцию' : 'В секторе движение'),
+      started: site => {
+        this.options.view.notice(site.id === 'last-train' ? 'Состав входит на станцию' : 'В секторе движение');
+        this.options.audio.play(site.id === 'last-train' ? 'train' : 'terminal');
+      },
       ambush: () => {
         this.options.view.notice('Засада · Враги в секторе');
-        this.options.audio.play('boss', 1.15);
+        this.options.audio.play('alarm');
       },
       finish: (site, outcome) => this.finishEvent(site, outcome),
       save: () => this.options.view.saveActive()
@@ -138,6 +147,11 @@ export class Run extends Phaser.Scene implements RunView {
     this.cores = 0;
     this.kills = 0;
     this.nextHud = 0;
+    this.nextAudio = 0;
+    this.stepDistance = 0;
+    this.foot = 0;
+    this.battleUntil = 0;
+    this.threatAudio = 0;
     this.diagnostic = '';
     this.diagnosticAt = 0;
     this.hp = MAX_HEALTH;
@@ -172,6 +186,7 @@ export class Run extends Phaser.Scene implements RunView {
       ? new Security((points, duration) => {
         for (const point of points) this.fx.field(point, 0xffb629, 23, duration, true);
         this.options.view.notice('Подкрепление приближается', 1800);
+        if (this.sceneReady) this.options.audio.play('alarm');
       }) : undefined;
     this.projectiles = new Projectiles(this, {
       hit: (target, amount, x, y, payload, secondary) => {
@@ -179,7 +194,10 @@ export class Run extends Phaser.Scene implements RunView {
         this.damage(target, amount, secondary === 'support' ? 'support' : 'shot', { x, y });
       },
       hurt: amount => this.hurt(amount),
-      impact: (x, y, tint) => this.fx.impact({ x, y }, tint),
+      impact: (x, y, tint) => {
+        this.fx.impact({ x, y }, tint);
+        this.options.audio.play('wall');
+      },
       field: (point, payload) => this.weaponEffects.field(point, payload)
     });
     this.force = new EnemyForce(this, this.metro, {
@@ -188,6 +206,7 @@ export class Run extends Phaser.Scene implements RunView {
       infected: enemyId => this.weaponEffects.hasInfection(enemyId),
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
       muzzle: (point, angle, heavy) => this.fx.muzzle(point, angle, 'flash-cone', 0xffae80, heavy ? 0.9 : 0.52, heavy ? 5 : 2),
+      sound: (sound, rate) => this.options.audio.play(sound, rate),
       beam: (a, b, tint) => {
         this.fx.beam(a, b, tint, 0.21, 5, true);
         this.fx.beam(a, b, 0xffd0db, 0.17, 2, true);
@@ -203,8 +222,15 @@ export class Run extends Phaser.Scene implements RunView {
         const point = spec.secondary === 'support' && blocked(this.metro, origin.x, origin.y, 1) ? this.player : origin;
         this.projectiles.spawn(point, spec);
       },
-      arc: (from, to) => this.fx.arc(from, to),
-      burst: (point, radius, tint) => { this.fx.ring(point, tint, radius); this.fx.burst(point, tint, 14, radius * 2); },
+      arc: (from, to) => {
+        this.fx.arc(from, to);
+        this.options.audio.play('electric');
+      },
+      burst: (point, radius, tint, sound) => {
+        this.fx.ring(point, tint, radius);
+        this.fx.burst(point, tint, 14, radius * 2);
+        this.options.audio.play(sound);
+      },
       visible: (a, b) => canSee(this.metro, a, b)
     });
     this.weaponEffects = new WeaponEffects({
@@ -218,12 +244,14 @@ export class Run extends Phaser.Scene implements RunView {
         const weight = enemy.kind === 'brute' ? 0.5 : 1;
         move(this.metro, enemy, dx * weight, dy * weight, enemy.radius);
       },
-      field: (point, radius, duration, payload) =>
-        this.fx.field(point, payload === 'plasma' ? weapons.thermite.tint : weapons.collapse.tint, radius, duration),
+      field: (point, radius, duration, payload) => {
+        this.fx.field(point, payload === 'plasma' ? weapons.thermite.tint : weapons.collapse.tint, radius, duration);
+        if (payload === 'plasma' && this.sceneReady) this.options.audio.play('plasma-ignite');
+      },
       burst: (point, radius) => {
         this.fx.ring(point, weapons.collapse.tint, radius);
         this.fx.burst(point, weapons.collapse.tint, 8, 92);
-        this.options.audio.play('pulse', 0.58);
+        this.options.audio.play('explosion', 0.82);
       },
       spread: (from, to) => this.fx.beam(from, to, weapons.parasite.tint, 0.22, 1)
     });
@@ -233,7 +261,7 @@ export class Run extends Phaser.Scene implements RunView {
       }
     });
     this.combat.on('reload', ({ gun }) => {
-      if (gun === this.guns[this.activeSlot]) this.options.audio.play('reload', 1.5);
+      if (gun === this.guns[this.activeSlot]) this.options.audio.play('reload-in');
     });
     const standardBackup = this.random() > 0.5 ? 'grave' : 'nerve';
     const { starter } = this.options.view.stats;
@@ -241,6 +269,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.activeSlot = starter === 'standard' ? 0 : 1;
     this.populateLoot();
     if (this.options.checkpoint) this.restore(this.options.checkpoint);
+    this.threatAudio = this.security?.level ?? 0;
     this.nextSave = this.elapsed + SAVE_INTERVAL;
     this.force.enter(this.room);
     this.drawTrains();
@@ -266,6 +295,7 @@ export class Run extends Phaser.Scene implements RunView {
     });
     this.options.controls.enable(true);
     this.options.view.begin(this, !!this.options.checkpoint);
+    this.syncAudio();
     this.options.view.notice(this.options.checkpoint ? 'Экспедиция продолжена' :
       'Два реле доступа отмечены на карте.', 3300);
     this.syncHud();
@@ -470,12 +500,14 @@ export class Run extends Phaser.Scene implements RunView {
   private interact() {
     const loot = this.nearby;
     if (!loot || loot.used) return;
+    const { audio } = this.options;
     if (loot.kind === 'gate') {
       loot.used = true;
       this.scenery.openGate();
       this.options.view.notice('Тайный проход открыт');
-      this.options.audio.play('reward');
+      audio.play('door');
     } else if (loot.kind === 'evac') {
+      audio.play('terminal');
       this.options.view.confirmEvacuation(() => this.finish('evacuation'));
     } else if (loot.kind === 'exit') {
       if (this.exitReady) this.finish('victory');
@@ -486,14 +518,17 @@ export class Run extends Phaser.Scene implements RunView {
       const site = this.eventIn(loot.room.id);
       if (site && site.phase === 'ready') {
         const definition = eventDefinition(site);
+        audio.play(definition.sprite === 'crate' ? 'crate' : 'terminal');
         if (definition.instant) this.exploration.choose(site, 0);
         else this.options.view.expeditionEvent(definition, cost => this.canPayEvent(cost),
           choice => this.exploration.choose(site, choice));
       }
       return;
     } else if (loot.kind === 'service') {
+      audio.play('terminal');
       this.options.view.serviceTerminal(() => this.serviceStatus(), service => this.buyService(service));
     } else if (loot.kind === 'merchant' || loot.kind === 'clinic') {
+      audio.play('terminal', loot.kind === 'clinic' ? 0.9 : 1.17);
       const site = this.facilities.find(candidate => candidate.kind === loot.kind && candidate.roomId === loot.room?.id);
       if (site?.kind === 'merchant') this.openMerchant(site);
       if (site?.kind === 'clinic') this.openClinic(site);
@@ -507,23 +542,24 @@ export class Run extends Phaser.Scene implements RunView {
       this.fx.ring(loot, 0x46ff91, 38);
       this.options.view.updateMap();
       this.options.view.notice(this.exitReady ? 'Выход открыт · Ядро данных +1' : 'Реле активировано · Ядро данных +1');
-      this.options.audio.play('reward');
+      audio.play('terminal', 1.12);
     } else if (loot.kind === 'core') {
       this.cores++;
       loot.used = true;
       this.fx.ring(loot, 0x00e5ff, 32);
       this.options.view.notice('Ядро данных найдено · Эвакуация на входе');
-      this.options.audio.play('reward');
+      audio.play('pickup', 0.92);
     } else if (loot.kind === 'cache' && loot.weapon) {
       this.takeWeapon(loot.weapon);
       loot.used = true;
       this.options.view.notice(weapons[loot.weapon].name + ' · ' + weapons[loot.weapon].type);
-      this.options.audio.play('reward');
+      audio.play('crate');
+      audio.play('pickup');
     } else if (loot.kind === 'med' && this.hp < this.maxHp) {
       this.heal(28);
       loot.used = true;
       this.fx.ring(this.player, 0x46ff91, 24);
-      this.options.audio.play('reward');
+      audio.play('pickup', 1.08);
     } else if (loot.kind === 'tech') {
       const available = implantIds.filter(id => !this.combat.has(id));
       const options: ImplantId[] = [];
@@ -531,13 +567,14 @@ export class Run extends Phaser.Scene implements RunView {
       while (options.length < 3 && available.length) {
         options.push(available.splice(Math.floor(offer() * available.length), 1)[0]);
       }
+      if (options.length) audio.play('crate');
       this.options.view.chooseImplant(options, id => {
         loot.used = true;
         this.combat.add(id);
         this.refreshLoot();
         this.options.view.saveActive();
         this.options.view.notice(implants[id].name + ' установлен');
-        this.options.audio.play('reward');
+        audio.play('implant');
       });
     }
     this.refreshLoot();
@@ -577,7 +614,10 @@ export class Run extends Phaser.Scene implements RunView {
       case 'weapon': this.takeWeapon(reward.id); break;
       case 'implant':
         if (this.combat.has(reward.id)) this.credits += 25;
-        else this.combat.add(reward.id);
+        else {
+          this.combat.add(reward.id);
+          this.options.audio.play('implant');
+        }
         break;
       case 'consumable': this.pouch[reward.id]++; break;
     }
@@ -593,7 +633,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.view.updateMap();
     this.options.view.saveActive(site.record);
     this.options.view.notice(site.id === 'unknown-signal' ? records[site.record].text : outcome.notice, 3700);
-    this.options.audio.play('reward');
+    this.options.audio.play(site.id === 'unknown-signal' ? 'terminal' : 'pickup');
   }
 
   private heal(amount: number) {
@@ -617,7 +657,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.fx.ring(this.player, 0x69a5ff, 32);
     }
     this.credits -= cost;
-    this.options.audio.play('reward');
+    this.options.audio.play('terminal');
     this.syncHud();
     this.options.view.saveActive();
   }
@@ -651,8 +691,9 @@ export class Run extends Phaser.Scene implements RunView {
         else this.pouch[offer.id]++;
         this.credits -= offer.price;
         offer.sold = true;
+        if (offer.kind === 'implant') this.options.audio.play('implant');
       }
-      this.finishTransaction();
+      this.finishTransaction('trade');
     });
   }
 
@@ -675,17 +716,17 @@ export class Run extends Phaser.Scene implements RunView {
       this.hp = Math.min(this.hp, this.maxHp);
       this.combat.add(implant);
       site.installed = implant;
-      this.finishTransaction();
+      this.finishTransaction('clinic');
     }, () => {
       if (this.combat.isCalibrated || this.credits < CALIBRATION_COST) return;
       this.combat.calibrate();
       this.credits -= CALIBRATION_COST;
-      this.finishTransaction();
+      this.finishTransaction('clinic');
     });
   }
 
-  private finishTransaction() {
-    this.options.audio.play('reward');
+  private finishTransaction(sound: Sound) {
+    this.options.audio.play(sound);
     this.syncHud();
     this.options.view.saveActive();
   }
@@ -701,12 +742,15 @@ export class Run extends Phaser.Scene implements RunView {
     }
     this.pouch[item]--;
     this.fx.ring(this.player, item === 'medkit' ? 0x46ff91 : 0x69a5ff, 30);
-    this.finishTransaction();
+    this.finishTransaction(item === 'medkit' ? 'pickup' : 'terminal');
   }
 
   private updateSecurity(dt: number) {
     const security = this.security;
     if (!security) return;
+    const level = security.level;
+    if (level > this.threatAudio) this.options.audio.play('threat', 0.91 + 0.09 * level);
+    this.threatAudio = level;
     const eligible = this.room.kind === 'combat' && !this.room.safe && !this.room.cleared &&
       (this.force.alive > 0 || security.warningIn(this.room.id));
     security.update(dt, eligible ? this.room.id : undefined, () => {
@@ -716,7 +760,7 @@ export class Run extends Phaser.Scene implements RunView {
         this.force.active.every(enemy => enemy.hp <= 0 || DISTANCE(point, enemy) > enemy.radius + 13)).slice(0, 2);
     }, (points, stage) => {
       this.force.reinforce(points, stage);
-      this.options.audio.play('boss', stage === 2 ? 0.85 : 1.4);
+      this.options.audio.play('reinforce', stage === 2 ? 0.85 : 1.08);
       this.options.view.notice(stage === 2 ? 'Элитное подкрепление · Дополнительное ядро' : 'Подкрепление прибыло');
       this.options.view.saveActive();
     });
@@ -730,7 +774,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (!found.discovered) {
       found.discovered = true;
       this.scenery.reveal(found);
-      if (found.kind === 'boss' && !this.bossDown) this.options.audio.play('boss');
+      if (found.kind === 'boss' && !this.bossDown) this.options.audio.play('warden-entry');
       this.options.view.updateMap();
       this.refreshLoot();
     }
@@ -748,12 +792,15 @@ export class Run extends Phaser.Scene implements RunView {
         x: enemy.x + Math.cos(direction) * enemy.radius * 0.72,
         y: enemy.y + Math.sin(direction) * enemy.radius * 0.72
       };
-      if (source !== 'infection' && source !== 'plasma') this.fx.impact(contact, enemies[enemy.kind].tint, direction);
+      if (source !== 'infection' && source !== 'plasma') {
+        this.fx.impact(contact, enemies[enemy.kind].tint, direction);
+        this.options.audio.play(hit < amount ? 'shield' : 'hit');
+      }
     }
-    this.options.audio.play('hit', enemy.hp <= 0 ? 0.74 : 1);
     if (enemy.hp <= 0) {
       const heavy = enemy.kind === 'warden' || enemy.kind === 'brute';
       this.fx.wreck(enemy, enemy.angle, enemy.sprite.frame.name, enemies[enemy.kind].tint, heavy);
+      this.options.audio.play(enemy.kind === 'warden' ? 'warden-break' : 'destroy', enemy.kind === 'brute' ? 0.79 : 1);
       if (heavy) this.shake(100, enemy.kind === 'warden' ? 0.006 : 0.0035);
       this.kills++;
       this.credits += enemy.kind === 'warden' ? 85 : enemy.kind === 'brute' ? 15 : 8;
@@ -769,7 +816,6 @@ export class Run extends Phaser.Scene implements RunView {
         this.fx.ring(enemy, 0xff238c, 108, 0.54);
         this.options.view.notice(this.exitReady ? 'Выход открыт · Ядра данных +2' :
           'WARDEN-09 отключён · Ядра данных +2', 5500);
-        this.options.audio.play('reward', 0.7);
         this.refreshLoot();
       }
       this.weaponEffects.onKill(target);
@@ -798,12 +844,15 @@ export class Run extends Phaser.Scene implements RunView {
   private finish(outcome: RunOutcome) {
     if (this.ended) return;
     this.ended = true;
+    this.options.audio.scene('menu');
+    if (outcome !== 'death') this.options.audio.play('door');
     this.syncHud();
     this.options.view.resultScreen(outcome);
   }
 
   setPaused(paused: boolean) {
     this.paused = paused;
+    this.options.audio.setPaused(paused);
     this.options.controls.reset();
     if (paused) this.options.view.saveActive();
   }
@@ -855,6 +904,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.dashEnd = this.elapsed + DASH_TIME;
       this.dashDirection = direction;
       this.dashTrailAt = this.elapsed;
+      this.stepDistance = 0;
       this.combat.startDash(this.player, direction);
       this.fx.ring(this.player, 0x00e5ff, 22, 0.18);
       this.options.audio.play('dash');
@@ -869,7 +919,15 @@ export class Run extends Phaser.Scene implements RunView {
       }
     } else if (magnitude > 0.12) {
       const speed = this.combat.speed * Math.min(magnitude, 1);
+      const { x, y } = this.player;
       move(this.metro, this.player, Math.cos(direction) * speed * dt, Math.sin(direction) * speed * dt, 7);
+      this.stepDistance += Math.hypot(this.player.x - x, this.player.y - y);
+      if (this.stepDistance >= 28) {
+        this.stepDistance -= 28;
+        const tile = this.metro.tiles[Math.floor(this.player.y / TILE)]?.[Math.floor(this.player.x / TILE)];
+        const metal = tile === Tile.Grate || tile === Tile.TrackX || tile === Tile.TrackY || tile === Tile.Plate;
+        this.options.audio.play(metal ? 'step-metal' : 'step', this.foot++ % 2 ? 1.06 : 0.95);
+      }
     }
 
     for (const enemy of this.force.active) {
@@ -903,7 +961,7 @@ export class Run extends Phaser.Scene implements RunView {
     const gun = this.guns[this.activeSlot];
     const art = shotArt[gun.id];
     if ((controls.take('reload') || gun.rounds === 0) && this.combat.reload(gun)) {
-      audio.play('reload');
+      audio.play('reload-out');
     }
     const firing = controls.touch ? Math.hypot(controls.right.x, controls.right.y) > 0.27 : controls.mouseDown;
     if (firing) {
@@ -912,8 +970,7 @@ export class Run extends Phaser.Scene implements RunView {
       if (this.combat.fire(gun, origin, this.aim)) {
         this.recoil = art.recoil;
         this.fx.muzzle(origin, this.aim, art.flash, art.color, art.scale, art.sparks);
-        audio.play('shot', gun.id === 'collapse' ? 0.51 : gun.id === 'grave' ? 0.7 :
-          gun.id === 'prism' ? 2 : gun.id === 'nerve' ? 1.32 : 1);
+        audio.play(`gun-${gun.id}`);
         this.shake(58, art.kick);
       }
     }
@@ -928,8 +985,21 @@ export class Run extends Phaser.Scene implements RunView {
     if (controls.take('ability') && this.elapsed >= this.abilityAt) {
       this.abilityDuration = this.combat.ability(this.player);
       this.abilityAt = this.elapsed + this.abilityDuration;
-      audio.play('pulse');
     }
+  }
+
+  private syncAudio() {
+    this.nextAudio = this.elapsed + 0.16;
+    const inside = inRoom(this.room, this.player.x, this.player.y);
+    const safe = this.room.safe || this.room.kind === 'entry';
+    const boss = this.room.kind === 'boss' && !!this.force.boss;
+    if (!safe && this.force.active.some(enemy => enemy.hp > 0 && enemy.state !== 'idle')) {
+      this.battleUntil = this.elapsed + 2.8;
+    }
+    const combat = !safe && this.elapsed < this.battleUntil;
+    const technical = TECHNICAL_STYLES.includes(this.room.style) || this.room.kind === 'secret';
+    const ambience = !inside ? 'tunnel' : safe ? 'safe' : boss || combat ? 'danger' : technical ? 'tunnel' : 'platform';
+    this.options.audio.scene(boss ? 'boss' : combat ? 'combat' : 'explore', ambience);
   }
 
   update(_time: number, delta: number) {
@@ -937,7 +1007,6 @@ export class Run extends Phaser.Scene implements RunView {
     const dt = Math.min(delta / 1000, 0.033);
     this.elapsed += dt;
     this.combat.setTime(this.elapsed);
-    this.options.audio.volume = this.options.view.settings.volume;
     this.fx.level = this.options.view.settings.effects;
     this.fx.light = this.options.view.settings.quality === 'light';
     this.scenery.quality(this.fx.light);
@@ -992,6 +1061,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.nextHud = this.elapsed + 0.067;
       this.syncHud();
     }
+    if (!this.ended && this.elapsed >= this.nextAudio) this.syncAudio();
   }
 
   private drawReticle() {

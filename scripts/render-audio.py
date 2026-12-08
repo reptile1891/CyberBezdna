@@ -1,0 +1,337 @@
+"""Render NEON DIVE's original score, ambience and one-shot atlas. Requires NumPy and FFmpeg."""
+
+from pathlib import Path
+import json
+import subprocess
+import numpy as np
+
+OUT = Path(__file__).resolve().parents[1] / "src/audio"
+RATE = 32000
+TAU = np.pi * 2
+BEAT = 60 / 112
+rng = np.random.default_rng(832186)
+
+
+def clock(seconds):
+    return np.arange(round(seconds * RATE)) / RATE
+
+
+def env(t, rise, decay):
+    return np.minimum(1, t / max(rise, 1 / RATE)) * np.exp(-t / decay)
+
+
+def sweep(t, start, end=None):
+    if end is None or start == end:
+        return TAU * start * t
+    k = np.log(end / start) / max(t[-1], 1 / RATE)
+    return TAU * start * np.expm1(k * t) / k
+
+
+def noise(t, low, high):
+    bins = np.fft.rfftfreq(len(t), 1 / RATE)
+    transition = np.minimum(1, bins / max(low, 1)) ** 4 / np.sqrt(1 + (bins / high) ** 8)
+    if low:
+        transition *= (bins >= low * .5)
+    signal = np.fft.irfft(np.fft.rfft(rng.normal(size=len(t))) * transition, len(t))
+    return signal / max(0.1, np.std(signal))
+
+
+def tone(seconds, start, end=None, decay=.12, shape='sine', attack=.003):
+    t = clock(seconds)
+    p = sweep(t, start, end)
+    a = env(t, attack, decay)
+    if shape == 'metal':
+        return a * (np.sin(p) + .36*np.sin(p*1.47) + .23*np.sin(p*2.83)) * .65
+    if shape == 'fm':
+        return a * np.sin(p + 1.65*np.exp(-t/.09)*np.sin(p*2.007))
+    if shape == 'drive':
+        return a * np.tanh(.94*np.sin(p) + .32*np.sin(p*2) - .18*np.sin(p*3) + .10*np.sin(p*5))
+    return a * np.sin(p)
+
+
+def grain(seconds, low, high, decay, attack=.002):
+    t = clock(seconds)
+    return noise(t, low, high) * env(t, attack, decay)
+
+
+def layer(seconds, *parts):
+    signal = np.zeros(len(clock(seconds)))
+    for offset, volume, sound in parts:
+        pos = round(offset * RATE)
+        length = min(len(sound), len(signal) - pos)
+        signal[pos:pos+length] += volume * sound[:length]
+    return signal
+
+
+def combine(*parts):
+    return layer(max(start + len(sound)/RATE for start, _, sound in parts), *parts)
+
+
+def clicks(count, interval, frequency, volume=.45):
+    return combine(*[(i*interval, volume * .86**i,
+                      tone(.12, frequency*.89**i, frequency*.61**i, .032, 'metal'))
+                     for i in range(count)])
+
+
+def endfade(signal, seconds=.015):
+    size = min(len(signal)//2, round(seconds*RATE))
+    signal[-size:] *= np.linspace(1, 0, size).reshape((-1,) + (1,) * (signal.ndim-1))
+    return signal
+
+
+def encode(name, signal, bitrate):
+    OUT.mkdir(parents=True, exist_ok=True)
+    count = 1 if signal.ndim == 1 else signal.shape[1]
+    pcm = (np.clip(signal, -1, 1)*32767).astype('<i2').tobytes()
+    subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','s16le','-ar',str(RATE),
+                    '-ac',str(count),'-i','pipe:0','-c:a','libmp3lame','-b:a',bitrate,
+                    str(OUT / (name+'.mp3'))], input=pcm, check=True)
+
+
+def render_fx():
+    clips = {}
+
+    def add(name, peak, sound, gap=.055, priority=1):
+        signal = np.tanh(sound * 1.18)
+        signal = endfade(signal) * (peak / max(.05, np.max(np.abs(signal))))
+        clips[name] = (signal, gap, priority)
+
+    def report(seconds, thump, grit, metal):
+        return combine((0,.74,tone(seconds, thump, thump*.34, seconds*.24,'drive')),
+                       (0,grit,grain(seconds, 340, 5800, seconds*.16)),
+                       (.006,.2,tone(seconds*.62, metal, metal*.48, .035,'metal')))
+
+    add('gun-shard', .74, report(.16, 168, .59, 970))
+    add('gun-grave', .95, combine((0,.89,report(.37, 116,.71,540)),
+        (.017,.49,grain(.29, 160, 3700,.081)),(.082,.29,tone(.27, 63, 34,.105,'drive'))))
+    add('gun-nerve', .61, combine((0,.76,report(.085,232,.64,1510)),(.043,.21,tone(.056,950,670,.015,'metal'))),.068)
+    add('gun-prism', .78, combine((0,.69,tone(.21, 1460, 340, .081, 'fm')),
+        (.027,.39,tone(.17,430,1550,.057,'metal')),(.006,.39,grain(.15,1660,9900,.042))))
+    add('gun-pulse', .88, combine((0,.8,report(.25,135,.54,880)),
+        (.026,.52,tone(.34,326,106,.12,'fm')),(.073,.28,tone(.29,525,297,.083,'metal'))))
+    add('gun-parasite', .73, combine((0,.65,tone(.26,477,72,.084,'fm')),
+        (.029,.53,grain(.22,450,2550,.083,.012)),(.09,.28,tone(.22,216,79,.09,'metal'))))
+    add('gun-collapse', .94, combine((0,.72,tone(.32,53,154,.16,'fm',.012)),
+        (.067,.68,tone(.51,144,31,.18,'drive')),(.05,.46,grain(.39,110,3200,.12,.02))))
+    add('gun-thermite', .78, combine((0,.66,tone(.18,303,95,.05,'drive')),
+        (.014,.55,grain(.31,740,7500,.097)),(.025,.40,tone(.36,678,185,.13,'fm'))))
+
+    add('reload-out', .42, combine((0,.55,grain(.08,1600,7900,.026)),(.034,.65,clicks(2,.062,834))))
+    add('reload-in', .46, combine((0,.58,tone(.10,548,370,.041,'metal')),(.065,.6,clicks(2,.049,1250)),
+        (.056,.3,grain(.15,1020,6700,.041))))
+    add('hit', .55, combine((0,.72,grain(.091,300,4500,.029)),(.003,.54,tone(.12,180,69,.044,'metal'))),.049)
+    add('shield', .55, combine((0,.66,tone(.17,745,511,.052,'metal')), (0,.41,grain(.15,2200,8750,.039))))
+    add('wall', .35, combine((0,.71,grain(.083,1800,6800,.021)), (.003,.53,tone(.09,856,660,.026,'metal'))),.07)
+    add('hurt', .82, combine((0,.64,grain(.24,180,3720,.067)),
+        (0,.82,tone(.31,146,42,.101,'drive')),(.067,.31,tone(.20,365,182,.077,'fm'))),.24,2)
+    add('destroy', .64, combine((0,.68,report(.25,114,.62,607)),(.072,.52,clicks(4,.054,925)),
+        (.07,.32,grain(.34,290,3000,.14))),.09,2)
+    add('explosion', .89, combine((0,.85,report(.56,81,.57,250)),(.046,.37,grain(.62,145,1760,.21)),
+        (.14,.25,tone(.45,65,35,.18,'drive'))),.15,2)
+    add('electric', .52, combine((0,.43,tone(.17,988,257,.07,'fm')),
+        (0,.61,grain(.17,1600,10000,.04)),(.049,.49,grain(.13,1150,6600,.05))),.075)
+    add('emp', .80, combine((0,.77,tone(.49,645,43,.22,'fm')),
+        (.017,.57,grain(.33,410,5900,.13)),(.095,.28,tone(.37,113,62,.13,'drive'))),.16,2)
+    add('plasma-ignite', .49, combine((0,.78,grain(.45,520,6750,.12,.025)),
+        (.04,.35,tone(.28,287,125,.09,'fm'))),.12)
+    add('dash', .50, combine((0,.65,grain(.24,240,4260,.119,.024)),
+        (.031,.36,tone(.25,166,506,.10,'fm'))),.2)
+    add('step', .30, combine((0,.56,grain(.11,95,1600,.033)),
+        (0,.73,tone(.082,113,54,.034)),(.03,.31,grain(.076,900,4500,.022))),.11)
+    add('step-metal', .32, combine((0,.61,tone(.14,310,197,.039,'metal')),
+        (0,.49,grain(.092,385,4900,.024)),(.035,.38,tone(.14,850,457,.044,'metal'))),.11)
+    add('pickup', .44, combine((0,.59,tone(.18,392,455,.067,'fm')),
+        (.074,.62,tone(.26,659,664,.095,'sine'))))
+    add('implant', .56, combine((0,.40,grain(.14,670,5500,.053)),(.07,.55,tone(.26,294,439,.10,'fm')),
+        (.167,.61,tone(.37,587,587,.13,'sine'))),.17)
+    add('door', .62, combine((0,.6,report(.20,102,.46,348)),(.11,.47,grain(.48,220,2170,.20,.044)),
+        (.16,.35,tone(.39,266,145,.24,'metal')),(.49,.62,report(.17,85,.43,501))),.18)
+    add('crate', .45, combine((0,.76,clicks(2,.07,471)),(.042,.6,grain(.21,150,3180,.058)),(.14,.41,tone(.14,420,318,.05,'metal'))))
+    add('terminal', .41, combine((0,.7,tone(.11,464,457,.049,'fm')),(.099,.58,tone(.20,696,691,.082))))
+    add('trade', .47, combine((0,.4,clicks(2,.046,1030)),(.099,.62,tone(.22,494,660,.09,'fm')),
+        (.178,.52,tone(.19,740,740,.078))))
+    add('clinic', .52, combine((0,.54,grain(.3,610,4400,.118,.032)),(.05,.46,tone(.42,710,201,.15,'fm')),
+        (.32,.48,tone(.22,932,932,.074)),(.46,.51,tone(.25,698,698,.087))),.20)
+    add('threat', .59, combine((0,.66,tone(.30,314,418,.16,'drive',.011)),
+        (.30,.64,tone(.38,394,528,.19,'drive',.010))),.32,2)
+    add('alarm', .56, combine((0,.71,tone(.42,445,278,.19,'fm',.025)),
+        (.36,.61,tone(.46,413,255,.22,'fm',.025))),.70,2)
+    add('reinforce', .58, combine((0,.7,report(.18,91,.38,260)),(.095,.53,clicks(3,.074,422)),
+        (.11,.47,tone(.37,76,45,.154,'drive'))),.21,2)
+    add('hostile', .53, report(.17,154,.45,632),.083)
+    add('warden-entry', .73, combine((0,.65,tone(.89,50,73,.49,'drive',.040)),
+        (.13,.56,tone(.85,236,136,.31,'metal',.030)),(.47,.42,grain(.52,230,2720,.19))),.55,3)
+    add('warden-charge', .66, combine((0,.79,tone(.51,103,449,.40,'fm',.063)),
+        (.17,.37,grain(.33,930,5400,.16,.054))),.31,3)
+    add('warden-fan', .87, combine((0,.80,report(.35,111,.54,497)),
+        (.052,.70,report(.39,91,.43,386)),(.116,.47,report(.33,81,.53,342))),.24,3)
+    add('warden-laser', .81, combine((0,.79,tone(.43,1267,146,.24,'fm')),
+        (.007,.64,grain(.43,390,5960,.158)),(.06,.48,tone(.53,92,55,.23,'drive'))),.31,3)
+    add('warden-drones', .71, combine((0,.63,clicks(3,.08,367)),(.108,.68,tone(.48,90,231,.24,'drive',.034)),
+        (.325,.41,tone(.35,560,780,.14,'metal'))),.31,3)
+    add('warden-phase', .88, combine((0,.8,tone(.78,49,102,.46,'drive',.031)),
+        (.14,.44,tone(.72,574,201,.29,'fm')),(.41,.7,report(.44,98,.71,339))),.45,3)
+    add('warden-break', .95, combine((0,.83,report(.71,73,.67,410)),(.115,.63,report(.63,54,.53,278)),
+        (.23,.49,tone(.89,229,32,.39,'fm')),(.46,.38,clicks(4,.083,495))),.65,3)
+    add('train', .58, combine((0,.62,grain(1.7,70,2300,.67,.3)),(.18,.42,tone(1.44,91,56,.74,'drive',.13)),
+        (.32,.6,clicks(6,.168,213,.38)),(.48,.35,tone(.91,753,372,.47,'metal',.11))),.85,2)
+    add('ui', .29, combine((0,.52,tone(.051,547,729,.023,'fm')), (.014,.31,grain(.045,1150,4800,.019))),.05)
+    add('ui-back', .29, combine((0,.48,tone(.075,535,336,.026,'fm')), (.017,.29,tone(.046,278,213,.020))),.05)
+
+    gutter = np.zeros(round(RATE * .076))
+    bank = [gutter]
+    index = {}
+    cursor = len(gutter)
+    for name, (signal, gap, priority) in clips.items():
+        index[name] = [round(cursor / RATE, 6), round(len(signal) / RATE, 6), gap, priority]
+        bank.extend([signal, gutter])
+        cursor += len(signal) + len(gutter)
+    encode('effects', np.concatenate(bank), '112k')
+    (OUT / 'cues.json').write_text('{\n' + ',\n'.join('  '+json.dumps(k)+': '+json.dumps(v) for k,v in index.items())+'\n}\n')
+
+
+def place(mix, seconds, signal, level, pan=0, taps=()):
+    left = np.sqrt((1 - pan) / 2)
+    right = np.sqrt((1 + pan) / 2)
+    stereo = signal[:, None] * np.array([left, right]) * level
+    for wait, gain, sound in [(0,1,stereo), *((delay,vol,stereo[:,::-1]) for delay,vol in taps)]:
+        start = round((seconds + wait) * RATE) % len(mix)
+        first = min(len(mix)-start, len(sound))
+        mix[start:start+first] += sound[:first] * gain
+        mix[:len(sound)-first] += sound[first:] * gain
+
+
+def midi(note):
+    return 440 * 2**((note-69)/12)
+
+
+def pad(note, seconds, motion):
+    t=clock(seconds)
+    f=midi(note)
+    p=TAU*f*t
+    weight = np.sin(np.pi * np.minimum(1, t/seconds))**.81
+    lfo = (0.62+0.38*np.sin(TAU*(.19+motion*.057)*t + motion*1.2))
+    voice = .42*np.sin(p)+.22*np.sin(p*1.004)+.17*np.sin(p*.997) + lfo*(.19*np.sin(p*2)+.087*np.sin(p*3)+.03*np.sin(p*5))
+    return voice*weight*(.90+.10*np.sin(TAU*.71*t+motion))
+
+
+def bass(note, beats, rasp):
+    t=clock(beats*BEAT)
+    p=TAU*midi(note)*t
+    sweep_cut = np.exp(-t/.17)
+    harmonics = .63*np.sin(p) + .34*np.sin(2*p) + sweep_cut*(.3*np.sin(3*p)+.16*np.sin(4*p)+.089*np.sin(6*p))
+    cutoff=env(t,.007,BEAT*beats*.72) * np.minimum(1,(t[-1]-t)/.036)
+    return np.tanh(harmonics*(1+rasp)+.12*np.sin(p*.501))*cutoff
+
+
+def ambience(name):
+    duration = 12.0
+    t=clock(duration)
+    a = np.zeros((len(t),2))
+    hum = (.70+.21*np.sin(TAU*t/6)+.09*np.cos(TAU*t/3))
+    fan = (.022 * noise(t,45,590)+.009*np.sin(TAU*48*t)+.006*np.sin(TAU*96*t))*hum
+    bars = (.008+.008*np.cos(TAU*t/3+.9))*np.sin(TAU*74*t)
+    a += .64*fan[:,None] + bars[:,None]
+    a += .008*np.column_stack((noise(t,220,3600), noise(t,170,2900)))
+    drip=lambda f: combine((0,.64,tone(.21,f,690,.045,'sine')), (.033,.15,grain(.18,730,2700,.06)))
+    relay=lambda : combine((0,.59,clicks(3,.11,436)), (.048,.55,grain(.3,650,2200,.15)))
+    steel=lambda : combine((0,.58,grain(.69,270,2400,.24,.093)),(.02,.39,tone(.56,276,88,.19,'metal',.08)))
+    if name=='safe':
+        place(a,2.1,relay(),.17,-.37,[(.17,.23)])
+        place(a,6.8,drip(863),.13,.53,[(.32,.37)])
+        place(a,9.3,clicks(4,.15,495),.12,-.49)
+    elif name=='tunnel':
+        for s,f,p in [(1.07,990,.45),(2.38,813,.52),(5.13,765,-.62),(7.7,1072,-.55),(11.45,918,.30)]:
+            place(a,s,drip(f),.22,p,[(.23,.42),(.54,.18)])
+        place(a,3.8,steel(),.21,-.57,[(.19,.25)])
+        place(a,8.9,grain(.86,160,5110,.24,.035),.095,.57)
+    elif name=='platform':
+        rail = grain(5.2,70,837,1.52,1.1) + .32*tone(5.2,68,43,2.4,'drive',1.2)
+        place(a,6.1,rail,.28,.34,[(.35,.20)])
+        place(a,8.4,steel(),.24,-.35,[(.29,.34)])
+        place(a,2.9,relay(),.18,.40,[(.31,.27)])
+    else:
+        place(a,1.3,steel(),.27,-.41,[(.33,.24)])
+        for s in [3.8,4.7,9.1]:
+            place(a,s,tone(.66,460,395,.23,'fm',.045),.16,.52,[(.31,.19)])
+        place(a,6.4,grain(1.8,130,3270,.57,.11),.14,-.38)
+    return a
+
+
+def render_music():
+    # Common harmonic clock, with four complete arrangements taking over at the same phase.
+    chords=[(40,[52,55,59,66]),(36,[48,52,55,59]),(43,[55,58,62,69]),(38,[50,53,57,64]),
+            (40,[52,55,59,67]),(36,[48,52,55,62]),(35,[47,50,54,60]),(38,[50,53,57,64])]
+    motifs={0:[(.75,71),(2.5,67)],1:[(1.5,64),(3.25,67)],2:[(.5,70),(2.5,69)],
+            3:[(1.25,64)],4:[(.75,71),(2.5,74)],5:[(1.5,67),(3.25,64)],
+            6:[(.5,66),(2.5,62)],7:[(1.25,65),(3.0,64)]}
+    kick=combine((0,.77,tone(.30,115,41,.108)),(0,.35,tone(.11,246,74,.029,'drive')),
+        (0,.18,grain(.072,430,4600,.016)))
+    snare=combine((0,.56,grain(.25,840,6770,.077)),(.011,.22,tone(.20,276,121,.064,'metal')),
+        (.046,.18,grain(.23,310,3370,.081)))
+    hat=grain(.09,3700,13400,.028)
+    ride=grain(.22,3100,14300,.095,.006)
+    for state in ['menu','explore','combat','boss']:
+        mix=np.zeros((round(16*4*BEAT*RATE),2))
+        for bar in range(16):
+            root,notes=chords[bar//2]
+            at=bar*4*BEAT
+            if bar%2==0:
+                for voice,note in enumerate(notes):
+                    if state=='boss' and voice==2 and bar in [4,12,14]:
+                        note-=1
+                    span=(8.25+voice*.24) * BEAT
+                    place(mix,at-.39*BEAT+voice*.047,pad(note,span,voice),
+                        (.076 if state=='explore' else .069 if state=='menu' else .048), (voice-1.5)*.37,
+                        [(.8*BEAT,.18),(1.6*BEAT,.08)])
+            if state in ['menu','explore']:
+                low_pattern= [(0,0,1.82), (2.5,12,.91)] if state=='menu' else [(0,0,2.5)]
+            elif state=='boss':
+                low_pattern=[(0,0,.68),(.75,0,.44),(1.5,12,.41),(2,0,.61),(2.75,0,.34),(3.25,7,.64)]
+                if bar%4==3:
+                    low_pattern[-1]=(3.25,13,.64)
+            else:
+                low_pattern=[(0,0,.45),(.75,12,.45),(1.5,0,.77),(2.5,0,.45),(3.25,7,.48)]
+            for step,semitones,duration in low_pattern:
+                place(mix,at+step*BEAT,bass(root-12+semitones,duration,.65 if state=='boss' else .17),
+                      {'menu':.18,'explore':.10,'combat':.25,'boss':.28}[state])
+            if state in ['combat','boss']:
+                beats=([0,1.5,2.25,3.25] if bar%2==0 else [0,1.75,2.5,3.5]) if state=='boss' else [0,1.5,2,3.25]
+                for beat in beats:
+                    place(mix,at+beat*BEAT,kick,.47 if state=='boss' else .40)
+                for beat in [1,3]:
+                    place(mix,at+beat*BEAT,snare,.31,(-1+beat)*.075,[(.16,.21)])
+                for step in np.arange(.5,4,.5):
+                    place(mix,at+step*BEAT,ride if step==2.5 else hat,.079 if step%1 else .043,
+                          .34 if step%1 else -.25)
+                for beat in [.25,2.75]:
+                    seq= notes[1] + (12 if beat>2 else 0)
+                    place(mix,at+beat*BEAT,tone(.31,midi(seq),decay=.097,shape='fm'),.089,-.48,
+                          [(.75*BEAT,.31),(1.50*BEAT,.15)])
+            elif bar%2==0:
+                for beat in [0,2.75]:
+                    place(mix,at+beat*BEAT,kick,.09 if state=='explore' else .15)
+                if state=='menu':
+                    place(mix,at+3*BEAT,snare,.105,-.2,[(.22,.19)])
+            when = bar%2==0 if state in ['menu','explore','boss'] else bar%2==1
+            if when:
+                for beat,note in motifs[bar//2]:
+                    if state=='boss':
+                        note-=12
+                    if state=='explore' and beat>2:
+                        continue
+                    melody=tone(.91 if state in ['menu','explore'] else .50,midi(note),decay=.262,
+                                shape='fm' if state!='boss' else 'metal',attack=.015)
+                    place(mix,at+beat*BEAT,melody,{'menu':.15,'explore':.092,'combat':.12,'boss':.15}[state],
+                          -.30 if note%2 else .27,[(.75*BEAT,.36),(1.5*BEAT,.17),(2.25*BEAT,.084)])
+            if bar in [5,11,15]:
+                rise=grain(.92,470,3800,.52,.65)
+                place(mix,at+2*BEAT,rise,.083 if state=='boss' else .05,.27,[(.21,.17)])
+        encode('music-'+state,.79*np.tanh(mix * 1.65),'112k')
+
+
+if __name__ == '__main__':
+    render_fx()
+    for zone in ['safe','tunnel','platform','danger']:
+        encode('amb-'+zone,ambience(zone),'72k')
+    render_music()
