@@ -16,6 +16,7 @@ import { records } from '../game/data/records';
 import type { RecordId } from '../game/data/records';
 import type { CyberProfile } from '../game/cybernetics';
 import { cyberSummary, loadPreview } from './cybernetics';
+import { gearIcon, gearStyle } from './gear-art';
 
 export interface Hud {
   hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
@@ -146,7 +147,7 @@ export class View {
         </div>
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span>WARDEN-09</span><b>СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
         <div class="hud-weapon">
-          <button data-command="swap" aria-label="Сменить оружие"><span data-field="weapon"></span><strong data-field="ammo"></strong><small data-field="reload"></small></button>
+          <button data-command="swap" aria-label="Сменить оружие"><span class="hud-loadout"><span class="gear-art" data-field="weapon-art" aria-hidden="true"></span><span data-field="weapon"></span></span><strong data-field="ammo"></strong><small data-field="reload"></small></button>
           <div class="hud-skills">
             <span><kbd>ПРОБЕЛ</kbd> РЫВОК<i data-field="dash"></i></span>
             <span><kbd>Q</kbd> ЭМИ<i data-field="ability"></i></span>
@@ -446,7 +447,10 @@ export class View {
       this.fields.heat.hidden = hud.heat === 0;
       set('heat', 'НАГРЕВ ' + hud.heat + '%');
     }
-    if (old?.weapon !== hud.weapon) set('weapon', weapons[hud.weapon].name);
+    if (old?.weapon !== hud.weapon) {
+      set('weapon', weapons[hud.weapon].name);
+      this.fields['weapon-art'].setAttribute('style', gearStyle(hud.weapon));
+    }
     if (old?.ammo !== hud.ammo || old.magazine !== hud.magazine) set('ammo', hud.ammo + ' / ' + hud.magazine);
     if (old?.reload !== hud.reload) set('reload', hud.reload ? 'ПЕРЕЗАРЯДКА' : '');
     if (old?.dash !== hud.dash) this.fields.dash.style.width = hud.dash + '%';
@@ -574,7 +578,7 @@ export class View {
       ${cyberSummary(run.cyber)}
       <div class="implant-grid" aria-label="Доступные импланты">${options.map(id => {
         const item = implants[id];
-        return `<button class="implant" data-implant="${id}" style="--implant:${item.color}"><small>${item.family}</small>
+        return `<button class="implant" data-implant="${id}" style="--implant:${item.color}"><small>${gearIcon(`implant-${id}`, true)}${item.family}</small>
           <b>${item.name}</b><span>${item.text}</span><em>+${item.load} к исходной нагрузке</em>
           ${loadPreview(run.cyber, run.implantPreview(id))}</button>`;
       }).join('')}</div>
@@ -606,7 +610,7 @@ export class View {
         const label = selected ? 'Выбрано' : unlocked ? 'Взять в забег' :
           price === 4 ? 'Открыть за 4 ядра' : 'Открыть за ' + price + ' ядер';
         return `<article class="starter-card ${selected ? 'selected' : ''}">
-          <small>${weapon?.type ?? 'Пистолет и запасной ствол'}</small>
+          <small class="gear-label">${gearIcon(weapon ? id as WeaponId : 'shard')}${weapon?.type ?? 'Пистолет и запасной ствол'}</small>
           <h3>${weapon?.name ?? 'Стандарт'}</h3>
           <p>${weapon?.description ?? '«Осколок» и один случайный ствол — «Могильщик» или «Нерв».'}</p>
           <button class="btn ${selected ? '' : 'primary'}" data-action="starter/${id}"
@@ -672,7 +676,7 @@ export class View {
     } else if (panel === 'inventory' && this.run) {
       this.open(panel, `<h2>Снаряжение</h2>${cyberSummary(this.run.cyber)}
         <div class="gear-list">${this.run.gunIds.map((id, i) => button(String(i + 1) + ' · ' + weapons[id].name, 'equip/' + id)).join('')}</div>
-        <div class="inventory-list">${[...this.run.implants].map(id => `<div><b style="color:${implants[id].color}">${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);
+        <div class="inventory-list">${[...this.run.implants].map(id => `<div><b class="gear-label" style="color:${implants[id].color}">${gearIcon(`implant-${id}`)}${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);
     }
   }
 

@@ -17,7 +17,7 @@ export class Effects {
 
   constructor(scene: Phaser.Scene) {
     this.pool = Array.from({ length: 108 }, () => ({
-      sprite: scene.add.image(0, 0, 'spark').setVisible(false).setDepth(15),
+      sprite: scene.add.image(0, 0, 'effects', 'spark').setVisible(false).setDepth(15),
       left: 0, duration: 0, vx: 0, vy: 0, size: 1, endSize: 1
     }));
   }
@@ -26,7 +26,8 @@ export class Effects {
     const particle = this.pool.find(item => item.left <= 0);
     if (!particle) return;
     Object.assign(particle, { left: duration, duration, size, endSize, vx: 0, vy: 0 });
-    particle.sprite.setTexture(texture).setPosition(point.x, point.y).setTint(color)
+    (texture === 'actors' ? particle.sprite.setTexture('actors', 'pilot') :
+      particle.sprite.setTexture('effects', texture)).setPosition(point.x, point.y).setTint(color)
       .setAlpha(1).setRotation(0).setScale(size).setVisible(true);
     return particle;
   }
@@ -63,7 +64,7 @@ export class Effects {
 
   afterimage(point: Point, angle: number, scale: number) {
     if (this.light) return;
-    this.add(point, 'actors', 0x28cfe8, 0.15, scale)?.sprite.setFrame('pilot').setRotation(angle);
+    this.add(point, 'actors', 0x28cfe8, 0.15, scale)?.sprite.setRotation(angle);
   }
 
   update(dt: number) {

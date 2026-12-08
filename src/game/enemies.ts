@@ -88,7 +88,7 @@ export class EnemyForce {
   private spawn(kind: EnemyId, point: Point, room: Room, elite = false) {
     const def = enemies[kind];
     const sprite = this.scene.add.image(point.x, point.y, 'actors', kind)
-      .setScale(kind === 'warden' ? 1.6 : kind === 'brute' ? 1.12 : 0.94).setDepth(10);
+      .setDepth(10);
     const enemy: Enemy = {
       id: this.nextId++, kind, room, elite, x: point.x, y: point.y, hp: eliteHealth(def.hp, elite), radius: def.radius,
       sprite, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,

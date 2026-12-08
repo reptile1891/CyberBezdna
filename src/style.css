@@ -541,3 +541,21 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .implant-grid { grid-template-columns: 1fr; }
   .implant { min-height: 0; }
 }
+
+.gear-art {
+  --gear-scale: 1;
+  display: inline-block;
+  flex: none;
+  width: calc(var(--gear-w) * var(--gear-scale));
+  height: calc(var(--gear-h) * var(--gear-scale));
+  background-image: var(--gear-image);
+  background-repeat: no-repeat;
+  background-size: calc(var(--gear-atlas-w) * var(--gear-scale)) calc(var(--gear-atlas-h) * var(--gear-scale));
+  background-position: calc(0px - var(--gear-x) * var(--gear-scale)) calc(0px - var(--gear-y) * var(--gear-scale));
+  image-rendering: pixelated;
+}
+.gear-art-large { --gear-scale: 2; }
+.gear-label, .implant small, .hud-loadout { display: flex; align-items: center; gap: 7px; }
+.hud-loadout { min-width: 0; gap: 3px; }
+.touch .hud-loadout .gear-art { --gear-scale: 0.65; }
+.inventory-list .gear-label { min-width: 0; }

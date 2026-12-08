@@ -1,5 +1,4 @@
 import Phaser from 'phaser';
-import { createArt } from './art';
 import { Audio } from './audio';
 import { classicWeapons, clinicCosts, consumables, enemies, implantIds, implants, supplies, weapons } from './catalog';
 import type { EnemyId, ClinicImplantId, ConsumableId, ImplantId, Pouch, SupplyService, WeaponId } from './catalog';
@@ -69,6 +68,7 @@ export class Run extends Phaser.Scene implements RunView {
   private nextSave = 0;
   private random!: () => number;
   private pilot!: Phaser.GameObjects.Image;
+  private heldWeapon!: Phaser.GameObjects.Image;
   private aimMark!: Phaser.GameObjects.Graphics;
   private scenery!: Scenery;
   private projectiles!: Projectiles;
@@ -157,8 +157,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   create() {
-    createArt(this);
-    this.scenery = new Scenery(this, this.metro);
+    this.scenery = new Scenery(this, this.metro, this.facilities);
     this.scenery.reveal(this.room);
     this.fx = new Effects(this);
     this.security = !this.options.checkpoint || this.options.checkpoint.security
@@ -234,6 +233,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.force.enter(this.room);
     this.drawTrains();
     this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setRotation(this.aim).setDepth(13);
+    this.heldWeapon = this.add.image(this.player.x, this.player.y, 'gear', this.guns[this.activeSlot].id)
+      .setOrigin(0.68, 0.53).setScale(0.42).setDepth(13);
     this.aimMark = this.add.graphics().setDepth(16);
     this.droneSprites = Array.from({ length: 2 }, () => this.add.image(0, 0, 'actors', 'drone')
       .setScale(0.65).setTint(0x79ffdb).setDepth(12).setVisible(false));
@@ -373,14 +374,14 @@ export class Run extends Phaser.Scene implements RunView {
       const room = this.metro.rooms.find(candidate => candidate.id === site.roomId);
       if (!room || room.safe || room.kind !== 'combat') continue;
       this.addLoot('event', center({ x: room.x - 3, y: room.y + 2 }), room, undefined, eventDefinition(site).sprite);
-      if (site.id === 'last-train') this.trains.set(room.id, this.add.image(0, 0, 'last-train').setDepth(4).setVisible(false));
+      if (site.id === 'last-train') this.trains.set(room.id, this.add.image(0, 0, 'props', 'last-train').setDepth(4).setVisible(false));
     }
     this.refreshLoot();
   }
 
   private addLoot(kind: LootKind, point: Point, room?: Room, weapon?: WeaponId, eventSprite?: EventSprite) {
     const frame = eventSprite ?? (kind === 'exit' ? 'gate' : kind);
-    const sprite = this.add.image(point.x, point.y, eventSprite ? 'event-props' : 'props', frame).setDepth(6);
+    const sprite = this.add.image(point.x, point.y, 'props', frame).setDepth(6);
     this.loot.push({ ...point, kind, room, weapon, sprite, used: false });
   }
 
@@ -879,6 +880,11 @@ export class Run extends Phaser.Scene implements RunView {
         if (this.options.view.settings.shake && gun.id === 'grave') this.cameras.main.shake(64, 0.0022);
       }
     }
+    if (this.heldWeapon.frame.name !== gun.id) this.heldWeapon.setFrame(gun.id);
+    this.heldWeapon.setPosition(
+      this.pilot.x + Math.cos(this.aim) * 9 - Math.sin(this.aim) * 3,
+      this.pilot.y + Math.sin(this.aim) * 9 + Math.cos(this.aim) * 3
+    ).setRotation(this.aim).setAlpha(this.pilot.alpha);
     if (controls.take('ability') && this.elapsed >= this.abilityAt) {
       this.abilityDuration = this.combat.ability(this.player);
       this.abilityAt = this.elapsed + this.abilityDuration;

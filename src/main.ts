@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import './style.css';
+import { preloadArt } from './game/art';
 import { Audio } from './game/audio';
 import { Controls } from './game/controls';
 import type { Command } from './game/controls';
@@ -20,6 +21,7 @@ const controls = new Controls(app, command);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
+  preload() { preloadArt(this); }
   create() {
     mobile = new MobileDisplay(app, (width, height) => this.scale.setGameSize(width, height), () => controls.reset());
     view.ready();

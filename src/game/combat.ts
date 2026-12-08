@@ -60,7 +60,7 @@ export class Projectiles {
 
   constructor(scene: Phaser.Scene, private readonly handlers: ProjectileHandlers) {
     this.pool = Array.from({ length: 164 }, () => ({
-      sprite: scene.add.image(0, 0, 'slug').setVisible(false).setDepth(14),
+      sprite: scene.add.image(0, 0, 'effects', 'slug').setVisible(false).setDepth(14),
       hit: [], x: 0, y: 0, left: 0, vx: 0, vy: 0, damage: 0, pierce: 0,
       bounce: 0, tint: 0, hostile: false, radius: 2
     }));
@@ -89,7 +89,7 @@ export class Projectiles {
     shot.radius = spec.large ? 4 : 2;
     shot.payload = spec.payload;
     shot.secondary = spec.secondary;
-    shot.sprite.setTexture(shot.payload && shot.payload !== 'infection' ? 'orb' : 'slug')
+    shot.sprite.setTexture('effects', shot.payload && shot.payload !== 'infection' ? 'orb' : 'slug')
       .setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
       .setTint(spec.tint).setScale(spec.large ? 1.65 : spec.hostile ? 1.2 : 1);
     return shot;
