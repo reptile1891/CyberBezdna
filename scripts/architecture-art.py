@@ -179,6 +179,72 @@ d.line((44,99,176,99),fill='#645578')
 for x,y in ((110,24),(26,99),(194,99),(110,174)):
     d.rectangle((x-5,y-3,x+5,y+3),outline='#a18b68')
 
+# Fixed-scale furniture for clinical partitions, benches and server banks.
+def module_art(name, size):
+    image = Image.new('RGBA', size)
+    sprites[name] = image
+    return ImageDraw.Draw(image)
+
+d = module_art('clinic-screen', (32, 54))
+d.polygon([(2, 8), (9, 2), (25, 2), (30, 8), (30, 41), (4, 41)], fill='#182431')
+d.line((3, 9, 29, 9), fill='#99b2b7', width=3)
+d.polygon([(6, 11), (27, 11), (27, 36), (22, 38), (8, 37)], fill='#698b92')
+for x, shade in [(8, '#455f6a'), (12, '#7b9da0'), (17, '#536d77'), (22, '#83a4aa'), (26, '#506a74')]:
+    d.line((x, 12, x, 35), fill=shade, width=2)
+d.line((4, 10, 4, 49), fill='#445164', width=3)
+d.line((28, 10, 28, 49), fill='#495765', width=3)
+d.line((1, 49, 8, 49), fill='#677982', width=3)
+d.line((24, 49, 31, 49), fill='#677982', width=3)
+
+d = module_art('clinic-storage', (54, 60))
+d.rounded_rectangle((4, 1, 50, 56), radius=3, fill='#172632', outline='#626c7c', width=2)
+d.rectangle((7, 5, 47, 16), fill='#708491')
+d.line((8, 5, 46, 5), fill='#adb8bd', width=2)
+for y in (18, 30, 42):
+    d.rectangle((8, y, 46, y + 9), fill='#343f4e', outline='#586a79')
+    d.rectangle((21, y + 2, 32, y + 4), fill='#90a2ad')
+d.rectangle((11, 8, 18, 13), fill='#242f40')
+d.point((14, 10), fill='#76e3ca')
+d.rectangle((7, 56, 13, 59), fill='#343e4a')
+d.rectangle((41, 56, 47, 59), fill='#343e4a')
+
+d = module_art('clinic-trolley', (49, 40))
+d.polygon([(4, 8), (11, 1), (44, 1), (48, 8), (44, 20), (4, 20)], fill='#293e49', outline='#8ca1a5', width=2)
+d.rectangle((9, 9, 22, 15), fill='#85a7b0')
+d.rectangle((11, 9, 20, 10), fill='#bac8c9')
+d.rectangle((27, 8, 41, 16), fill='#466267')
+for x in (29, 33, 37):
+    d.line((x, 10, x, 13), fill='#b7d6cf')
+d.rectangle((4, 20, 44, 29), fill='#475560', outline='#182232', width=2)
+d.line((9, 28, 9, 37), fill='#777f87', width=3)
+d.line((41, 28, 41, 37), fill='#777f87', width=3)
+d.rectangle((6, 35, 13, 39), fill='#202531')
+d.rectangle((38, 35, 45, 39), fill='#202531')
+
+rack = sprites['data-racks']
+rack_span = rack.width // 3
+sprites['data-rack-tall'] = rack.crop((0, 0, rack_span + 1, rack.height))
+sprites['data-rack-short'] = rack.crop((rack_span + 1, 0, rack_span * 2 + 1, rack.height))
+
+d = module_art('slum-pilaster', (26, 74))
+d.polygon([(2, 8), (9, 2), (25, 2), (25, 71), (2, 71)], fill='#2c2735', outline='#171927', width=2)
+d.rectangle((7, 9, 23, 63), fill='#443448')
+for y in (16, 29, 42, 55):
+    d.line((6, y, 24, y), fill='#64535e')
+    d.point((10 if y % 2 else 16, y + 3), fill='#78616b')
+d.rectangle((3, 62, 25, 68), fill='#54434c', outline='#252834')
+d.line((4, 67, 24, 67), fill='#786769')
+d.line((4, 10, 4, 60), fill='#71808a', width=2)
+
+d = module_art('rot-attachment', (100, 34))
+for points in [[(3, 23), (25, 14), (44, 12), (56, 17), (78, 20), (96, 27)],
+               [(15, 5), (24, 10), (40, 13), (55, 24), (63, 31)],
+               [(57, 14), (77, 9), (82, 4)],
+               [(30, 15), (30, 20), (19, 28), (12, 30)]]:
+    d.line(points, fill='#242031', width=8, joint='curve')
+    d.line(points, fill='#7b4c6e', width=4, joint='curve')
+    d.line([(x, y-1) for x, y in points], fill='#a6758a', width=1)
+
 atlas=Image.new('RGBA',(1024,1024))
 frames={}
 x=y=1
@@ -250,7 +316,7 @@ def tile(seed, biome, group, variant, base):
         for x in range(-4,32,8):
             d.line((x,18,x+7,10),fill=accent,width=2)
     return img
-tiles=Image.new('RGB',(8*32,31*32))
+tiles=Image.new('RGB',(8*32,44*32))
 for biome,colors in enumerate(tones):
     for g,base in enumerate(colors):
         for v in range(8):
@@ -265,4 +331,47 @@ for v in range(8):
         if v>3 and x%3!=0:
             d.line((x,y+6,x,min(y+14,31)),fill=(56+v,25,65+v))
     tiles.paste(depth,(v*32,30*32))
+# Raised deck tops, toe-kicks and corner seams follow the four edges of the real wall.
+foundation = [(31, 39, 49), (49, 39, 50), (36, 36, 42), (37, 47, 46), (31, 38, 57), (43, 35, 64)]
+for biome, base in enumerate(foundation):
+    for mask in range(16):
+        slab = Image.new('RGB', (32, 32), base)
+        d = ImageDraw.Draw(slab)
+        d.line((0, 0, 31, 0), fill=adjusted(base, -9))
+        d.line((0, 2, 31, 2), fill=adjusted(base, 6))
+        d.line((0, 3, 0, 31), fill=adjusted(base, -8))
+        for x, y in ((4, 5), (27, 5), (4, 26), (27, 26)):
+            d.point((x, y), fill=adjusted(base, 15))
+        if mask & 1:
+            d.rectangle((0, 0, 31, 4), fill=adjusted(base, -11))
+            d.line((0, 4, 31, 4), fill=adjusted(base, 20))
+        if mask & 2:
+            d.rectangle((27, 0, 31, 31), fill=adjusted(base, -9))
+            d.line((27, 0, 27, 31), fill=adjusted(base, 15))
+        if mask & 8:
+            d.rectangle((0, 0, 4, 31), fill=adjusted(base, -9))
+            d.line((4, 0, 4, 31), fill=adjusted(base, 15))
+        if mask & 4:
+            d.rectangle((0, 21, 31, 31), fill=adjusted(base, -9))
+            d.line((0, 21, 31, 21), fill=adjusted(base, 22), width=2)
+            d.line((0, 25, 31, 25), fill=adjusted(base, 5))
+            d.line((0, 30, 31, 30), fill=adjusted(base, -13), width=2)
+            d.rectangle((5, 24, 8, 27), fill=adjusted(base, -14))
+            d.rectangle((23, 24, 26, 27), fill=adjusted(base, -14))
+        i = 248 + biome * 16 + mask
+        tiles.paste(slab, (i % 8 * 32, i // 8 * 32))
+
+for v in range(8):
+    slab = Image.new('RGB', (32, 32), (14, 11, 31))
+    d = ImageDraw.Draw(slab)
+    cut = 12 + v % 3 * 3
+    d.polygon([(0, 0), (31, 0), (31, 9), (27, 9), (27, cut), (18, cut),
+               (18, cut + 4), (7, cut + 4), (7, 9), (0, 9)], fill='#29223c')
+    d.rectangle((0, 0, 31, 3), fill='#5a4b70')
+    d.rectangle((0, 4, 31, 8), fill='#392f50')
+    d.line((7, 9, 7, cut + 3), fill='#4e4265')
+    d.line((18, 9, 18, cut), fill='#423751')
+    d.point((6, 5), fill='#998ab1')
+    d.point((24, 5), fill='#998ab1')
+    tiles.paste(slab, (v * 32, 43 * 32))
 tiles.save(folder/'materials.png',optimize=True)

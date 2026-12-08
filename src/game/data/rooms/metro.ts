@@ -77,7 +77,7 @@ export const substation = [
 export const clinic = {
   id: 'metro-clinic', name: 'Нелегальная клиника · Операционный отсек', size: [15,11],
   floor: [[2,-4,6,7,'work'],[-7,-5,5,4,'apron'],[-7,2,15,1,'edge'],[-1,-5,3,11,'grate']],
-  mass: [[3,-5,5,4,'metro-surgery'],[4,2,4,1,'station-partition'],[-7,-5,4,3,'station-power'],
+  mass: [[3,-5,5,4,'metro-surgery'],[4,2,4,1,'clinic-screen'],[-7,-5,4,3,'station-power'],
     [-7,3,4,3,'station-bench']],
   spawn: [[0,-2],[0,2],[-4,0],[4,0]], loot: sites([2,-2],[-2,2],[-2,-2],[2,2],[3,3],[-3,2]),
   lights: [[5,-1,0],[5,3,1],[-5,-2,0]], traces: [[5,0,'station-grate',48]], sign: [5,-4]

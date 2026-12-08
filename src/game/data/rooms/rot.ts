@@ -30,7 +30,7 @@ export const quarantine = [
     id: 'rot-quarantine-airlocks', name: 'Карантин · Шлюз и очистка', size: [17,13],
     floor: [[-8,-6,6,13,'work'],[3,-6,6,13,'apron'],[-8,-2,17,1,'edge'],
       [-8,2,17,1,'edge'],[-2,-6,5,13,'grate']],
-    mass: [[-8,-6,4,4,'metro-gate'],[4,-6,5,4,'rot-bench'],[-8,3,4,4,'station-partition'],
+    mass: [[-8,-6,4,4,'metro-gate'],[4,-6,5,4,'rot-bench'],[-8,3,4,4,'clinic-screen'],
       [5,4,4,3,'rot-incubators'],[4,-1,1,1,'cover']],
     spawn: [[0,-3],[-4,-1],[2,-1],[0,2],[-2,3],[2,4],[4,2]],
     loot: sites([5,-2],[-4,2],[-5,-2],[3,2],[4,4],[-3,4]),
@@ -42,7 +42,7 @@ export const quarantine = [
     floor: [[-8,-6,17,3,'grate'],[-8,-3,17,5,'work'],[2,2,7,5,'work'],
       [-8,2,6,5,'apron'],[-8,1,17,1,'edge']],
     mass: [[-8,-6,5,3,'rot-vat-wall'],[4,-6,5,3,'metro-gate'],
-      [-8,4,5,3,'rot-bench'],[5,3,4,4,'station-partition'],[-5,1,2,1,'cover']],
+      [-8,4,5,3,'rot-bench'],[5,3,4,4,'clinic-screen'],[-5,1,2,1,'cover']],
     spawn: [[0,-3],[-4,-2],[4,-1],[0,2],[-2,3],[2,4],[4,2]],
     loot: sites([5,-2],[-4,2],[-6,-2],[3,2],[4,4],[-2,4]),
     lights: [[-5,-3,0],[6,-3,1],[-6,3,0],[4,4,1]], traces: [[4,0,'station-conduit',54]], sign: [6,-5]
@@ -112,7 +112,7 @@ export const cold = {
 export const surgery = {
   ...cold, id: 'rot-clinic-disinfection', name: 'Клиника · Санитарный шлюз',
   mass: [[-8,-6,4,4,'metro-gate'],[4,-6,5,4,'metro-surgery'],[-8,4,4,3,'rot-bench'],
-    [5,3,4,4,'station-partition']], sign: [6,-4]
+    [5,3,4,4,'clinic-screen']], sign: [6,-4]
 } satisfies Blueprint;
 
 export const merchant = {

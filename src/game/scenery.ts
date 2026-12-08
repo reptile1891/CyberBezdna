@@ -143,9 +143,14 @@ export class Scenery {
       const ry = Math.floor(room.height / 2);
       const style = styleFor(metro, room);
       const stationCrossing = !!room.station && stationDoors(metro, room)[0];
-      for (let y = room.y - ry; y <= room.y + ry; y++) {
-        for (let x = room.x - rx; x <= room.x + rx; x++) {
+      const rim = metroPilot && room.architecture?.plan ? 1 : 0;
+      for (let y = room.y - ry - rim; y <= room.y + ry + rim; y++) {
+        if (!metro.tiles[y]) continue;
+        for (let x = room.x - rx - rim; x <= room.x + rx + rim; x++) {
           const tile = metro.tiles[y][x];
+          if (tile === undefined) continue;
+          const outside = Math.abs(x - room.x) > rx || Math.abs(y - room.y) > ry;
+          if (outside && tile !== Tile.Wall && !(metro.biome === 'zero' && tile === Tile.Void)) continue;
           if (metroPilot) {
             data[y][x] = room.station ? stationSurface(room, x, y, stationCrossing, tile, data[y][x])
               : room.architecture ? architectureTile(metro, x, y, tile, data[y][x], room)

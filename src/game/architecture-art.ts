@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import fixtures from '../art/architecture/fixtures.png';
 import frames from '../art/architecture/fixtures.json';
 import materials from '../art/architecture/materials.png';
+import { contains, furnishMass } from './architecture-assemblies';
 import { blueprintSurface } from './room-blueprints';
 import { architecture } from './data/architecture';
 import type { ArchitectureFamily } from './data/architecture';
@@ -20,6 +21,9 @@ const atlas = 'architecture-fixtures';
 export const ARCHITECTURE_TILES = 'architecture-materials';
 export const ARCHITECTURE_GID = 160;
 const materialsByUse = { hall: 0, work: 1, grate: 2, edge: 3, apron: 4, track: 0, wet: 1 };
+const FOUNDATION_GID = ARCHITECTURE_GID + 248;
+const ABYSS_LEDGE_GID = FOUNDATION_GID + 96;
+const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const bands = { metro: 0, slums: 1, iron: 2, rot: 3, data: 4, zero: 5 };
 
 export function preloadArchitecture(scene: Phaser.Scene) {
@@ -28,14 +32,20 @@ export function preloadArchitecture(scene: Phaser.Scene) {
 }
 
 export function architectureTile(world: Metro, x: number, y: number, tile: Tile, displayed: number, room?: Room) {
+  const plan = room?.architecture?.plan;
+  const at = (ox: number, oy: number) => world.tiles[y + oy]?.[x + ox] ?? Tile.Void;
   if (world.biome === 'zero' && tile === Tile.Void) {
+    if (plan && at(0, -1) !== Tile.Void) return ABYSS_LEDGE_GID + ((x + 3 * y) & 7);
     return ARCHITECTURE_GID + 240 + ((Math.imul(x >> 2, 0x7feb352d) ^ Math.imul(y >> 1, 0x22edb)) >>> 5 & 7);
   }
-  const plan = room?.architecture?.plan;
   if (plan && tile === Tile.Wall && room) {
-    const nearFloor = [[0, 1], [1, 0], [0, -1], [-1, 0]].some(([ox, oy]) =>
-      !solid(world.tiles[y + oy]?.[x + ox] ?? Tile.Void));
-    if (!nearFloor) return -1;
+    const mask = directions.reduce((bits, [ox, oy], index) => {
+      const neighbor = at(ox, oy);
+      return !solid(neighbor) || neighbor === Tile.Door || world.biome === 'zero' && neighbor === Tile.Void ?
+        bits | (1 << index) : bits;
+    }, 0);
+    const built = plan.definition.mass.some(mass => contains(mass, x - room.x, y - room.y));
+    return mask || built ? FOUNDATION_GID + 16 * bands[world.biome] + mask : -1;
   }
   if (solid(tile)) return displayed;
   const dx = x - (room?.x ?? x), dy = y - (room?.y ?? y);
@@ -120,7 +130,7 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
   const wallTint = family.biome === 'slums' ? 0xb093be : family.biome === 'iron' ? 0xadb4b5 :
     family.biome === 'rot' ? 0xa2baa4 : family.biome === 'data' ? 0x94a9d8 : family.biome === 'zero' ? 0xbca3e8 : 0xd1d7de;
 
-  for (let x = -rx; x <= rx; x++) {
+  if (!plan) for (let x = -rx; x <= rx; x++) {
     // Follow the real wall around irregular corners rather than occupying the door slot.
     for (let y = -ry - 1; y <= -2; y++) {
       if (at(x, y) !== Tile.Wall || solid(at(x, y + 1))) continue;
@@ -142,7 +152,7 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
         image.setDisplaySize(16, 16 * image.height / image.width);
         covers.push({ x: room.x + x, y: room.y + y, image });
       }
-      if (occupied || tile !== Tile.Wall || x >= -2 && x <= 2 && y >= -2 && y <= 2) continue;
+      if (plan || occupied || tile !== Tile.Wall || x >= -2 && x <= 2 && y >= -2 && y <= 2) continue;
       const lower = !solid(at(x, y - 1)) && y > 0;
       const outer = Math.abs(x) >= rx - 1 && (!solid(at(x - 1, y)) || !solid(at(x + 1, y)));
       if (!lower && !outer) continue;
@@ -154,7 +164,7 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
       }
     }
   }
-  if (world.biome === 'zero' && scene.textures.get(atlas).has('zero-shards')) {
+  if (!plan && world.biome === 'zero' && scene.textures.get(atlas).has('zero-shards')) {
     for (const [x, y] of [[-rx, ry], [rx, ry], [rx, -ry], [-rx, -ry]]) {
       if (at(x, y) !== Tile.Void || at(x, y + 1) !== Tile.Void) continue;
       cell('zero-shards', x, y, 1).setAlpha(.68).setTint(0xce9ad4);
@@ -177,7 +187,7 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
       const size = kind === 'growth' || kind === 'nest' ? 1 : .68;
       cell(frame, x, y, 1.15).setScale(size * .66).setFlipX(x > 0);
     }
-    for (const x of [-rx + 2, rx - 2]) {
+    if (!plan) for (const x of [-rx + 2, rx - 2]) {
       const y = ry - 2;
       if (!solid(at(x, y))) cell('rot-roots', x, y, 1.1).setFlipX(x > 0).setAlpha(.72);
     }
@@ -202,23 +212,23 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
       if (!solid(at(x, 0))) cell('station-wet', x - side * .65, y, 1.08).setTint(family.colors[side > 0 ? 1 : 0]);
     }
   }
-  for (const [index, fixture] of layout.fixtures.entries()) {
+  if (plan) {
+    for (const mass of plan.mass) furnishMass(mass, world.biome, cell);
+  } else for (const [index, fixture] of layout.fixtures.entries()) {
     if (!scene.textures.get(atlas).has(fixture.frame)) continue;
     const x = fixture.x + (fixture.width - 1) / 2;
     const y = fixture.y + fixture.height - .52;
     const image = cell(fixture.frame, x, y, 4.5).setOrigin(.5, 1);
     const wide = fixture.width * TILE - 1;
-    const tall = plan ? Math.max(fixture.height * TILE + 5, Math.min(86, wide * image.height / image.width)) :
-      Math.min(fixture.frame.startsWith('zero-') || room.kind === 'boss' ? 52 : 42, wide * image.height / image.width);
+    const tall = Math.min(fixture.frame.startsWith('zero-') || room.kind === 'boss' ? 52 : 42, wide * image.height / image.width);
     image.setDisplaySize(wide, tall);
     cell('station-shadow', x, y - .12, 1.15).setOrigin(.5, 0).setDisplaySize(wide + 5, 11);
     const hue = family.colors[index % 2];
-    if (!plan && !solid(at(Math.round(x), fixture.y + 1))) {
+    if (!solid(at(Math.round(x), fixture.y + 1))) {
       const detail = world.biome === 'slums' || world.biome === 'metro' ? 'station-wet' :
         family.use === 'medical' || family.use === 'work' ? 'station-conduit' : 'station-grate';
       cell(detail, x, y + .7, 1.05).setTint(hue).setAlpha(.5);
     }
-    if (plan) continue;
     const alpha = .7;
     const glow = scene.add.image(origin.x + x * TILE, origin.y + y * TILE + 4, atlas, 'lamp-glow')
       .setScale(.74).setTint(hue).setAlpha(alpha).setBlendMode(Phaser.BlendModes.ADD).setDepth(3).setVisible(false);
@@ -263,8 +273,14 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
   }
   const [sx, sy] = plan?.sign ?? [side * Math.min(5, rx - 2) * (north ? 1 : .86), -ry + .55];
   const label = plan && room.kind === 'combat' && !room.safe ? familySigns[layout.family] ?? sign : sign;
-  const board = scene.add.image(origin.x + sx * TILE, origin.y + sy * TILE,
+  const mount = plan?.mass.find(mass => mass[2] >= 3 && !['void', 'cover'].includes(mass[4]) && contains(mass, sx, sy));
+  const board = scene.add.image(origin.x + sx * TILE, origin.y + (mount ? mount[1] - .35 : sy) * TILE,
     signTexture(scene, label, world.biome, family.colors[0], language, 2)).setDepth(6).setScale(.5).setVisible(false);
+  if (plan) {
+    if (mount) board.setX(origin.x + (mount[0] + (mount[2] - 1) / 2) * TILE);
+    const maxWidth = mount ? mount[2] * TILE - 6 : 58;
+    board.setScale(Math.min(.35, maxWidth / board.width));
+  }
   items.push(board);
   return { items, board, lights, covers };
 }
