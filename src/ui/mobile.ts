@@ -1,8 +1,14 @@
 const WORLD_HEIGHT = 248;
+const query = new URLSearchParams(location.search);
+
+export const metroPilotRequested = query.get('art') === 'metro';
 
 export class MobileDisplay {
   private readonly phone = matchMedia('(pointer: coarse)');
   private portraitGame = false;
+  private pilot = false;
+  private readonly fit: () => void;
+  cameraZoom = 1;
 
   constructor(private readonly app: HTMLElement, canvas: HTMLCanvasElement,
     resize: (width: number, height: number) => void, resetInput: () => void) {
@@ -15,6 +21,19 @@ export class MobileDisplay {
       app.classList.toggle('rotate-required', portrait);
 
       const dpr = devicePixelRatio || 1;
+      if (this.pilot) {
+        const worldHeight = query.get('view') === 'classic' ? WORLD_HEIGHT : this.phone.matches ? 286 : 296;
+        const renderHeight = Math.min(worldHeight * 2, Math.round(height * dpr));
+        const renderWidth = Math.max(1, Math.round(renderHeight * width / height));
+        this.cameraZoom = renderHeight / worldHeight;
+        if (canvas.width !== renderWidth || canvas.height !== renderHeight) resize(renderWidth, renderHeight);
+        canvas.style.width = width + 'px';
+        canvas.style.height = height + 'px';
+        canvas.style.left = canvas.style.top = '0px';
+        return;
+      }
+
+      this.cameraZoom = 1;
       const pixelScale = Math.max(1, Math.round(height * dpr / WORLD_HEIGHT));
       const gameWidth = Math.max(1, Math.floor(width * dpr / pixelScale));
       const gameHeight = Math.max(1, Math.floor(height * dpr / pixelScale));
@@ -27,6 +46,7 @@ export class MobileDisplay {
       canvas.style.top = Math.floor((height * dpr - displayHeight) / 2) / dpr + 'px';
     };
 
+    this.fit = fit;
     new ResizeObserver(fit).observe(app);
     this.phone.addEventListener('change', fit);
     let density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
@@ -40,6 +60,12 @@ export class MobileDisplay {
   }
 
   get waitingForLandscape() { return this.portraitGame; }
+
+  useMetroPilot(active: boolean) {
+    if (this.pilot === active) return;
+    this.pilot = active;
+    this.fit();
+  }
 
   async enter() {
     if (!this.phone.matches) return;

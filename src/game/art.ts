@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { filterMetroPilot, loadMetroPilot } from './metro-pilot-art';
 import tiles from '../art/metro/tiles.png';
 import actors from '../art/metro/actors.png';
 import actorFrames from '../art/metro/actors.json';
@@ -50,7 +51,8 @@ import dataPropFrames from '../art/data/props.json';
 import dataMotion from '../art/data/motion.png';
 import dataMotionFrames from '../art/data/motion.json';
 
-export function preloadArt(scene: Phaser.Scene) {
+export function preloadArt(scene: Phaser.Scene, metroPilot = false) {
+  if (metroPilot) loadMetroPilot(scene);
   scene.load.image('iron-tiles', ironTiles);
   scene.load.atlas('iron-actors', ironActors, ironActorFrames);
   scene.load.atlas('iron-props', ironProps, ironPropFrames);
@@ -80,6 +82,7 @@ export function preloadArt(scene: Phaser.Scene) {
 }
 
 export function usePixelFiltering(scene: Phaser.Scene) {
+  filterMetroPilot(scene);
   for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion', 'iron-tiles', 'iron-actors', 'iron-props', 'iron-motion', 'rot-tiles', 'rot-actors', 'rot-props', 'rot-motion', 'data-tiles', 'data-actors', 'data-props', 'data-motion', 'zero-tiles', 'zero-actors', 'zero-props', 'zero-motion']) {
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }

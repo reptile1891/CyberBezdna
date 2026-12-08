@@ -124,7 +124,7 @@ export class EnemyForce {
     ring: (a: Point, tint: number, radius: number) => void;
     muzzle: (point: Point, angle: number, heavy: boolean) => void;
     sound: (sound: Sound, rate?: number) => void;
-  }) {
+  }, private readonly metroPilot = false) {
     this.encounters = metro.rooms.filter(room => room.kind === 'combat' && !room.safe).sort((a, b) => a.distance - b.distance);
     this.ground = scene.add.graphics().setDepth(7);
     this.tell = scene.add.graphics().setDepth(16);
@@ -137,7 +137,7 @@ export class EnemyForce {
       for (const enemy of this.active) {
         if (enemy.hp > 0) {
           this.offscreen.add(enemy);
-          animate(enemy.sprite, enemy.kind + '-idle', 0);
+          animate(enemy.sprite, enemy.kind + '-idle', 0, false, this.metroPilot);
           enemy.sprite.clearTint();
         } else enemy.sprite.setAlpha(0).setVisible(false);
         enemy.visual.strikeAt = -Infinity;
@@ -207,9 +207,10 @@ export class EnemyForce {
 
   private spawn(kind: EnemyId, point: Point, room: Room, elite = false) {
     const def = enemies[kind];
+    const detailed = this.metroPilot && this.scene.textures.get('metro-pilot-actors').has(kind);
     const sprite = this.scene.add.image(point.x, point.y,
-      Object.hasOwn(zeroEnemies, kind) ? 'zero-actors' : Object.hasOwn(dataEnemies, kind) ? 'data-actors' : Object.hasOwn(rotEnemies, kind) ? 'rot-actors' : Object.hasOwn(ironEnemies, kind) ? 'iron-actors' : this.scene.textures.get('actors').has(kind) ? 'actors' : 'slum-actors', kind)
-      .setDepth(10).setAlpha(0).setVisible(false);
+      detailed ? 'metro-pilot-actors' : Object.hasOwn(zeroEnemies, kind) ? 'zero-actors' : Object.hasOwn(dataEnemies, kind) ? 'data-actors' : Object.hasOwn(rotEnemies, kind) ? 'rot-actors' : Object.hasOwn(ironEnemies, kind) ? 'iron-actors' : this.scene.textures.get('actors').has(kind) ? 'actors' : 'slum-actors', kind)
+      .setDepth(10).setAlpha(0).setVisible(false).setScale(detailed ? .5 : 1);
     const enemy: Enemy = {
       id: this.nextId++, kind, room, elite, gang: gangOf(kind), x: point.x, y: point.y, hp: eliteHealth(def.hp, elite), radius: def.radius,
       sprite, visual: { strikeAt: -Infinity, strike: 0, phaseAt: -Infinity }, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,
@@ -323,7 +324,7 @@ export class EnemyForce {
       enemy.state = 'dead';
       enemy.visual.deathAt = time;
       enemy.sprite.clearTint();
-      animate(enemy.sprite, enemy.kind + '-death', 0);
+      animate(enemy.sprite, enemy.kind + '-death', 0, false, this.metroPilot);
     }
     return applied;
   }
@@ -915,7 +916,7 @@ export class EnemyForce {
       if (enemy.state === 'dead') {
         const age = time - (enemy.visual.deathAt ?? -Infinity);
         enemy.sprite.setVisible(age < collapseTime(enemy));
-        if (enemy.sprite.visible) animate(enemy.sprite, enemy.kind + '-death', age / collapseTime(enemy));
+        if (enemy.sprite.visible) animate(enemy.sprite, enemy.kind + '-death', age / collapseTime(enemy), false, this.metroPilot);
         continue;
       }
       if (enemy.kind === 'dataClone' && (time >= (enemy.expiresAt ?? time + 1) ||
@@ -1112,7 +1113,7 @@ export class EnemyForce {
       phase = strikeAge / strikeDuration;
       loop = false;
     }
-    animate(enemy.sprite, kind + '-' + clip, phase, loop);
+    animate(enemy.sprite, kind + '-' + clip, phase, loop, this.metroPilot);
     const rim = boss ? 18 : enemy.radius + 3;
     this.ground.fillStyle(0x0a0d18, 0.64).fillEllipse(Math.round(enemy.x), Math.round(enemy.y + 4), rim * 2, rim);
     enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0)).setRotation(kind === 'zeroCore' || kind === 'matriarch' || kind === 'chorus' ? 0 : enemy.angle);

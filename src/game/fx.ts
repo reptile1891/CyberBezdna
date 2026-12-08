@@ -23,7 +23,7 @@ export class Effects {
   level: EffectsLevel = 'balanced';
   light = false;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, private readonly metroPilot = false) {
     // Reserve slots for hostile lasers and large warning markers.
     this.pool = Array.from({ length: 108 }, () => ({
       sprite: scene.add.image(0, 0, 'effects', 'spark').setVisible(false).setDepth(11),
@@ -121,7 +121,9 @@ export class Effects {
   }
 
   afterimage(point: Point, angle: number, scale: number) {
-    const trail = this.add(point, 'pilot', 0x57dbf4, this.strength > 0.5 ? 0.18 : 0.11, scale, scale, false, 'actors');
+    const density = this.metroPilot ? .5 : 1;
+    const trail = this.add(point, 'pilot', 0x57dbf4, this.strength > 0.5 ? 0.18 : 0.11,
+      scale * density, scale * density, false, this.metroPilot ? 'metro-pilot-actors' : 'actors');
     if (trail) {
       trail.sprite.setRotation(angle).setDepth(8);
       trail.opacity = 0.44 * this.strength;

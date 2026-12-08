@@ -3,29 +3,30 @@ import { signText } from '../ui/sign-text';
 import type { GameLanguage, SignId } from '../ui/sign-text';
 import type { BiomeId } from './biomes';
 
-const FONT = 'bold 9px monospace';
 const MAX_WIDTH = 106;
 
-export function signTexture(scene: Phaser.Scene, sign: SignId, biome: BiomeId, hue: number, language: GameLanguage) {
-  const key = `sign:${language}:${biome}:${sign}:${hue}`;
+export function signTexture(scene: Phaser.Scene, sign: SignId, biome: BiomeId, hue: number, language: GameLanguage, density = 1) {
+  const key = `sign:${language}:${biome}:${sign}:${hue}:${density}`;
   if (scene.textures.exists(key)) return key;
 
   const label = signText[language][sign];
+  const font = `bold ${9 * density}px monospace`;
   const stamp = document.createElement('canvas');
   const lettering = stamp.getContext('2d', { willReadFrequently: true })!;
-  lettering.font = FONT;
-  const inkWidth = Math.min(MAX_WIDTH - 22, Math.ceil(lettering.measureText(label).width));
-  stamp.width = inkWidth + 2;
-  stamp.height = 12;
-  lettering.font = FONT;
+  lettering.font = font;
+  const inkWidth = Math.min((MAX_WIDTH - 22) * density, Math.ceil(lettering.measureText(label).width));
+  stamp.width = inkWidth + 2 * density;
+  stamp.height = 12 * density;
+  lettering.font = font;
   lettering.textBaseline = 'middle';
   lettering.fillStyle = '#fff';
-  lettering.fillText(label, 1, 6, inkWidth);
+  lettering.fillText(label, density, 6 * density, inkWidth);
 
-  const width = Math.max(43, inkWidth + 22);
+  const width = Math.max(43, Math.ceil(inkWidth / density) + 22);
   const height = biome === 'slums' ? 21 : 18;
-  const texture = scene.textures.createCanvas(key, width, height)! as Phaser.Textures.CanvasTexture;
+  const texture = scene.textures.createCanvas(key, width * density, height * density)! as Phaser.Textures.CanvasTexture;
   const ctx = texture.getContext();
+  ctx.scale(density, density);
   const color = '#' + hue.toString(16).padStart(6, '0');
   ctx.fillStyle = '#0a0c15';
   ctx.fillRect(1, 1, width - 2, height - 2);
@@ -54,8 +55,9 @@ export function signTexture(scene: Phaser.Scene, sign: SignId, biome: BiomeId, h
 
   // Quantize the text mask to the same pixel grid as the surrounding sprites.
   const pixels = lettering.getImageData(0, 0, stamp.width, stamp.height).data;
-  const left = Math.floor((width - stamp.width) / 2);
-  const top = Math.floor((height - stamp.height) / 2);
+  ctx.resetTransform();
+  const left = Math.floor((width * density - stamp.width) / 2);
+  const top = Math.floor((height * density - stamp.height) / 2);
   ctx.fillStyle = '#eefbff';
   for (let y = 0; y < stamp.height; y++) {
     for (let x = 0; x < stamp.width; x++) {

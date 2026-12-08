@@ -39,6 +39,8 @@ import type { EventCost, EventOutcome, EventReward, EventSprite } from './data/e
 import { CALIBRATION_COST } from './cybernetics';
 import { records } from './data/records';
 import type { MobileDisplay } from '../ui/mobile';
+import { metroPilotRequested } from '../ui/mobile';
+import { metroPilotTrackOffset } from './metro-pilot-decor';
 
 interface RunOptions {
   seed: number;
@@ -135,6 +137,7 @@ export class Run extends Phaser.Scene implements RunView {
   private nearby?: Loot;
   private bossDown = false;
   private ended = false;
+  private metroPilot = false;
 
   constructor() { super('run'); }
 
@@ -143,6 +146,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.expeditionId = options.checkpoint?.id ?? options.carry?.id ?? crypto.randomUUID?.() ??
       (Date.now().toString(36) + '-' + options.seed.toString(36) + '-' + Math.random().toString(36).slice(2));
     this.metro = generateMetro(options.seed, options.checkpoint?.biome ?? options.biome);
+    this.metroPilot = metroPilotRequested && this.metro.biome === 'metro';
+    options.mobile.useMetroPilot(this.metroPilot);
     this.facilities = options.checkpoint ? copyFacilities(options.checkpoint.facilities ?? []) : planFacilities(this.metro);
     for (const room of this.metro.rooms) prepareFacilityRoom(room, this.facilities);
     this.trains.clear();
@@ -207,9 +212,10 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   create() {
-    this.scenery = new Scenery(this, this.metro, this.facilities, this.options.view.language);
+    this.scenery = new Scenery(this, this.metro, this.facilities, this.options.view.language, this.metroPilot,
+      this.eventSites.find(site => site.id === 'last-train')?.roomId);
     this.scenery.reveal(this.room);
-    this.fx = new Effects(this);
+    this.fx = new Effects(this, this.metroPilot);
     this.fx.level = this.options.view.settings.effects;
     this.fx.light = this.options.view.settings.quality === 'light';
     this.scenery.quality(this.fx.light);
@@ -318,7 +324,7 @@ export class Run extends Phaser.Scene implements RunView {
         this.fx.beam(a, b, tint, 0.21, 5, true);
         this.fx.beam(a, b, 0xffd0db, 0.17, 2, true);
       }
-    });
+    }, this.metroPilot);
     this.combat = new Combat({
       targets: () => this.force.active,
       damage: (target, amount, source, knock) => this.damage(target, amount, source, knock),
@@ -434,24 +440,34 @@ export class Run extends Phaser.Scene implements RunView {
     this.colony?.enter(this.room, this.elapsed);
     if (this.options.checkpoint?.colony) this.colony?.restore(this.options.checkpoint.colony);
     this.drawTrains();
-    this.pilotShadow = this.add.image(this.player.x, this.player.y + 4, 'effects', 'ground-shadow').setDepth(7);
-    this.pilotLegs = this.add.image(this.player.x, this.player.y + 4, 'motion', 'pilot-legs-idle/0').setDepth(12);
-    this.pilotEcho = this.add.image(0, 0, 'actors', 'pilot').setDepth(11).setAlpha(.54).setTint(0x9edbff).setVisible(false);
-    this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setRotation(this.aim).setDepth(13);
-    this.heldWeapon = this.add.image(this.player.x, this.player.y, 'gear', this.guns[this.activeSlot].id)
-      .setOrigin(0.68, 0.53).setScale(0.42).setDepth(13);
+    const actorAtlas = this.metroPilot ? 'metro-pilot-actors' : 'actors';
+    const pilotScale = this.metroPilot ? .5 : 1;
+    const gun = this.guns[this.activeSlot].id;
+    const weaponAtlas = this.weaponAtlas(gun);
+    this.pilotShadow = this.add.image(this.player.x, this.player.y + 4, this.metroPilot ? 'metro-pilot-props' : 'effects',
+      'ground-shadow').setDepth(7).setScale(pilotScale);
+    this.pilotLegs = this.add.image(this.player.x, this.player.y + 4, this.metroPilot ? 'metro-pilot-motion' : 'motion',
+      'pilot-legs-idle/0').setDepth(12).setScale(pilotScale);
+    this.pilotEcho = this.add.image(0, 0, actorAtlas, 'pilot').setDepth(11).setScale(pilotScale).setAlpha(.54).setTint(0x9edbff).setVisible(false);
+    this.pilot = this.add.image(this.player.x, this.player.y, actorAtlas, 'pilot').setRotation(this.aim).setDepth(13).setScale(pilotScale);
+    this.heldWeapon = this.add.image(this.player.x, this.player.y, weaponAtlas, gun)
+      .setOrigin(0.68, 0.53).setScale(weaponAtlas === 'gear' ? .42 : .21).setDepth(13);
     this.lootMarker = this.add.image(0, 0, 'effects', 'charge').setDepth(7).setTint(0x86ebff).setVisible(false);
     this.terminalMarker = this.add.image(0, 0, 'rot-props', 'mark-service').setDepth(15).setVisible(false);
     this.aimMark = this.add.graphics().setDepth(18);
     this.droneSprites = Array.from({ length: 2 }, () => this.add.image(0, 0, 'actors', 'drone')
       .setScale(0.65).setTint(0x79ffdb).setDepth(12).setVisible(false));
     const camera = this.cameras.main;
+    const zoom = () => camera.setZoom(this.options.mobile.cameraZoom);
+    this.scale.on(Phaser.Scale.Events.RESIZE, zoom);
+    zoom();
     camera.setRoundPixels(true).setBackgroundColor('#090b14')
       .setBounds(0, 0, Scenery.width, Scenery.height).startFollow(this.player, true, 0.16, 0.16);
     camera.centerOn(this.player.x, this.player.y);
     this.sceneReady = true;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.sceneReady = false;
+      this.scale.off(Phaser.Scale.Events.RESIZE, zoom);
       this.loot.length = 0;
       this.markers.clear();
       this.trains.clear();
@@ -593,7 +609,8 @@ export class Run extends Phaser.Scene implements RunView {
       const room = this.metro.rooms.find(candidate => candidate.id === site.roomId);
       if (!room || room.safe || room.kind !== 'combat') continue;
       this.addLoot('event', center({ x: room.x - 3, y: room.y + 2 }), room, undefined, eventDefinition(site).sprite);
-      if (site.id === 'last-train') this.trains.set(room.id, this.add.image(0, 0, 'props', 'last-train').setDepth(4).setVisible(false));
+      if (site.id === 'last-train') this.trains.set(room.id, this.add.image(0, 0, this.metroPilot ? 'metro-pilot-props' : 'props',
+        this.metroPilot ? 'railcar' : 'last-train').setScale(this.metroPilot ? .5 : 1).setDepth(4).setVisible(false));
     }
     // Append to keep pickup indices from existing checkpoint files stable.
     const { entry } = this.metro;
@@ -630,7 +647,7 @@ export class Run extends Phaser.Scene implements RunView {
       const point = center(room);
       const duration = eventDefinition(site).choices[site.choice ?? 0]?.outcomes[site.outcome ?? 0]?.wait ?? 0.95;
       const progress = site.phase === 'pending' ? 1 - (site.left ?? 0) / duration : 1;
-      sprite.setPosition(point.x - 104 + 117 * progress, point.y - 46);
+      sprite.setPosition(point.x - 104 + 117 * progress, point.y - (this.metroPilot ? metroPilotTrackOffset(room) + 4 : 46));
     }
   }
 
@@ -673,9 +690,9 @@ export class Run extends Phaser.Scene implements RunView {
       sprite.setVisible(seen);
       if (!seen) continue;
       const near = this.nearby === item;
-      sprite.setPosition(Math.round(item.x), Math.round(item.y - item.sprite.height * .44 - 10))
+      sprite.setPosition(Math.round(item.x), Math.round(item.y - item.sprite.height * .44 - (this.metroPilot ? 6 : 10)))
         .setAlpha(near ? 1 : item.sprite.alpha > .5 ? .93 : .57)
-        .setScale(near ? 1.16 : 1);
+        .setScale(this.metroPilot ? (near ? .96 : .76) : (near ? 1.16 : 1));
     }
     const terminal = this.anomalies?.terminalPosition() ?? this.network?.terminalPosition() ?? this.colony?.terminalPosition() ?? this.industry?.terminalPosition();
     this.terminalMarker.setVisible(!!terminal && DISTANCE(this.player, terminal) < 145);
@@ -1191,8 +1208,8 @@ export class Run extends Phaser.Scene implements RunView {
     death.clock += dt;
     const phase = death.clock / DEATH_ANIMATION;
     this.pilot.clearTint().setAlpha(1);
-    animate(this.pilot, 'pilot-death', phase);
-    animate(this.pilotLegs, 'pilot-legs-death', phase);
+    animate(this.pilot, 'pilot-death', phase, false, this.metroPilot);
+    animate(this.pilotLegs, 'pilot-legs-death', phase, false, this.metroPilot);
     this.fx.update(dt);
     if (phase >= 1) {
       this.death = undefined;
@@ -1311,8 +1328,8 @@ export class Run extends Phaser.Scene implements RunView {
     const body = hurt < 0.21 ? 'hurt' : dashing ? 'dash' : fired < 0.16 ? 'shoot' : reload >= 0 ? 'reload' :
       this.walking ? 'run' : 'idle';
     const bodyPhase = body === 'hurt' ? hurt / 0.21 : body === 'shoot' ? fired / 0.16 : body === 'reload' ? reload : legs;
-    animate(this.pilotLegs, 'pilot-legs-' + legClip, legs, !dashing);
-    animate(this.pilot, 'pilot-' + body, bodyPhase, body === 'idle' || body === 'run');
+    animate(this.pilotLegs, 'pilot-legs-' + legClip, legs, !dashing, this.metroPilot);
+    animate(this.pilot, 'pilot-' + body, bodyPhase, body === 'idle' || body === 'run', this.metroPilot);
     const direction = Math.round(this.walkAngle / (Math.PI / 4)) * (Math.PI / 4);
     const { x, y } = this.player;
     this.pilotShadow.setPosition(Math.round(x), Math.round(y + 5));
@@ -1323,6 +1340,10 @@ export class Run extends Phaser.Scene implements RunView {
     else this.pilot.clearTint();
     this.pilotLegs.setAlpha(this.elapsed < this.protectedUntil ? 0.82 : 1);
     this.pilot.setAlpha(this.pilotLegs.alpha);
+  }
+
+  private weaponAtlas(gun: WeaponId) {
+    return this.metroPilot && this.textures.get('metro-pilot-props').has(gun) ? 'metro-pilot-props' : 'gear';
   }
 
   private shoot(dt: number) {
@@ -1350,7 +1371,10 @@ export class Run extends Phaser.Scene implements RunView {
         this.shake(58, art.kick);
       }
     }
-    if (this.heldWeapon.frame.name !== gun.id) this.heldWeapon.setFrame(gun.id);
+    if (this.heldWeapon.frame.name !== gun.id) {
+      const texture = this.weaponAtlas(gun.id);
+      this.heldWeapon.setTexture(texture, gun.id).setScale(texture === 'gear' ? .42 : .21);
+    }
     const reload = gun.reloadAt ? 1 - (gun.reloadAt - this.elapsed) / this.combat.reloadDuration(gun.id) : -1;
     this.drawPilot(reload);
     this.recoil = Math.max(0, this.recoil - dt * 30);

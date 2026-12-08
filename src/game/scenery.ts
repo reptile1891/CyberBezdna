@@ -10,6 +10,7 @@ import { ironPlans } from './data/iron-rooms';
 import { slumPlans } from './data/slum-rooms';
 import { platformStyles, roomStyles } from './metro-decor';
 import { animate, hasClip } from './animation';
+import { metroPilotRoom, metroPilotSurface } from './metro-pilot-decor';
 import { signTexture } from './signs';
 import type { GameLanguage } from '../ui/sign-text';
 
@@ -127,7 +128,7 @@ export class Scenery {
   private lastY = -1;
   private lightMode = false;
 
-  constructor(scene: Phaser.Scene, private readonly metro: Metro, facilities: readonly Facility[], language: GameLanguage) {
+  constructor(scene: Phaser.Scene, private readonly metro: Metro, facilities: readonly Facility[], language: GameLanguage, metroPilot = false, trainRoom?: number) {
     const data = metro.tiles.map((row, y) => row.map((tile, x) => displayTile(metro, tile, x, y)));
     for (const room of metro.rooms) {
       const rx = Math.floor(room.width / 2);
@@ -136,6 +137,10 @@ export class Scenery {
       for (let y = room.y - ry; y <= room.y + ry; y++) {
         for (let x = room.x - rx; x <= room.x + rx; x++) {
           const tile = metro.tiles[y][x];
+          if (metroPilot) {
+            data[y][x] = metroPilotSurface(tile, data[y][x], x, y, room, tileVariant(metro.seed, x >> 1, y >> 1), room.id === trainRoom);
+            continue;
+          }
           if (tile !== Tile.Panel && tile !== Tile.Plate) continue;
           const variant = tileVariant(metro.seed, x >> 1, y >> 1);
           if (tile === Tile.Plate && (variant === 3 || Math.abs(room.x - x) === rx)) continue;
@@ -144,10 +149,11 @@ export class Scenery {
         }
       }
     }
-    const map = scene.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const texture = metro.biome === 'zero' ? 'zero-tiles' : metro.biome === 'data' ? 'data-tiles' : metro.biome === 'rot' ? 'rot-tiles' : metro.biome === 'iron' ? 'iron-tiles' : metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
-    const set = map.addTilesetImage(texture, texture, TILE, TILE, 0, 0, 0)!;
-    this.layer = map.createLayer(0, set, 0, 0)!.setDepth(0);
+    const pixels = metroPilot ? TILE * 2 : TILE;
+    const map = scene.make.tilemap({ data, tileWidth: pixels, tileHeight: pixels });
+    const texture = metroPilot ? 'metro-pilot-tiles' : metro.biome === 'zero' ? 'zero-tiles' : metro.biome === 'data' ? 'data-tiles' : metro.biome === 'rot' ? 'rot-tiles' : metro.biome === 'iron' ? 'iron-tiles' : metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
+    const set = map.addTilesetImage(texture, texture, pixels, pixels, 0, 0, 0)!;
+    this.layer = map.createLayer(0, set, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
     const horizontal = metro.gate[0]?.y === metro.gate[1]?.y;
     this.shutters = metro.gate.map(tile => {
@@ -167,6 +173,23 @@ export class Scenery {
         businesses[0]?.kind === 'clinic' ? 'sign-clinic' :
         room.kind === 'entry' ? 'sign-entry' : room.kind === 'boss' ? bossSign[metro.biome] :
         room.kind === 'secret' ? 'sign-archive' : style.sign;
+      if (metroPilot) {
+        const { items, lights, signX, signY } = metroPilotRoom(scene, room, room.id === trainRoom);
+        const board = scene.add.image(origin.x + signX, origin.y + signY,
+          signTexture(scene, sign, metro.biome, style.hue, language, 2)).setDepth(3).setScale(.5).setVisible(false);
+        items.push(board);
+        this.signs.set(room.id, board);
+        for (let y = -halfHeight; y <= halfHeight; y++) {
+          for (let x = -halfWidth; x <= halfWidth; x++) {
+            if (metro.tiles[room.y + y][room.x + x] !== Tile.Block) continue;
+            items.push(scene.add.image(origin.x + x * TILE, origin.y + y * TILE, 'metro-pilot-props', 'cover')
+              .setDepth(4).setScale(.5).setVisible(false));
+          }
+        }
+        this.decor.set(room.id, items);
+        this.lights.set(room.id, lights);
+        continue;
+      }
       const cycles: DecorMotion[] = [];
       const place = (frame: string, dx: number, dy: number, depth = 1) => {
         const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), frame.startsWith('zero-') ? 'zero-props' : frame.startsWith('data-') ? 'data-props' : frame.startsWith('rot-') ? 'rot-props' : frame.startsWith('mill-') ? 'iron-props' : frame.startsWith('slum-') ? 'slum-props' : 'props', frame)

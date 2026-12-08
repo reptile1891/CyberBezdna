@@ -7,7 +7,7 @@ import type { Command } from './game/controls';
 import { Run } from './game/run';
 import { newSeed } from './game/world';
 import { View } from './ui/view';
-import { MobileDisplay } from './ui/mobile';
+import { MobileDisplay, metroPilotRequested } from './ui/mobile';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const view = new View(document.querySelector<HTMLElement>('#ui')!);
@@ -25,7 +25,7 @@ const controls = new Controls(app, command);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
-  preload() { preloadArt(this); }
+  preload() { preloadArt(this, metroPilotRequested); }
   create() {
     usePixelFiltering(this);
     mobile = new MobileDisplay(app, this.game.canvas, (width, height) => this.scale.resize(width, height), () => controls.reset());
@@ -55,6 +55,7 @@ view.bind((seed, checkpoint) => {
 }, () => {
   view.showMenu();
   game.scene.stop('run');
+  mobile.useMetroPilot(false);
   audio.setPaused(false);
   audio.scene('menu');
 }, command, settings => audio.setMix(settings));
