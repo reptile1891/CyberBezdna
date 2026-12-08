@@ -11,17 +11,21 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
   const rooms = metro.rooms.filter(room => room.discovered);
   const position = (x: number, y: number) => [ox + x * cell, oy + y * cell] as const;
   ctx.clearRect(0, 0, width, height);
-  ctx.strokeStyle = '#29364c';
   ctx.lineWidth = large ? 2 : 1;
   for (const room of rooms) {
-    for (const next of rooms) {
-      if (next.id < room.id || !room.neighbors.includes(next.id)) continue;
+    for (const nextId of room.neighbors) {
+      const next = metro.rooms.find(candidate => candidate.id === nextId)!;
+      if (next.discovered ? next.id < room.id : next.kind === 'secret') continue;
+      const reach = next.discovered ? 1 : 0.52;
+      ctx.strokeStyle = next.discovered ? '#3d5267' : '#8195aa';
+      ctx.setLineDash(next.discovered ? [] : large ? [5, 4] : [2, 1]);
       ctx.beginPath();
       ctx.moveTo(...position(room.gx, room.gy));
-      ctx.lineTo(...position(next.gx, next.gy));
+      ctx.lineTo(...position(room.gx + (next.gx - room.gx) * reach, room.gy + (next.gy - room.gy) * reach));
       ctx.stroke();
     }
   }
+  ctx.setLineDash([]);
   for (const room of rooms) {
     const [x, y] = position(room.gx, room.gy);
     const w = cell * room.width / 38;
@@ -38,6 +42,20 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
       ctx.textAlign = 'center';
       ctx.fillText(room.name, x, y + h / 2 + 13, cell + 9);
     }
+  }
+  for (const room of metro.relays) {
+    const [x, y] = position(room.gx, room.gy);
+    const size = large ? 8 : 3.4;
+    ctx.fillStyle = room.relay === 'online' ? '#46ff91' : '#ffb629';
+    ctx.strokeStyle = '#090b14';
+    ctx.beginPath();
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x + size, y);
+    ctx.lineTo(x, y + size);
+    ctx.lineTo(x - size, y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
   }
   const start = metro.entry;
   const [x, y] = position(start.gx + (player.x / TILE - start.x - 0.5) / SECTOR_W,

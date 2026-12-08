@@ -22,6 +22,7 @@ export interface Room extends Point {
   neighbors: number[];
   spawns: Point[];
   cleared: boolean;
+  relay?: 'offline' | 'online';
   discovered: boolean;
 }
 
@@ -33,6 +34,7 @@ export interface Metro {
   boss: Room;
   secret: Room;
   gate: Point[];
+  relays: Room[];
 }
 
 export function randomFrom(seed: number) {
@@ -85,6 +87,19 @@ function shuffle<T>(values: T[], random: () => number) {
   return values;
 }
 
+function roomDistances(links: Map<number, number[]>, start: number) {
+  const distances = new Map([[start, 0]]);
+  const queue = [start];
+  for (const cell of queue) {
+    for (const next of links.get(cell)!) {
+      if (distances.has(next)) continue;
+      distances.set(next, distances.get(cell)! + 1);
+      queue.push(next);
+    }
+  }
+  return distances;
+}
+
 export function generateMetro(seed: number): Metro {
   const random = randomFrom(seed);
   const tileNoise = randomFrom(seed ^ 0x1e35a7bd);
@@ -110,16 +125,8 @@ export function generateMetro(seed: number): Metro {
   const perimeter = [...cells.keys()].filter(cell => [0, GRID - 1].includes(cell % GRID) ||
     [0, GRID - 1].includes(Math.floor(cell / GRID)));
   const start = shuffle(perimeter, random)[0];
-  const distances = new Map([[start, 0]]);
-  const queue = [start];
-  for (const cell of queue) {
-    for (const next of cells.get(cell)!) {
-      if (distances.has(next)) continue;
-      distances.set(next, distances.get(cell)! + 1);
-      queue.push(next);
-    }
-  }
-  const bossCell = queue.at(-1)!;
+  const distances = roomDistances(cells, start);
+  const bossCell = [...distances.keys()].at(-1)!;
   const frontier = [...cells.keys()].filter(cell => cell !== bossCell).flatMap(parent =>
     adjacent(parent).filter(next => !cells.has(next)).map(next => ({ parent, next })));
   const { parent, next: secretCell } = shuffle(frontier, random)[0];
@@ -162,6 +169,21 @@ export function generateMetro(seed: number): Metro {
     return room;
   });
 
+  const relayCandidates = rooms.filter(room => room.kind === 'combat' && room.distance >= 2);
+  const midDive = Math.round(distances.get(bossCell)! / 2);
+  relayCandidates.sort((a, b) => Math.abs(a.distance - midDive) - Math.abs(b.distance - midDive));
+  const firstRelay = relayCandidates.shift()!;
+  const fromRelay = roomDistances(cells, firstRelay.id);
+  const fromBoss = roomDistances(cells, bossCell);
+  const preferredRoute = distances.get(bossCell)! + 3;
+  const routeLength = (room: Room) => fromRelay.get(room.id)! + Math.min(
+    firstRelay.distance + fromBoss.get(room.id)!, room.distance + fromBoss.get(firstRelay.id)!
+  );
+  relayCandidates.sort((a, b) => Math.abs(routeLength(a) - preferredRoute) -
+    Math.abs(routeLength(b) - preferredRoute));
+  const relays = [firstRelay, relayCandidates[0]];
+  for (const room of relays) room.relay = 'offline';
+
   const gate: Point[] = [];
   for (const room of rooms) {
     for (const neighbor of room.neighbors) {
@@ -195,7 +217,7 @@ export function generateMetro(seed: number): Metro {
     }
   }
   return {
-    seed, tiles, rooms, gate,
+    seed, tiles, rooms, gate, relays,
     entry: rooms.find(room => room.kind === 'entry')!,
     boss: rooms.find(room => room.kind === 'boss')!,
     secret: rooms.find(room => room.kind === 'secret')!

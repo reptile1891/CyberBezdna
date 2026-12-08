@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import { implants, weapons } from '../game/catalog';
 import type { ImplantId, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
@@ -9,7 +10,7 @@ import type { Metro, Point } from '../game/world';
 export interface Hud {
   hp: number; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
   dash: number; ability: number; credits: number; room: string; progress: string;
-  objective: string; interaction: string; boss: number; debug: string;
+  objective: string; interaction: string; boss: number; bossAttack: string; debug: string;
 }
 
 export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'result';
@@ -86,7 +87,7 @@ export class View {
         </div>
         <footer class="menu-footer">
           <div class="stats-strip"><span>ЭКСПЕДИЦИИ <b data-stat="runs">0</b></span><span>ПОБЕДЫ <b data-stat="wins">0</b></span><span>ЦЕЛИ <b data-stat="kills">0</b></span></div>
-          <div class="version"><i></i> ВЕРСИЯ 0.1.0</div>
+          <div class="version"><i></i> ВЕРСИЯ ${version}</div>
         </footer>
       </section>
       <section id="hud" class="hud" hidden aria-label="Игровой интерфейс">
@@ -101,7 +102,7 @@ export class View {
           <canvas width="112" height="104" aria-label="Мини-карта"></canvas>
           <div class="hud-kicker credits">КРЕДИТЫ <strong data-field="credits"></strong></div>
         </div>
-        <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span>WARDEN-09</span><b>СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div></div>
+        <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span>WARDEN-09</span><b>СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
         <div class="hud-weapon">
           <button data-command="swap" aria-label="Сменить оружие"><span data-field="weapon"></span><strong data-field="ammo"></strong><small data-field="reload"></small></button>
           <div class="hud-skills">
@@ -286,6 +287,7 @@ export class View {
     }
     this.fields.debug.hidden = !hud.debug;
     set('debug', hud.debug);
+    set('bossAttack', hud.bossAttack);
     set('room', hud.room);
     set('progress', hud.progress);
     set('objective', hud.objective);
@@ -329,7 +331,7 @@ export class View {
         <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${close}`);
     } else if (panel === 'map' && this.run) {
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА −01</div><h2>${text.biome}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
-        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ Смотритель</span><span>■ Тайник</span></div>
+        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ Смотритель</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span></div>
         <div class="map-footer">${close}<small class="seed">SEED ${this.run.metro.seed}</small></div>`);
       drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true);
     } else if (panel === 'inventory' && this.run) {

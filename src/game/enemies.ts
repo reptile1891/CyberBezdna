@@ -17,7 +17,8 @@ export interface Enemy extends Target {
   phase: number;
   attack: number;
   angle: number;
-  aim: Point;
+  lockAt: number;
+  attackPhase: number;
   laserEnd: Point;
   flashUntil: number;
   knockX: number;
@@ -27,6 +28,11 @@ export interface Enemy extends Target {
 const TAU = Math.PI * 2;
 const lineup: EnemyId[] = ['cyborg', 'gunner', 'drone', 'sniper', 'guard', 'brute'];
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const wardenFan = [
+  [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54],
+  [-0.88, -0.704, -0.528, -0.352, -0.176, 0, 0.176, 0.352, 0.528, 0.704, 0.88]
+];
+const dronePorts = [[-36, 24], [36, 24], [0, -34]];
 
 export class EnemyForce {
   readonly active: Enemy[] = [];
@@ -73,7 +79,7 @@ export class EnemyForce {
     const enemy: Enemy = {
       id: this.nextId++, kind, room, x: point.x, y: point.y, hp: def.hp, radius: def.radius,
       sprite, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,
-      aim: { ...point }, laserEnd: { ...point }, slowUntil: 0, flashUntil: 0, knockX: 0, knockY: 0
+      lockAt: 0, attackPhase: 0, laserEnd: { ...point }, slowUntil: 0, flashUntil: 0, knockX: 0, knockY: 0
     };
     return enemy;
   }
@@ -108,8 +114,8 @@ export class EnemyForce {
     }
     enemy.hp = Math.max(0, enemy.hp - applied);
     enemy.flashUntil = time + 0.095;
-    if (knock) {
-      const power = enemy.kind === 'warden' ? 20 : 88;
+    if (knock && enemy.kind !== 'warden') {
+      const power = 88;
       const length = Math.hypot(knock.x, knock.y) || 1;
       enemy.knockX = -knock.x / length * power;
       enemy.knockY = -knock.y / length * power;
@@ -132,7 +138,8 @@ export class EnemyForce {
     const dx = end.x - enemy.x;
     const dy = end.y - enemy.y;
     const t = ((player.x - enemy.x) * dx + (player.y - enemy.y) * dy) / (dx * dx + dy * dy);
-    if (t >= 0 && t <= 1 && Math.hypot(player.x - enemy.x - dx * t, player.y - enemy.y - dy * t) < width) {
+    if (t >= 0 && t <= 1 && Math.hypot(player.x - enemy.x - dx * t, player.y - enemy.y - dy * t) < width &&
+        canSee(this.metro, enemy, player)) {
       this.hooks.hurt(damage);
     }
   }
@@ -146,6 +153,11 @@ export class EnemyForce {
     }
     enemy.laserEnd.x = enemy.x + (travel - 5) * dx;
     enemy.laserEnd.y = enemy.y + (travel - 5) * dy;
+  }
+
+  private canDeployDrone(enemy: Enemy, port: number) {
+    const [dx, dy] = dronePorts[port];
+    return !blocked(this.metro, enemy.x + dx, enemy.y + dy, 8);
   }
 
   private strike(enemy: Enemy, player: Point, dt: number) {
@@ -179,22 +191,18 @@ export class EnemyForce {
       case 'warden':
         this.hooks.ring(enemy, 0xff238c, 28);
         if (enemy.attack === 1) {
-          this.laser(enemy, player, enemy.phase ? 30 : 24, 11);
+          this.laser(enemy, player, enemy.attackPhase ? 30 : 24, 11);
         } else if (enemy.attack === 2) {
-          for (const offset of [-36, 36]) {
-            if (this.alive >= 7) break;
-            const candidate = { x: enemy.x + offset, y: enemy.y + 24 };
-            if (blocked(this.metro, candidate.x, candidate.y, 8)) continue;
-            const drone = this.spawn('drone', candidate, enemy.room);
+          for (let port = 0; port < 2 + enemy.attackPhase && this.alive < 7; port++) {
+            if (!this.canDeployDrone(enemy, port)) continue;
+            const [dx, dy] = dronePorts[port];
+            const drone = this.spawn('drone', { x: enemy.x + dx, y: enemy.y + dy }, enemy.room);
             this.active.push(drone);
             this.sectors.get(enemy.room.id)!.push(drone);
           }
         } else {
-          const count = enemy.phase ? 11 : 7;
-          for (let i = 0; i < count; i++) this.fire(enemy, angle + (i - (count - 1) / 2) * 0.18,
-            def.damage, enemy.phase ? 216 : 171, true);
-          if (enemy.phase) {
-            for (const offset of [-0.75, -0.4, 0.4, 0.75]) this.fire(enemy, angle + offset, 12, 118);
+          for (const offset of wardenFan[enemy.attackPhase]) {
+            this.fire(enemy, angle + offset, def.damage, enemy.attackPhase ? 216 : 171, true);
           }
         }
         enemy.attack = (enemy.attack + 1) % 3;
@@ -232,9 +240,8 @@ export class EnemyForce {
         if (range <= def.range && seen) {
           enemy.state = 'windup';
           enemy.until = time + def.windup * (phase ? 0.72 : 1);
-          enemy.aim.x = player.x;
-          enemy.aim.y = player.y;
-          if (enemy.kind === 'sniper' || (enemy.kind === 'warden' && enemy.attack === 1)) this.trace(enemy, enemy.angle, 330);
+          enemy.attackPhase = phase;
+          enemy.lockAt = enemy.until - (enemy.attack === 1 ? 0.40 : 0.30);
         } else {
           const target = !inRoom(enemy.room, enemy.x, enemy.y, 1.5) ? center(enemy.room) :
             seen ? player : this.flow.next(enemy);
@@ -246,6 +253,12 @@ export class EnemyForce {
         }
       }
       if (enemy.state === 'windup') {
+        if (enemy.kind === 'warden' && enemy.attack !== 2 && seen && time < enemy.lockAt) {
+          enemy.angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+        }
+        if (enemy.kind === 'sniper' || (enemy.kind === 'warden' && enemy.attack === 1)) {
+          this.trace(enemy, enemy.angle, 330);
+        }
         if (time >= enemy.until) {
           enemy.state = 'attack';
           enemy.until = time + (enemy.kind === 'drone' ? 0.29 : 0);
@@ -300,16 +313,35 @@ export class EnemyForce {
     const alpha = 0.52 + Math.sin(time * 30) * 0.18;
     const color = 0xff405d;
     const tell = this.tell;
+    const locked = enemy.kind !== 'warden' || time >= enemy.lockAt;
     if (enemy.kind === 'sniper' || (enemy.kind === 'warden' && enemy.attack === 1)) {
-      tell.lineStyle(9, color, 0.16).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
-      tell.lineStyle(1, color, alpha + 0.15).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
-    } else if (enemy.kind === 'cyborg' || enemy.kind === 'brute' || (enemy.kind === 'warden' && enemy.attack === 2)) {
+      const width = enemy.kind === 'warden' ? 22 : 18;
+      tell.lineStyle(width, color, locked ? 0.22 : 0.08)
+        .lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
+      tell.lineStyle(locked ? 2 : 1, color, locked ? alpha + 0.25 : alpha)
+        .lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
+    } else if (enemy.kind === 'warden' && enemy.attack === 2) {
+      let capacity = 7 - this.alive;
+      for (let port = 0; port < 2 + enemy.attackPhase && capacity > 0; port++) {
+        if (!this.canDeployDrone(enemy, port)) continue;
+        const [dx, dy] = dronePorts[port];
+        tell.fillStyle(0xffb629, 0.18).fillCircle(enemy.x + dx, enemy.y + dy, 11);
+        tell.lineStyle(1, 0xffb629, alpha).strokeCircle(enemy.x + dx, enemy.y + dy, 11);
+        capacity--;
+      }
+    } else if (enemy.kind === 'warden') {
+      tell.lineStyle(locked ? 2 : 1, color, locked ? alpha + 0.15 : alpha * 0.55);
+      for (const offset of wardenFan[enemy.attackPhase]) {
+        const angle = enemy.angle + offset;
+        tell.lineBetween(enemy.x, enemy.y, enemy.x + Math.cos(angle) * 79, enemy.y + Math.sin(angle) * 79);
+      }
+    } else if (enemy.kind === 'cyborg' || enemy.kind === 'brute') {
       const radius = enemy.kind === 'cyborg' ? 27 : 36;
       tell.fillStyle(color, 0.12).fillCircle(enemy.x, enemy.y, radius);
       tell.lineStyle(1, color, alpha).strokeCircle(enemy.x, enemy.y, radius);
     } else {
-      const radius = enemy.kind === 'warden' ? 76 : 45;
-      const spread = enemy.kind === 'warden' ? 0.73 : enemy.kind === 'guard' ? 0.3 : 0.13;
+      const radius = 45;
+      const spread = enemy.kind === 'guard' ? 0.3 : 0.13;
       const a = enemy.angle;
       const ax = enemy.x + Math.cos(a - spread) * radius;
       const ay = enemy.y + Math.sin(a - spread) * radius;

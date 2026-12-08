@@ -221,6 +221,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .credits strong { color: #ffb629; }
 .boss-hud { top: max(91px, 11vh); left: 50%; width: min(33vw, 340px); transform: translateX(-50%); }
 .boss-hud .hud-kicker { display: flex; justify-content: space-between; }
+.boss-attack { margin-top: 5px; text-align: center; color: #ffacc6; font-size: 10px; }
 .boss-hud .meter > i { background: var(--pink); box-shadow: 0 0 7px #ff238c80; }
 .hud-weapon { left: var(--left); bottom: max(22px, env(safe-area-inset-bottom)); width: clamp(145px, 23vw, 243px); }
 .hud-weapon > button { position: relative; width: 100%; min-height: 41px; border: 1px solid #324257; background: #101827ed; padding: 6px 9px; display: flex; align-items: center; justify-content: space-between; gap: 4px; pointer-events: auto; }
@@ -349,6 +350,8 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .map-legend span:nth-child(2) { color: #ffb629; }
 .map-legend span:nth-child(3) { color: #ff579e; }
 .map-legend span:nth-child(4) { color: #b689ff; }
+.map-legend span:nth-child(5) { color: #ffb629; }
+.map-legend span:nth-child(6) { color: #a7b3c5; }
 .seed { color: #8392aa; }
 .result-grid { display: flex; justify-content: space-between; gap: 10px; border-block: 1px solid #354255; margin: 17px 0 12px; padding: 11px 0; font: 10px var(--mono); color: #afbcd1; }
 .result-grid b { display: block; font-size: 23px; color: var(--cyan); margin-top: 5px; }

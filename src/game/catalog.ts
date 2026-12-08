@@ -32,6 +32,6 @@ export const enemies = {
   drone: { name: 'Разведдрон', hp: 29, speed: 105, range: 83, windup: 0.34, recovery: 0.64, damage: 12, radius: 7, tint: 0x00e5ff },
   guard: { name: 'Щитоносец', hp: 95, speed: 44, range: 105, windup: 0.53, recovery: 1.18, damage: 12, radius: 9, tint: 0x9655ff },
   brute: { name: 'Тяжёлый робот', hp: 135, speed: 38, range: 129, windup: 0.72, recovery: 1.40, damage: 16, radius: 10, tint: 0xffb629 },
-  warden: { name: 'WARDEN-09', hp: 670, speed: 41, range: 174, windup: 0.75, recovery: 1.35, damage: 17, radius: 15, tint: 0xff238c }
+  warden: { name: 'WARDEN-09', hp: 780, speed: 41, range: 174, windup: 0.75, recovery: 1.35, damage: 17, radius: 15, tint: 0xff238c }
 } as const;
 export type EnemyId = keyof typeof enemies;
