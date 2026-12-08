@@ -5,19 +5,26 @@ export const weapons = {
   prism: { name: 'Призма', type: 'Лазер', description: 'Отражается от стен. Поражает врагов за углом.', damage: 30, magazine: 8, reload: 1.16, interval: 0.31, pellets: 1, spread: 0, speed: 910, range: 620, pierce: 0, bounce: 2, tint: 0xff36a4 },
   pulse: { name: 'Импульс', type: 'Винтовка', description: 'Пробивает строй противников одним выстрелом.', damage: 37, magazine: 6, reload: 1.12, interval: 0.44, pellets: 1, spread: 0, speed: 720, range: 420, pierce: 3, bounce: 0, tint: 0xb996ff },
   parasite: { name: 'Паразит', type: 'Заражающий карабин', description: 'Наносит урон с задержкой. При гибели заражённой цели заражение передаётся соседям.', damage: 15, magazine: 10, reload: 1.1, interval: 0.33, pellets: 1, spread: 0.035, speed: 510, range: 310, pierce: 0, bounce: 0, tint: 0x46ff91, payload: 'infection' },
-  collapse: { name: 'Коллапс', type: 'Гравитационная пушка', description: 'В месте удара стягивает врагов и наносит урон при схлопывании.', damage: 22, magazine: 3, reload: 1.5, interval: 0.88, pellets: 1, spread: 0, speed: 244, range: 235, pierce: 0, bounce: 0, tint: 0xb495ff, payload: 'gravity' }
+  collapse: { name: 'Коллапс', type: 'Гравитационная пушка', description: 'В месте удара стягивает врагов и наносит урон при схлопывании.', damage: 22, magazine: 3, reload: 1.5, interval: 0.88, pellets: 1, spread: 0, speed: 244, range: 235, pierce: 0, bounce: 0, tint: 0xb495ff, payload: 'gravity' },
+  thermite: { name: 'Термит', type: 'Плазменный карабин', description: 'Снаряд оставляет на месте удара горячую зону. Враги внутри получают урон, пока плазма не рассеется.', damage: 14, magazine: 6, reload: 1.35, interval: 0.43, pellets: 1, spread: 0.028, speed: 450, range: 255, pierce: 0, bounce: 0, tint: 0xff934b, payload: 'plasma' }
 } as const;
 export type WeaponId = keyof typeof weapons;
 export const classicWeapons = ['shard', 'grave', 'nerve', 'prism', 'pulse'] as const satisfies readonly WeaponId[];
 export type WeaponPayload = Extract<typeof weapons[WeaponId], { payload: string }>['payload'];
 
-export const starterCosts = { prism: 4, pulse: 6, parasite: 5, collapse: 7 } as const;
+export const starterCosts = { prism: 4, pulse: 6, parasite: 5, collapse: 7, thermite: 6 } as const;
 export type UnlockableStarter = keyof typeof starterCosts;
 export type Starter = 'standard' | UnlockableStarter;
 
 export function isUnlockableStarter(value: unknown): value is UnlockableStarter {
   return typeof value === 'string' && Object.hasOwn(starterCosts, value);
 }
+
+export const supplies = {
+  heal: { title: 'Медицинская помощь', description: 'Восстанавливает до 38 HP.', cost: 26, amount: 38 },
+  jam: { title: 'Сброс тревоги', description: 'Снижает угрозу на 40 пунктов.', cost: 16, amount: 40 }
+} as const;
+export type SupplyService = keyof typeof supplies;
 
 export const implants = {
   arc: { name: 'Дуга', family: 'Электроника', load: 14, color: '#00e5ff', text: 'Прямое попадание бьёт молнией по другой цели поблизости.' },

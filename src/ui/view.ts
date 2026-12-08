@@ -1,6 +1,6 @@
 import { version } from '../../package.json';
-import { implants, isUnlockableStarter, starterCosts, weapons } from '../game/catalog';
-import type { ImplantId, Starter, WeaponId } from '../game/catalog';
+import { implants, isUnlockableStarter, starterCosts, supplies, weapons } from '../game/catalog';
+import type { ImplantId, Starter, SupplyService, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
 import { HISTORY_LIMIT, loadSettings, loadStats, saveSettings, selectStarter, updateStats } from './storage';
 import { drawMap } from './map';
@@ -11,16 +11,17 @@ import type { RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
 export interface Hud {
   hp: number; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
   dash: number; ability: number; credits: number; cores: number; room: string; progress: string;
-  objective: string; interaction: string; boss: number; bossAttack: string; debug: string;
+  objective: string; interaction: string; boss: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'result';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'result';
 
 export interface RunView {
   expeditionId: string;
   checkpoint: () => RunCheckpoint | null;
   metro: Metro;
   player: Point;
+  serviceRooms: readonly number[];
   paused: boolean;
   setPaused: (paused: boolean) => void;
   implants: ReadonlySet<ImplantId>;
@@ -32,6 +33,9 @@ export interface RunView {
   cores: number;
   kills: number;
 }
+
+interface ServiceStatus { credits: number; hp: number; threat: number }
+const threatNames = ['Тихо', 'Поиск', 'Тревога', 'Блокировка'] as const;
 
 const arrow = '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" aria-hidden="true"><path d="M1 7h18m-6-5 6 5-6 5" stroke="currentColor" stroke-width="1.5"/></svg>';
 const gear = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 3h4l1 3 3 1 3 2-1 3 1 3-3 2-3 1-1 3h-4l-1-3-3-1-3-2 1-3-1-3 3-2 3-1 1-3Z" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.4"/></svg>';
@@ -112,7 +116,12 @@ export class View {
           <div class="meter"><i data-field="healthbar"></i></div>
           <div class="hud-kicker depth">ГЛУБИНА <b>−01</b><span data-field="room"></span></div>
         </div>
-        <div class="hud-mission"><span class="hud-kicker">ЗАДАЧА</span><strong data-field="objective"></strong><small data-field="progress"></small></div>
+        <div class="hud-mission"><span class="hud-kicker">ЗАДАЧА</span><strong data-field="objective"></strong><small data-field="progress"></small>
+          <div class="security-status" data-field="security" hidden>
+            <span>УГРОЗА <b data-field="threat"></b></span>
+            <i aria-hidden="true"><em data-field="threatbar"></em></i>
+          </div>
+        </div>
         <div class="hud-nav">
           <div class="nav-buttons"><button data-command="map" aria-label="Карта">⌗</button><button data-command="inventory" aria-label="Инвентарь">▤</button><button data-command="pause" aria-label="Пауза">Ⅱ</button></div>
           <canvas width="112" height="104" aria-label="Мини-карта"></canvas>
@@ -375,7 +384,7 @@ export class View {
   }
 
   updateMap() {
-    if (this.run) drawMap(this.mini, this.run.metro, this.run.player);
+    if (this.run) drawMap(this.mini, this.run.metro, this.run.player, false, this.run.serviceRooms);
   }
 
   update(hud: Hud) {
@@ -406,11 +415,48 @@ export class View {
     }
     this.fields.debug.hidden = !hud.debug;
     set('debug', hud.debug);
+    if (old?.threat !== hud.threat || old?.threatLevel !== hud.threatLevel) {
+      this.fields.security.hidden = hud.threat < 0;
+      this.fields.security.dataset.level = String(hud.threatLevel);
+      set('threat', Math.max(0, hud.threat) + '% · ' + threatNames[hud.threatLevel]);
+      this.fields.threatbar.style.width = Math.max(0, hud.threat) + '%';
+    }
     set('bossAttack', hud.bossAttack);
     set('room', hud.room);
     set('progress', hud.progress);
     set('objective', hud.objective);
     this.lastHUD = hud;
+  }
+
+  serviceTerminal(status: () => ServiceStatus, buy: (service: SupplyService) => void) {
+    if (!this.run || (this.panel && this.panel !== 'service')) return;
+    const { credits, hp, threat } = status();
+    const available = { heal: hp < 100, jam: threat > 0 };
+    const services: SupplyService[] = ['heal', 'jam'];
+    this.open('service', `
+      <div class="shelter-header">
+        <h2>Сервисный терминал</h2>
+        <div class="shelter-balance">КРЕДИТЫ <strong>${credits}</strong></div>
+      </div>
+      <div class="service-list">
+        ${services.map(id => {
+          const service = supplies[id];
+          return `<article>
+            <div><h3>${service.title}</h3><p>${service.description}</p></div>
+            <button type="button" class="btn primary" data-service="${id}" aria-label="${service.title} за ${service.cost} кредитов"
+              ${credits < service.cost || !available[id] ? 'disabled' : ''}>${service.cost} кр.</button>
+          </article>`;
+        }).join('')}
+      </div>
+      ${button('Вернуться в метро', 'close', 'quiet')}
+    `);
+    for (const id of services) {
+      this.modal.querySelector('[data-service="' + id + '"]')!.addEventListener('click', () => {
+        if (this.panel !== 'service') return;
+        buy(id);
+        this.serviceTerminal(status, buy);
+      }, { once: true });
+    }
   }
 
   chooseImplant(options: ImplantId[], receive: (id: ImplantId) => void) {
@@ -493,9 +539,9 @@ export class View {
         <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${close}`);
     } else if (panel === 'map' && this.run) {
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА −01</div><h2>${text.biome}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
-        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ Смотритель</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span></div>
+        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ Смотритель</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span>■ Сервисный терминал</span>' : ''}</div>
         <div class="map-footer">${close}<small class="seed">SEED ${this.run.metro.seed}</small></div>`);
-      drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true);
+      drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true, this.run.serviceRooms);
     } else if (panel === 'inventory' && this.run) {
       this.open(panel, `<div class="dialog-kicker">НАГРУЗКА ${this.run.cyberLoad}</div><h2>Снаряжение</h2>
         <div class="gear-list">${this.run.gunIds.map((id, i) => button(String(i + 1) + ' · ' + weapons[id].name, 'equip/' + id)).join('')}</div>

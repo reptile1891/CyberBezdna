@@ -10,6 +10,7 @@ type State = 'idle' | 'chase' | 'windup' | 'attack' | 'recover' | 'dead';
 
 export interface Enemy extends Target {
   kind: EnemyId;
+  elite?: boolean;
   room: Room;
   sprite: Phaser.GameObjects.Image;
   state: State;
@@ -33,6 +34,11 @@ export interface ForceCheckpoint {
 
 const TAU = Math.PI * 2;
 const lineup: EnemyId[] = ['cyborg', 'gunner', 'drone', 'sniper', 'guard', 'brute'];
+const reinforcementTypes: readonly (readonly EnemyId[])[] = [
+  ['cyborg', 'drone'], ['gunner', 'guard'], ['brute', 'drone']
+];
+const eliteHealth = (base: number, elite?: boolean) => elite ? Math.ceil(base * 1.35) : base;
+
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const wardenFan = [
   [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54],
@@ -79,12 +85,12 @@ export class EnemyForce {
     this.bars.clear();
   }
 
-  private spawn(kind: EnemyId, point: Point, room: Room) {
+  private spawn(kind: EnemyId, point: Point, room: Room, elite = false) {
     const def = enemies[kind];
     const sprite = this.scene.add.image(point.x, point.y, 'actors', kind)
       .setScale(kind === 'warden' ? 1.6 : kind === 'brute' ? 1.12 : 0.94).setDepth(10);
     const enemy: Enemy = {
-      id: this.nextId++, kind, room, x: point.x, y: point.y, hp: def.hp, radius: def.radius,
+      id: this.nextId++, kind, room, elite, x: point.x, y: point.y, hp: eliteHealth(def.hp, elite), radius: def.radius,
       sprite, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,
       lockAt: 0, attackPhase: 0, laserEnd: { ...point }, slowUntil: 0, flashUntil: 0, knockX: 0, knockY: 0
     };
@@ -109,6 +115,19 @@ export class EnemyForce {
     return sector;
   }
 
+  reinforce(points: readonly Point[], stage: number) {
+    if (!this.sector || this.sector.kind !== 'combat') return;
+    const lineup = reinforcementTypes[stage];
+    if (!lineup) return;
+    const sector = this.sectors.get(this.sector.id)!;
+    for (const [index, point] of points.entries()) {
+      if (this.alive >= 8) break;
+      const enemy = this.spawn(lineup[index], point, this.sector, stage === 2 && index === 0);
+      sector.push(enemy);
+      this.active.push(enemy);
+    }
+  }
+
   checkpoint(): ForceCheckpoint {
     const sectors = [...this.sectors].map(([roomId, enemies]) => ({
       roomId, enemies: enemies.map(({ room: _room, sprite: _sprite, laserEnd, ...state }) =>
@@ -122,7 +141,7 @@ export class EnemyForce {
       const room = this.metro.rooms.find(candidate => candidate.id === sector.roomId);
       if (!room || this.sectors.has(room.id)) continue;
       const restored = sector.enemies.map(state => {
-        const enemy = this.spawn(state.kind, state, room);
+        const enemy = this.spawn(state.kind, state, room, state.elite);
         Object.assign(enemy, state, { laserEnd: { ...state.laserEnd } });
         enemy.sprite.setVisible(false).setRotation(state.angle);
         return enemy;
@@ -277,7 +296,7 @@ export class EnemyForce {
             seen ? player : this.flow.next(enemy);
           if (target) {
             const direction = Math.atan2(target.y - enemy.y, target.x - enemy.x);
-            const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) * (phase ? 1.25 : 1);
+            const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) * (phase ? 1.25 : enemy.elite ? 1.12 : 1);
             move(this.metro, enemy, Math.cos(direction) * speed * dt, Math.sin(direction) * speed * dt, enemy.radius);
           }
         }
@@ -310,9 +329,11 @@ export class EnemyForce {
         .setRotation(enemy.angle).setTint(enemy.flashUntil > time ? 0xffffff : enemy.slowUntil > time ? 0x8be4ff :
           enemy.state === 'windup' ? 0xffb7ca : this.hooks.infected(enemy.id) ? 0x8aff99 : 0xffffff);
       if (enemy.flashUntil > time) enemy.sprite.setTintFill(0xffdae5);
-      if (enemy.hp < def.hp && enemy.kind !== 'warden') {
+      if (enemy.elite) this.bars.lineStyle(1, 0xffb629, 0.8).strokeCircle(enemy.x, enemy.y, enemy.radius + 3);
+      const maximumHealth = eliteHealth(def.hp, enemy.elite);
+      if (enemy.hp < maximumHealth && enemy.kind !== 'warden') {
         this.bars.fillStyle(0x0b0d17, 0.85).fillRect(enemy.x - 9, enemy.y - 17, 18, 3);
-        this.bars.fillStyle(def.tint, 0.9).fillRect(enemy.x - 8, enemy.y - 16, 16 * enemy.hp / def.hp, 1);
+        this.bars.fillStyle(def.tint, 0.9).fillRect(enemy.x - 8, enemy.y - 16, 16 * enemy.hp / maximumHealth, 1);
       }
     }
   }

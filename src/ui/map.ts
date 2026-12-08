@@ -1,7 +1,7 @@
 import { SECTOR_H, SECTOR_W, TILE } from '../game/world';
 import type { Metro, Point } from '../game/world';
 
-export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false) {
+export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false, serviceRooms: readonly number[] = []) {
   const ctx = canvas.getContext('2d')!;
   const width = canvas.width;
   const height = canvas.height;
@@ -36,6 +36,11 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     ctx.strokeStyle = color;
     ctx.fillRect(x - w / 2, y - h / 2, w, h);
     ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+    if (serviceRooms.includes(room.id)) {
+      const size = large ? 8 : 3;
+      ctx.fillStyle = '#69a5ff';
+      ctx.fillRect(x + w / 2 - size, y - h / 2, size, size);
+    }
     if (large) {
       ctx.fillStyle = '#d6dbe9';
       ctx.font = '13px monospace';

@@ -4,8 +4,10 @@ import type { Gun, ProjectileCheckpoint, CombatCheckpoint } from './combat';
 import type { EnemyCheckpoint, ForceCheckpoint } from './enemies';
 import { MAP_H, MAP_W, TILE } from './world';
 import type { Point, Room } from './world';
-import { MAX_WELLS } from './weapon-effects';
+import { MAX_PLASMA, MAX_WELLS } from './weapon-effects';
 import type { WeaponEffectsCheckpoint } from './weapon-effects';
+import { WAVE_THRESHOLDS } from './security';
+import type { SecurityCheckpoint } from './security';
 
 export type RunOutcome = 'victory' | 'evacuation' | 'death';
 export type RunRecord = {
@@ -42,6 +44,7 @@ export interface RunCheckpoint {
   lootUsed: number[];
   cacheDrops?: { roomId: number; weapon: WeaponId }[];
   weaponEffects?: WeaponEffectsCheckpoint;
+  security?: SecurityCheckpoint;
   revealedTiles: number[];
   combat: CombatCheckpoint;
   force: ForceCheckpoint;
@@ -77,6 +80,7 @@ function isGun(value: unknown) {
 function isEnemy(value: unknown) {
   const e = asObject<EnemyCheckpoint>(value);
   return !!e && position(e) && natural(e.id) && inCatalog(e.kind, enemies) &&
+    (e.elite === undefined || typeof e.elite === 'boolean') &&
     ['idle', 'chase', 'windup', 'attack', 'recover', 'dead'].some(state => state === e.state) &&
     (e.phase === 0 || e.phase === 1) && (e.attackPhase === 0 || e.attackPhase === 1) &&
     natural(e.attack) && e.attack <= 2 && position(e.laserEnd) &&
@@ -87,7 +91,7 @@ function isProjectile(value: unknown) {
   const p = asObject<ProjectileCheckpoint>(value);
   return !!p && position(p) && list(p.hit, 32, natural) && typeof p.hostile === 'boolean' &&
     (p.radius === 2 || p.radius === 4) && finite(p.left) && p.left > 0 &&
-    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity') &&
+    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma') &&
     [p.vx, p.vy, p.damage, p.pierce, p.bounce, p.tint].every(finite);
 }
 
@@ -101,7 +105,23 @@ function isWeaponEffects(value: unknown) {
   }) && list(effects.wells, MAX_WELLS, item => {
     const well = asObject<WeaponEffectsCheckpoint['wells'][number]>(item);
     return !!well && position(well) && finite(well.left) && well.left > 0 && well.left <= 10;
-  });
+  }) && (effects.plasma === undefined || list(effects.plasma, MAX_PLASMA, item => {
+    const pool = asObject<NonNullable<WeaponEffectsCheckpoint['plasma']>[number]>(item);
+    return !!pool && position(pool) && finite(pool.left) && pool.left > 0 && pool.left <= 10 &&
+      finite(pool.nextTick) && pool.nextTick >= 0 && pool.nextTick <= 1;
+  }));
+}
+
+function isSecurity(value: unknown) {
+  const security = asObject<SecurityCheckpoint>(value);
+  if (!security || !finite(security.score) || security.score < 0 || security.score > 100 ||
+      !natural(security.sent) || security.sent > WAVE_THRESHOLDS.length ||
+      !finite(security.nextNoise) || security.nextNoise < 0) return false;
+  if (security.warning === undefined) return true;
+  const warning = asObject<NonNullable<SecurityCheckpoint['warning']>>(security.warning);
+  return !!warning && roomId(warning.roomId) && finite(warning.left) && warning.left > 0 &&
+    warning.left <= 2 && Array.isArray(warning.points) && warning.points.length > 0 &&
+    warning.points.length <= 2 && warning.points.every(position);
 }
 
 export function readCheckpoint(value: unknown): RunCheckpoint | null {
@@ -122,6 +142,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
     return !!drop && roomId(drop.roomId) && inCatalog(drop.weapon, weapons);
   })) return null;
   if (c.weaponEffects !== undefined && !isWeaponEffects(c.weaponEffects)) return null;
+  if (c.security !== undefined && !isSecurity(c.security)) return null;
 
   const combat = c.combat;
   const force = c.force;

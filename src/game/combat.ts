@@ -13,7 +13,7 @@ export interface Target extends Point {
   slowUntil: number;
 }
 
-export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity';
+export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity' | 'plasma';
 
 export interface ShotSpec {
   angle: number;
@@ -49,7 +49,7 @@ interface ProjectileHandlers {
   hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload) => void;
   hurt: (amount: number) => void;
   impact: (x: number, y: number, tint: number) => void;
-  collapse: (point: Point) => void;
+  field: (point: Point, payload: Exclude<WeaponPayload, 'infection'>) => void;
 }
 
 export class Projectiles {
@@ -79,7 +79,7 @@ export class Projectiles {
     shot.hostile = spec.hostile ?? false;
     shot.radius = spec.large ? 4 : 2;
     shot.payload = spec.payload;
-    shot.sprite.setTexture(shot.payload === 'gravity' ? 'orb' : 'slug')
+    shot.sprite.setTexture(shot.payload && shot.payload !== 'infection' ? 'orb' : 'slug')
       .setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
       .setTint(spec.tint).setScale(spec.large ? 1.65 : spec.hostile ? 1.2 : 1);
     return shot;
@@ -104,7 +104,7 @@ export class Projectiles {
     if (shot.left <= 0) return;
     shot.left = 0;
     shot.sprite.setVisible(false);
-    if (resolvePayload && shot.payload === 'gravity') this.handlers.collapse(shot);
+    if (resolvePayload && shot.payload && shot.payload !== 'infection') this.handlers.field(shot, shot.payload);
   }
 
   update(metro: Metro, player: Point, targets: readonly Target[], dt: number) {
@@ -280,7 +280,7 @@ export class Combat {
     const spec: ShotSpec = {
       angle, speed: def.speed, damage: def.damage, range: def.range, tint: def.tint,
       bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
-      large: gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse',
+      large: gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined
     };
     for (let i = 0; i < def.pellets; i++) {
