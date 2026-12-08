@@ -246,7 +246,8 @@ export class EnemyForce {
   }
 
   reinforce(points: readonly Point[], stage: number) {
-    const lineup = this.metro.biome === 'data' ? [dataLineup[stage + 2], dataLineup[stage + 5]] : this.metro.biome === 'rot' ? [rotLineup[stage + 3], rotLineup[stage + 5]] : this.metro.biome === 'iron' ? [ironLineup[stage + 2], ironLineup[stage + 5]] : this.metro.biome === 'slums' ? [slumLineup[stage], slumLineup[stage + 3]] : reinforcementTypes[stage];
+    const lineup = this.metro.biome === 'zero' ? [zeroLineup[stage + 2], zeroLineup[stage + 5]] :
+      this.metro.biome === 'data' ? [dataLineup[stage + 2], dataLineup[stage + 5]] : this.metro.biome === 'rot' ? [rotLineup[stage + 3], rotLineup[stage + 5]] : this.metro.biome === 'iron' ? [ironLineup[stage + 2], ironLineup[stage + 5]] : this.metro.biome === 'slums' ? [slumLineup[stage], slumLineup[stage + 3]] : reinforcementTypes[stage];
     if (lineup) this.deploy(points, lineup, stage === 2);
   }
 

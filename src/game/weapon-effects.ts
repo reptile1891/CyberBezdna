@@ -166,8 +166,17 @@ export class WeaponEffects {
       if (pool.nextTick <= 0) {
         pool.nextTick += PLASMA_TICK;
         for (const target of targets) {
-          if (target.hp > 0 && Math.hypot(target.x - pool.x, target.y - pool.y) <= (pool.acid ? 37 : PLASMA_RADIUS) &&
-              this.hooks.visible(pool, target)) this.hooks.damage(target, 6, 'plasma');
+          if (target.hp <= 0 || Math.hypot(target.x - pool.x, target.y - pool.y) > (pool.acid ? 37 : PLASMA_RADIUS) ||
+              !this.hooks.visible(pool, target)) continue;
+          this.hooks.damage(target, 6, pool.acid ? 'acid' : 'plasma');
+          if (!pool.acid || pool.seeded || target.hp > 0 || !this.hooks.catalyst()) continue;
+          pool.seeded = true;
+          const neighbor = targets.find(other => other.hp > 0 && !this.hasInfection(other.id) &&
+            Math.hypot(other.x - target.x, other.y - target.y) <= 65 && this.hooks.visible(target, other));
+          if (neighbor) {
+            this.infect(neighbor, false);
+            this.hooks.spread(target, neighbor);
+          }
         }
       }
       if (pool.left <= 0) this.plasma.splice(i, 1);

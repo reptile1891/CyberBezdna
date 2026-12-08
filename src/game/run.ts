@@ -1439,7 +1439,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.force.drawPresence(this.player, this.elapsed, dt, point => this.scenery.glimpse(point));
     const anomalies = this.anomalies;
     anomalies?.update(this.player, this.force.active, this.elapsed, dt, this.force.boss?.phase ?? -1, this.fx.light);
-    if (!this.ended) this.projectiles.update(this.metro, this.player, this.force.active, dt, anomalies && (point => anomalies.projectile(point)));
+    if (!this.ended) this.projectiles.update(this.metro, this.player, this.force.active, dt, anomalies?.projectileWarp);
     if (!this.ended) this.network?.update(this.player, this.force.active, this.elapsed, this.force.boss?.phase ?? -1, this.fx.light);
     if (!this.ended) this.colony?.update(this.player, this.force.active, this.elapsed, dt, this.force.boss?.phase ?? 0, this.fx.light);
     if (!this.ended) this.industry?.update(this.player, this.force.active, this.elapsed, dt, this.force.boss?.phase ?? 0);

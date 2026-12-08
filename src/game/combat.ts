@@ -10,6 +10,8 @@ import type { Metro, Point } from './world';
 
 export interface Gun { id: WeaponId; rounds: number; ready: number; reloadAt: number; heat: number }
 
+const isBeamWeapon = (id: WeaponId) => id === 'rail' || id === 'cutter' || id === 'disintegrator' || id === 'absolute';
+
 export interface Target extends Point {
   id: number;
   hp: number;
@@ -232,9 +234,11 @@ export class Projectiles {
       shot.hostile = false;
       shot.gang = undefined;
       shot.payload = undefined;
+      shot.tint = 0xaaefff;
       shot.left = Math.min(205, shot.left);
       shot.hit.length = 0;
-      shot.sprite.setTexture('effects', 'beam-dart').setTint(0xaaefff).setDepth(14);
+      shot.sprite.setTexture('effects', shot.radius === 4 ? 'beam-dart' : 'slug')
+        .setTint(shot.tint).setScale(1).setDepth(14);
     }
   }
 
@@ -247,7 +251,7 @@ export class Projectiles {
 
   update(metro: Metro, player: Point, targets: readonly Target[], dt: number, distort?: (point: Point) => { drag: number; turn: number }) {
     const lure = this.handlers.lure();
-    for (const shot of this.flying) {
+    nextShot: for (const shot of this.flying) {
       const px = shot.x - player.x, py = shot.y - player.y;
       const playerGap = px * px + py * py;
       if (playerGap > 250000) { this.remove(shot, false); continue; }
@@ -299,10 +303,13 @@ export class Projectiles {
           const dx = shot.x - player.x, dy = shot.y - player.y;
           const radius = 7 + shot.radius;
           if (dx * dx + dy * dy <= radius * radius) {
-            this.handlers.hurt(shot.damage, shot.payload);
+            const { damage, payload } = shot;
+            // The impact has already happened, so damage-triggered reflection cannot redirect this shot.
             this.remove(shot);
+            this.handlers.hurt(damage, payload);
+            continue nextShot;
           }
-          if (!shot.gang || shot.left <= 0) continue;
+          if (!shot.gang) continue;
         }
         for (const target of targets) {
           if (target.hp <= 0 || (shot.hostile && (!target.gang || target.gang === shot.gang))) continue;
@@ -455,8 +462,7 @@ export class Combat {
         }
       }
       if (!this.techOnline) return;
-      if (this.has('tailcall') && serial % 3 === 0 &&
-          ['prism', 'rail', 'cutter', 'disintegrator'].includes(gun)) {
+      if (this.has('tailcall') && serial % 3 === 0 && (gun === 'prism' || isBeamWeapon(gun))) {
         this.hooks.launch(origin, { angle: spec.angle - .24, speed: 424, range: 160, damage: 24,
           flight: 'homing', tint: 0xd5a7ff, secondary: 'echo' });
       }
@@ -801,6 +807,8 @@ export class Combat {
   fire(gun: Gun, origin: Point, angle: number) {
     if (gun.rounds <= 0 || gun.reloadAt || gun.ready > this.time) return false;
     const def = weapons[gun.id];
+    const melee = gun.id === 'mono' || gun.id === 'bone';
+    const beam = isBeamWeapon(gun.id);
     gun.rounds--;
     gun.ready = this.time + def.interval * (gun.id === 'cyclone' ? 1 - gun.heat * .66 : 1);
     gun.heat = Math.min(1, gun.heat + (gun.id === 'cyclone' ? .22 : .24));
@@ -813,7 +821,7 @@ export class Combat {
       large: gun.id === 'forge' || gun.id === 'magnetar' || gun.id === 'overloader' || gun.id === 'rift' || gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined, biotic: livingArms(gun.id)
     };
-    if (this.techOnline && this.phaseCharged) {
+    if (!beam && !melee && this.techOnline && this.phaseCharged) {
       this.phaseCharged = false;
       spec.phase = Math.max(spec.phase ?? 0, 27);
     }
@@ -843,7 +851,6 @@ export class Combat {
       }
       if (tier === 3) this.hooks.launch(origin, { ...spec, angle: angle + .14, damage: Math.floor(spec.damage * .62), secondary: 'echo' });
     }
-    const beam = gun.id === 'rail' || gun.id === 'cutter' || gun.id === 'disintegrator' || gun.id === 'absolute';
     if (beam) {
       const heavy = gun.id !== 'cutter';
       if (!heavy) this.changeHeat(2.4);
@@ -876,7 +883,6 @@ export class Combat {
         }
       }
     }
-    const melee = gun.id === 'mono' || gun.id === 'bone';
     if (melee) {
       const covered = this.hooks.targets().filter(target => target.hp > 0 && this.hooks.visible(origin, target) &&
         Math.hypot(target.x - origin.x, target.y - origin.y) <= def.range + target.radius &&

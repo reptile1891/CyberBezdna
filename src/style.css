@@ -538,10 +538,12 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .stats-strip { gap: 4px 8px; flex-wrap: wrap; }
   .stats-strip b { padding-left: 2px; font-size: 11px; }
   .touch .hud-nav { width: 85px; }
-  .hud-mission { top: 110px; width: min(88%, 340px); }
-  .boss-hud { top: 32%; width: min(66%, 320px); }
   .implant-grid { grid-template-columns: 1fr; }
   .implant { min-height: 0; }
+}
+@media (orientation: portrait) {
+  .hud-mission { top: 110px; width: min(88%, 340px); }
+  .boss-hud { top: 32%; width: min(66%, 320px); }
 }
 
 .gear-art {
@@ -579,4 +581,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .touch .nav-buttons button { height: 34px; font-size: 18px; }
   .touch .interact-prompt, .touch .notification { font-size: 12px; max-width: 42%; padding: 6px 8px; }
   .touch .boss-hud { top: max(107px, calc(env(safe-area-inset-top) + 100px)); }
+}
+@media (orientation: landscape) and (max-width: 620px) {
+  .touch .boss-hud { top: max(124px, calc(env(safe-area-inset-top) + 116px)); }
 }

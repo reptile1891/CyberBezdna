@@ -43,6 +43,7 @@ export class Anomalies {
   private readonly marks: Phaser.GameObjects.Graphics;
   private readonly transient: Zone[] = [];
   private readonly distortions: Zone[] = [];
+  private readonly trajectory = { drag: 1, turn: 0 };
   private active: Zone[] = [];
   private room?: Room;
   private time = 0;
@@ -212,7 +213,9 @@ export class Anomalies {
     }
   }
 
-  projectile(point: Point) {
+  get projectileWarp() { return this.distortions.length ? this.projectile : undefined; }
+
+  private readonly projectile = (point: Point) => {
     let drag = 1, turn = 0;
     for (const zone of this.distortions) {
       if (!contains(zone, point)) continue;
@@ -220,8 +223,10 @@ export class Anomalies {
       if (zone.kind === 'turn') turn += zone.cycle % 2 ? 3.5 : -3.5;
       if (zone.kind === 'gravity') turn += 4.7;
     }
-    return { drag, turn };
-  }
+    this.trajectory.drag = drag;
+    this.trajectory.turn = turn;
+    return this.trajectory;
+  };
 
   checkpoint(): AnomalyCheckpoint {
     return { stabilized: [...this.stabilized], arenaUntil: this.arenaUntil, transient: this.transient.map(zone => ({
