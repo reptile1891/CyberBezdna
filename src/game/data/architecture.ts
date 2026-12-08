@@ -46,4 +46,4 @@ export const architecture = {
 export type ArchitectureFamily = keyof typeof architecture;
 export const architectureFamilies: readonly string[] = Object.keys(architecture);
 
-export const architectureBiomes: readonly BiomeId[] = ['metro', 'slums', 'iron'];
+export const architectureBiomes: readonly BiomeId[] = ['metro', 'slums', 'iron', 'rot', 'data', 'zero'];

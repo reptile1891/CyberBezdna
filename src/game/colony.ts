@@ -47,6 +47,12 @@ const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const MAX_CLOUDS = 6;
 const MAX_BROODS = 2;
 
+export function colonyNodeSpecs(room: Room) {
+  return room.kind === 'boss'
+    ? [['growth', -5, -4], ['spores', 5, 3], ['pool', 5, -4], ['growth', -5, 3]] as const
+    : rotPlans[room.style].colony.map((kind, index) => [kind, index ? 1 : -1, index ? 3 : -3] as const);
+}
+
 export class Colony {
   private readonly sectors = new Map<number, Node[]>();
   private readonly terminals = new Map<number, Phaser.GameObjects.Image>();
@@ -67,9 +73,7 @@ export class Colony {
     this.field = scene.add.graphics().setDepth(5);
     for (const room of world.rooms) {
       if (room.safe || room.kind === 'entry' || room.kind === 'secret') continue;
-      const specs = room.kind === 'boss'
-        ? [['growth', -5, -4], ['spores', 5, 3], ['pool', 5, -4], ['growth', -5, 3]] as const
-        : rotPlans[room.style].colony.map((kind, index) => [kind, index ? 1 : -1, index ? 3 : -3] as const);
+      const specs = colonyNodeSpecs(room);
       const nodes = specs.map(([kind, dx, dy], index): Node => {
         const at = center({ x: room.x + dx, y: room.y + dy });
         const sprite = scene.add.image(at.x, at.y, 'rot-motion', 'rot-env-' + kind + '/0')

@@ -3,6 +3,8 @@ import fixtures from '../art/architecture/fixtures.png';
 import frames from '../art/architecture/fixtures.json';
 import materials from '../art/architecture/materials.png';
 import { architecture } from './data/architecture';
+import { colonyNodeSpecs } from './colony';
+import { networkNodeSpecs } from './network-grid';
 import { industryMachineSpecs } from './industry';
 import { stationDoors } from './metro-station';
 import { center, solid, TILE, Tile } from './world';
@@ -23,6 +25,9 @@ export function preloadArchitecture(scene: Phaser.Scene) {
 }
 
 export function architectureTile(world: Metro, x: number, y: number, tile: Tile, displayed: number, room?: Room) {
+  if (world.biome === 'zero' && tile === Tile.Void) {
+    return ARCHITECTURE_GID + 240 + ((Math.imul(x >> 2, 0x7feb352d) ^ Math.imul(y >> 1, 0x22edb)) >>> 5 & 7);
+  }
   if (solid(tile)) return displayed;
   const dx = x - (room?.x ?? x), dy = y - (room?.y ?? y);
   const family = room?.architecture ? architecture[room.architecture.family] : undefined;
@@ -136,6 +141,31 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
       const height = kind === 'belt' ? 19 : kind === 'laser' ? 12 : kind === 'press' ? 32 : 32;
       cell(frame, x, y, 1.3).setDisplaySize(width + 4, height + 4);
     }
+  }
+
+  if (world.biome === 'rot' && !room.safe && (room.kind === 'combat' || room.kind === 'boss')) {
+    for (const [kind, x, y] of colonyNodeSpecs(room)) {
+      if (solid(at(x, y))) continue;
+      const frame = kind === 'pod' ? 'factory-pad' : 'rot-roots';
+      const size = kind === 'growth' || kind === 'nest' ? 1 : .68;
+      cell(frame, x, y, 1.15).setScale(size * .66).setFlipX(x > 0);
+    }
+    for (const x of [-rx + 2, rx - 2]) {
+      const y = ry - 2;
+      if (!solid(at(x, y))) cell('rot-roots', x, y, 1.1).setFlipX(x > 0).setAlpha(.72);
+    }
+  }
+
+  if (world.biome === 'data' && !room.safe && (room.kind === 'combat' || room.kind === 'boss')) {
+    for (const [kind, x, y] of networkNodeSpecs(room)) {
+      if (solid(at(x, y))) continue;
+      const sprite = cell(kind === 'barrier' ? 'data-gate-pad' : 'data-dock', x, y, 1.1);
+      if (kind === 'barrier') sprite.setPosition(sprite.x, sprite.y + Math.sign(y) * TILE / 2);
+    }
+  }
+
+  if (world.biome === 'zero' && room.kind === 'boss') {
+    cell('zero-mandala', 0, 0, 1.15).setAlpha(.8);
   }
 
   if (world.biome === 'slums') {

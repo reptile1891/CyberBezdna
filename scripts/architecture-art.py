@@ -134,6 +134,50 @@ for x in (9,83):
 for x in range(8,80,11):
     d.line((x,59,x+6,54),fill='#bd8c55',width=3)
 
+roots=Image.new('RGBA',(126,100))
+sprites['rot-roots']=roots
+d=ImageDraw.Draw(roots)
+rng=random.Random(137)
+for index in range(25):
+    x,y=rng.randint(9,115),rng.randint(11,95)
+    end=(x,y)
+    middle=(x//2+16,y//2+21)
+    curve=[(59,50),(41+index%7*3,40+index%9*2),middle,end]
+    width=rng.randint(2,7)
+    d.line(curve,fill='#18232f',width=width+3,joint='curve')
+    d.line(curve,fill=rng.choice(('#63435d','#724960','#725449','#4d3c54')),width=width,joint='curve')
+    if width>3:
+        d.line([(a-1,b-1) for a,b in curve[1:]],fill='#a96d78',width=1)
+    if index%4==0:
+        d.ellipse((x-2,y-2,x+2,y+2),fill='#b59972',outline='#634763')
+for _ in range(11):
+    x,y=rng.randint(43,70),rng.randint(40,66)
+    d.ellipse((x,y,x+8,y+7),fill=rng.choice(('#514154','#7a5762','#986a7b')),outline='#32313d')
+
+d=hardware('data-dock',76,59)
+for x,y in ((8,11),(51,11),(8,40),(51,40)):
+    d.line((x,y,x+13,y,x+17,y+4),fill='#6ba9ce',width=2)
+    d.point((x+3,y-1),fill='#c0d8e2')
+
+d=hardware('data-gate-pad',37,67)
+d.rectangle((5,5,31,61),fill='#2b2944',outline='#4a6381')
+for y in range(7,62,7):
+    d.line((8,y,28,y),fill='#75588f')
+    d.point((18,y+1),fill='#a78ec8')
+d.line((3,4,3,62),fill='#76accb')
+d.line((32,4,32,62),fill='#76accb')
+
+circle=Image.new('RGBA',(220,198))
+sprites['zero-mandala']=circle
+d=ImageDraw.Draw(circle)
+for p,color in ((8,'#67688c'),(14,'#897368'),(25,'#4d4a75'),(44,'#837474')):
+    d.ellipse((p,p,219-p,197-p),outline=color,width=2)
+d.polygon([(110,57),(157,128),(65,128)],outline='#9b826b',width=2)
+d.line((110,36,110,162),fill='#645578')
+d.line((44,99,176,99),fill='#645578')
+for x,y in ((110,24),(26,99),(194,99),(110,174)):
+    d.rectangle((x-5,y-3,x+5,y+3),outline='#a18b68')
+
 atlas=Image.new('RGBA',(1024,1024))
 frames={}
 x=y=1
@@ -205,9 +249,19 @@ def tile(seed, biome, group, variant, base):
         for x in range(-4,32,8):
             d.line((x,18,x+7,10),fill=accent,width=2)
     return img
-tiles=Image.new('RGB',(8*32,30*32))
+tiles=Image.new('RGB',(8*32,31*32))
 for biome,colors in enumerate(tones):
     for g,base in enumerate(colors):
         for v in range(8):
             tiles.paste(tile(biome*10000+g*893+v*73,biome,g,v,base),(v*32,(biome*5+g)*32))
+for v in range(8):
+    depth=Image.new('RGB',(32,32),(13+v//3,11+v//4,27+v))
+    d=ImageDraw.Draw(depth)
+    rng=random.Random(9124+v)
+    for x in range(3,30,7):
+        y=rng.randint(0,20)
+        d.line((x,y,x,31),fill=(28+v,18+v,46+v),width=rng.choice((1,2,3)))
+        if v>3 and x%3!=0:
+            d.line((x,y+6,x,min(y+14,31)),fill=(56+v,25,65+v))
+    tiles.paste(depth,(v*32,30*32))
 tiles.save(folder/'materials.png',optimize=True)

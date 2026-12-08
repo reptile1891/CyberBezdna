@@ -24,6 +24,15 @@ const tint = { laser: 0xff687f, field: 0xd094ff, barrier: 0x9ec5ff, relay: 0x81e
 const spacing = { laser: 3.45, field: 4.65, barrier: 5.4, relay: 5.2, decoy: 7.2 };
 const range = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
+export function networkNodeSpecs(room: Room) {
+  return room.kind === 'boss'
+    ? [['laser', -6, -3], ['relay', 5, -4], ['field', -5, 4], ['barrier', 4, 2], ['decoy', 6, 4], ['barrier', -4, -2]] as const
+    : dataPlans[room.style].nodes.map((kind, index) => {
+      const side = index ? 1 : -1;
+      return [kind, (kind === 'barrier' ? 4 : 2) * side, kind === 'barrier' ? 2 * side : 3 * side] as const;
+    });
+}
+
 export class NetworkGrid {
   private readonly sectors = new Map<number, Device[]>();
   private readonly consoles = new Map<number, Phaser.GameObjects.Image>();
@@ -45,12 +54,7 @@ export class NetworkGrid {
     this.marks = scene.add.graphics().setDepth(5);
     for (const room of world.rooms) {
       if (room.safe || room.kind === 'entry' || room.kind === 'secret') continue;
-      const specs = room.kind === 'boss'
-        ? [['laser', -6, -3], ['relay', 5, -4], ['field', -5, 4], ['barrier', 4, 2], ['decoy', 6, 4], ['barrier', -4, -2]] as const
-        : dataPlans[room.style].nodes.map((kind, index) => {
-          const side = index ? 1 : -1;
-          return [kind, (kind === 'barrier' ? 4 : 2) * side, kind === 'barrier' ? 2 * side : 3 * side] as const;
-        });
+      const specs = networkNodeSpecs(room);
       const devices = specs.map(([kind, dx, dy]): Device => {
         const at = center({ x: room.x + dx, y: room.y + dy });
         const cells = kind === 'barrier' ? [0, Math.sign(dy)].flatMap(step => {
