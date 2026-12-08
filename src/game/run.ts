@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { createArt } from './art';
 import { Audio } from './audio';
 import { classicWeapons, clinicCosts, consumables, enemies, implantIds, implants, supplies, weapons } from './catalog';
-import type { ClinicImplantId, ConsumableId, ImplantId, Pouch, SupplyService, WeaponId } from './catalog';
+import type { EnemyId, ClinicImplantId, ConsumableId, ImplantId, Pouch, SupplyService, WeaponId } from './catalog';
 import { Combat, Projectiles } from './combat';
 import type { DamageSource, Gun, Target } from './combat';
 import type { Controls } from './controls';
@@ -19,6 +19,10 @@ import { WeaponEffects } from './weapon-effects';
 import { Security } from './security';
 import { copyFacilities, makeStock, planFacilities, prepareFacilityRoom, restockPrice } from './facilities';
 import type { Clinic, Facility, Merchant, MerchantOffer } from './facilities';
+import { copyEvents, eventDefinition, EventFlow, planEvents } from './expedition-events';
+import type { ExpeditionEvent } from './expedition-events';
+import type { EventCost, EventOutcome, EventReward, EventSprite } from './data/events';
+import { records } from './data/records';
 import type { MobileDisplay } from '../ui/mobile';
 
 interface RunOptions {
@@ -30,7 +34,7 @@ interface RunOptions {
   mobile: MobileDisplay;
 }
 
-type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'core' | 'evac' | 'service' | 'merchant' | 'clinic' | 'exit';
+type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'core' | 'evac' | 'service' | 'merchant' | 'clinic' | 'event' | 'exit';
 interface Loot extends Point {
   kind: LootKind;
   room?: Room;
@@ -72,6 +76,8 @@ export class Run extends Phaser.Scene implements RunView {
   private combat!: Combat;
   private weaponEffects!: WeaponEffects;
   private security?: Security;
+  private exploration!: EventFlow;
+  private readonly trains = new Map<number, Phaser.GameObjects.Image>();
   private guns!: Gun[];
   private loot: Loot[] = [];
   private activeSlot = 0;
@@ -100,6 +106,21 @@ export class Run extends Phaser.Scene implements RunView {
     this.metro = generateMetro(options.seed);
     this.facilities = options.checkpoint ? copyFacilities(options.checkpoint.facilities ?? []) : planFacilities(this.metro);
     for (const room of this.metro.rooms) prepareFacilityRoom(room, this.facilities);
+    this.trains.clear();
+    const sites = options.checkpoint ? copyEvents(options.checkpoint.events ?? []) : planEvents(this.metro);
+    this.exploration = new EventFlow(sites, this.metro.seed, {
+      canPay: cost => this.canPayEvent(cost),
+      pay: cost => this.payEvent(cost),
+      deploy: foes => this.deployEvent(foes),
+      alive: ids => this.force.active.some(enemy => enemy.hp > 0 && ids.includes(enemy.id)),
+      started: site => this.options.view.notice(site.id === 'last-train' ? 'Состав входит на станцию' : 'В секторе движение'),
+      ambush: () => {
+        this.options.view.notice('Засада · Враги в секторе');
+        this.options.audio.play('boss', 1.15);
+      },
+      finish: (site, outcome) => this.finishEvent(site, outcome),
+      save: () => this.options.view.saveActive()
+    });
     this.random = randomFrom(options.seed ^ 0x889f3553);
     this.room = this.metro.entry;
     this.player = center(this.room);
@@ -199,6 +220,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.options.checkpoint) this.restore(this.options.checkpoint);
     this.nextSave = this.elapsed + SAVE_INTERVAL;
     this.force.enter(this.room);
+    this.drawTrains();
     this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setRotation(this.aim).setDepth(13);
     this.aimMark = this.add.graphics().setDepth(16);
     const camera = this.cameras.main;
@@ -209,6 +231,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.sceneReady = false;
       this.loot.length = 0;
+      this.trains.clear();
       this.options.controls.enable(false);
     });
     this.options.controls.enable(true);
@@ -223,7 +246,7 @@ export class Run extends Phaser.Scene implements RunView {
     return {
       format: 1, id: this.expeditionId, seed: this.metro.seed, player: { ...this.player },
       roomId: this.room.id, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
-      facilities: copyFacilities(this.facilities), elapsed: this.elapsed, credits: this.credits, cores: this.cores,
+      facilities: copyFacilities(this.facilities), events: copyEvents(this.eventSites), elapsed: this.elapsed, credits: this.credits, cores: this.cores,
       kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, dashAt: this.dashAt, dashEnd: this.dashEnd,
       dashDirection: this.dashDirection, protectedUntil: this.protectedUntil,
       activeSlot: this.activeSlot === 1 ? 1 : 0, bossDown: this.bossDown, guns: this.guns.map(gun => ({ ...gun })),
@@ -328,13 +351,36 @@ export class Run extends Phaser.Scene implements RunView {
       const offset = facility.kind === 'merchant' ? -3 : 3;
       this.addLoot(facility.kind, center({ x: room.x + offset, y: room.y }), room);
     }
+    for (const site of this.eventSites) {
+      const room = this.metro.rooms.find(candidate => candidate.id === site.roomId);
+      if (!room || room.safe || room.kind !== 'combat') continue;
+      this.addLoot('event', center({ x: room.x - 3, y: room.y + 2 }), room, undefined, eventDefinition(site).sprite);
+      if (site.id === 'last-train') this.trains.set(room.id, this.add.image(0, 0, 'last-train').setDepth(4).setVisible(false));
+    }
     this.refreshLoot();
   }
 
-  private addLoot(kind: LootKind, point: Point, room?: Room, weapon?: WeaponId) {
-    const frame = kind === 'exit' ? 'gate' : kind;
-    const sprite = this.add.image(point.x, point.y, 'props', frame).setDepth(6);
+  private addLoot(kind: LootKind, point: Point, room?: Room, weapon?: WeaponId, eventSprite?: EventSprite) {
+    const frame = eventSprite ?? (kind === 'exit' ? 'gate' : kind);
+    const sprite = this.add.image(point.x, point.y, eventSprite ? 'event-props' : 'props', frame).setDepth(6);
     this.loot.push({ ...point, kind, room, weapon, sprite, used: false });
+  }
+
+  get eventSites() { return this.exploration.sites; }
+
+  private eventIn(roomId?: number) { return this.eventSites.find(site => site.roomId === roomId); }
+
+  private drawTrains() {
+    for (const [roomId, sprite] of this.trains) {
+      const room = this.metro.rooms.find(candidate => candidate.id === roomId)!;
+      const site = this.eventIn(roomId)!;
+      sprite.setVisible(room.discovered && site.phase !== 'ready');
+      if (!sprite.visible) continue;
+      const point = center(room);
+      const duration = eventDefinition(site).choices[site.choice ?? 0]?.outcomes[site.outcome ?? 0]?.wait ?? 0.95;
+      const progress = site.phase === 'pending' ? 1 - (site.left ?? 0) / duration : 1;
+      sprite.setPosition(point.x - 104 + 117 * progress, point.y - 46);
+    }
   }
 
   private get relaysOnline() {
@@ -347,9 +393,9 @@ export class Run extends Phaser.Scene implements RunView {
 
   private refreshLoot() {
     for (const item of this.loot) {
-      const visible = (!item.used || item.kind === 'relay') && (!item.room || item.room.discovered);
+      const visible = (!item.used || item.kind === 'relay' || item.kind === 'event') && (!item.room || item.room.discovered);
       const enabled = item.kind === 'exit' ? this.exitReady : !item.room || item.room.cleared;
-      item.sprite.setVisible(visible).setAlpha(enabled ? 1 : 0.42);
+      item.sprite.setVisible(visible).setAlpha(enabled && !(item.kind === 'event' && item.used) ? 1 : 0.42);
     }
   }
 
@@ -358,6 +404,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.nearby = undefined;
     for (const item of this.loot) {
       if (item.used || !item.sprite.visible) continue;
+      if (item.kind === 'event' && this.eventIn(item.room?.id)?.phase !== 'ready') continue;
       const distance = DISTANCE(item, this.player);
       if (distance > best || (item.kind !== 'gate' && !canSee(this.metro, this.player, item))) continue;
       this.nearby = item;
@@ -376,6 +423,10 @@ export class Run extends Phaser.Scene implements RunView {
     if (item.kind === 'merchant') return 'Поговорить с торговцем';
     if (item.kind === 'clinic') return 'Нелегальная клиника';
     if (item.kind === 'core') return 'Подобрать ядро данных';
+    if (item.kind === 'event') {
+      const site = this.eventIn(item.room?.id);
+      return site && item.room?.cleared ? eventDefinition(site).title : 'Событие после зачистки';
+    }
     if (!item.room?.cleared) return 'Контейнер заблокирован';
     if (item.kind === 'cache' && item.weapon) return 'Подобрать «' + weapons[item.weapon].name + '»';
     if (item.kind === 'med') return this.hp === this.maxHp ? 'Аптечка · HP полное' : 'Аптечка · +28 HP';
@@ -397,6 +448,15 @@ export class Run extends Phaser.Scene implements RunView {
       else this.options.view.notice(this.bossDown ? 'Активируй оба реле доступа' : 'Отключи WARDEN-09');
     } else if (!loot.room?.cleared) {
       this.options.view.notice('Устрани угрозу в секторе');
+    } else if (loot.kind === 'event') {
+      const site = this.eventIn(loot.room.id);
+      if (site && site.phase === 'ready') {
+        const definition = eventDefinition(site);
+        if (definition.instant) this.exploration.choose(site, 0);
+        else this.options.view.expeditionEvent(definition, cost => this.canPayEvent(cost),
+          choice => this.exploration.choose(site, choice));
+      }
+      return;
     } else if (loot.kind === 'service') {
       this.options.view.serviceTerminal(() => this.serviceStatus(), service => this.buyService(service));
     } else if (loot.kind === 'merchant' || loot.kind === 'clinic') {
@@ -421,9 +481,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.options.view.notice('Ядро данных найдено · Эвакуация на входе');
       this.options.audio.play('reward');
     } else if (loot.kind === 'cache' && loot.weapon) {
-      const existing = this.guns.findIndex(gun => gun.id === loot.weapon);
-      if (existing >= 0) this.guns[existing].rounds = this.combat.magazine(loot.weapon);
-      else this.guns[this.activeSlot] = this.combat.makeGun(loot.weapon);
+      this.takeWeapon(loot.weapon);
       loot.used = true;
       this.options.view.notice(weapons[loot.weapon].name + ' · ' + weapons[loot.weapon].type);
       this.options.audio.play('reward');
@@ -452,6 +510,56 @@ export class Run extends Phaser.Scene implements RunView {
     this.locateInteraction();
     this.syncHud();
     if (loot.used) this.options.view.saveActive();
+  }
+
+  private canPayEvent(cost?: EventCost) {
+    return (cost?.credits ?? 0) <= this.credits && (!cost?.item || this.pouch[cost.item] > 0);
+  }
+
+  private payEvent(cost?: EventCost) {
+    this.credits -= cost?.credits ?? 0;
+    if (cost?.item) this.pouch[cost.item]--;
+  }
+
+  private deployEvent(foes: readonly EnemyId[]) {
+    const points = this.room.spawns.filter(point => DISTANCE(point, this.player) >= 34 &&
+      !blocked(this.metro, point.x, point.y, 10)).slice(0, foes.length);
+    return points.length === foes.length && this.force.alive + foes.length <= 8
+      ? this.force.deploy(points, foes) : [];
+  }
+
+  private takeWeapon(weapon: WeaponId) {
+    const equipped = this.guns.find(gun => gun.id === weapon);
+    if (equipped) equipped.rounds = this.combat.magazine(weapon);
+    else this.guns[this.activeSlot] = this.combat.makeGun(weapon);
+  }
+
+  private eventReward(reward: EventReward) {
+    switch (reward.kind) {
+      case 'credits': this.credits += reward.amount; break;
+      case 'cores': this.cores += reward.amount; break;
+      case 'damage': this.hurt(reward.amount, true); break;
+      case 'threat': this.security?.add(reward.amount); break;
+      case 'weapon': this.takeWeapon(reward.id); break;
+      case 'implant':
+        if (this.combat.has(reward.id)) this.credits += 25;
+        else this.combat.add(reward.id);
+        break;
+      case 'consumable': this.pouch[reward.id]++; break;
+    }
+  }
+
+  private finishEvent(site: ExpeditionEvent, outcome: EventOutcome) {
+    for (const reward of outcome.rewards) this.eventReward(reward);
+    if (this.ended) return;
+    const prop = this.loot.find(item => item.kind === 'event' && item.room?.id === site.roomId);
+    if (prop) prop.used = true;
+    this.refreshLoot();
+    this.syncHud();
+    this.options.view.updateMap();
+    this.options.view.saveActive(site.record);
+    this.options.view.notice(site.id === 'unknown-signal' ? records[site.record].text : outcome.notice, 3700);
+    this.options.audio.play('reward');
   }
 
   private serviceStatus() {
@@ -613,8 +721,9 @@ export class Run extends Phaser.Scene implements RunView {
     this.combat.emit('hit', { target, source });
   }
 
-  private hurt(amount: number) {
-    if (this.ended || this.room.safe || this.elapsed < this.protectedUntil || this.elapsed < this.dashEnd) return;
+  private hurt(amount: number, triggeredTrap = false) {
+    if (this.ended || this.room.safe ||
+        (!triggeredTrap && (this.elapsed < this.protectedUntil || this.elapsed < this.dashEnd))) return;
     this.hp = Math.max(0, this.hp - amount);
     this.protectedUntil = this.elapsed + 0.50;
     this.fx.burst(this.player, 0xff394d, 10, 87);
@@ -766,6 +875,8 @@ export class Run extends Phaser.Scene implements RunView {
     if (!this.ended) {
       this.weaponEffects.update(dt);
       this.updateSecurity(dt);
+      this.exploration.update(this.room.id, dt);
+      this.drawTrains();
     }
     this.fx.update(dt);
     if (this.scenery.update(this.player)) this.options.view.updateMap();
@@ -776,7 +887,8 @@ export class Run extends Phaser.Scene implements RunView {
       this.refreshLoot();
       this.options.view.updateMap();
       if (this.room.kind === 'combat' && this.loot.some(item => item.room === this.room && !item.used)) {
-        this.options.view.notice('Сектор зачищен · Добыча доступна');
+        const event = this.eventIn(this.room.id);
+        this.options.view.notice(event ? 'Сектор зачищен · ' + eventDefinition(event).title : 'Сектор зачищен · Добыча доступна');
       }
     }
     this.drawReticle();

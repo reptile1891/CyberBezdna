@@ -116,16 +116,22 @@ export class EnemyForce {
   }
 
   reinforce(points: readonly Point[], stage: number) {
-    if (!this.sector || this.sector.kind !== 'combat' || this.sector.safe) return;
     const lineup = reinforcementTypes[stage];
-    if (!lineup) return;
+    if (lineup) this.deploy(points, lineup, stage === 2);
+  }
+
+  deploy(points: readonly Point[], lineup: readonly EnemyId[], eliteFirst = false) {
+    if (!this.sector || this.sector.kind !== 'combat' || this.sector.safe) return [];
     const sector = this.sectors.get(this.sector.id)!;
+    const ids: number[] = [];
     for (const [index, point] of points.entries()) {
-      if (this.alive >= 8) break;
-      const enemy = this.spawn(lineup[index], point, this.sector, stage === 2 && index === 0);
+      if (this.alive >= 8 || index >= lineup.length) break;
+      const enemy = this.spawn(lineup[index], point, this.sector, eliteFirst && index === 0);
       sector.push(enemy);
       this.active.push(enemy);
+      ids.push(enemy.id);
     }
+    return ids;
   }
 
   checkpoint(): ForceCheckpoint {

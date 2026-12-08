@@ -378,6 +378,16 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .clinic-stock { grid-template-columns: 1fr; }
   .facility-stock .btn, .clinic-stock .btn { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
+.modal[data-panel="expedition-event"] { border-top-color: #dbb9ff; }
+.modal[data-panel="archive"] { width: min(100%, 690px); }
+.event-options { display: grid; gap: 7px; margin-bottom: 10px; }
+.event-options .btn { min-height: 43px; justify-content: flex-start; text-align: left; }
+.event-options .btn:disabled { cursor: default; }
+.record-list { display: grid; gap: 7px; margin: 4px 0 10px; }
+.record-list article { padding: 10px 12px; border-left: 2px solid #8066bf; background: #111a2a; }
+.record-list small { color: #c1a8ef; font: 10px var(--mono); }
+.record-list h3 { margin: 4px 0 0; font-size: 15px; }
+.record-list p { margin: 4px 0 0; }
 .service-list { display: grid; gap: 7px; margin-bottom: 10px; }
 .service-list article {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -444,6 +454,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .map-legend span:nth-child(8) { color: #69a5ff; }
 .map-legend span:nth-child(9) { color: #ffd670; }
 .map-legend span:nth-child(10) { color: #ff84bd; }
+.map-legend .event-legend { color: #dbb9ff; }
 .seed { color: #8392aa; }
 .result-grid { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; border-block: 1px solid #354255; margin: 17px 0 12px; padding: 11px 0; font: 10px var(--mono); color: #afbcd1; }
 .result-grid b { display: block; font-size: 23px; color: var(--cyan); margin-top: 5px; }

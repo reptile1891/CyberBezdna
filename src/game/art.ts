@@ -196,6 +196,55 @@ export function createArt(scene: Phaser.Scene) {
   });
   if (props) ['cache', 'supply', 'tech', 'med', 'gate', 'relay', 'relay-online', 'core', 'evac', 'service', 'merchant', 'clinic'].forEach((name, i) => props.add(name, 0, i * 24, 0, 24, 24));
 
+  const eventProps = texture(scene, 'event-props', 24 * 5, 24, ctx => {
+    ['#f4cb83', '#dd8aa1', '#83cdfa', '#b48bfd', '#d2ab81'].forEach((accent, i) => {
+      ctx.save();
+      ctx.translate(i * 24, 0);
+      ink(ctx, '#0b1020', 2, 4, 20, 17);
+      ink(ctx, '#3f485c', 4, 6, 16, 13);
+      ink(ctx, '#283044', 5, 8, 14, 8);
+      ink(ctx, accent, 5, 7, 14, 1);
+      if (i === 0) {
+        ink(ctx, accent, 10, 4, 4, 11);
+        ink(ctx, '#fae8cb', 11, 5, 2, 3);
+      } else if (i === 1) {
+        ink(ctx, '#6d7080', 7, 8, 10, 8);
+        ink(ctx, accent, 10, 10, 4, 2);
+      } else if (i === 2) {
+        ink(ctx, '#15243a', 7, 7, 10, 7);
+        ink(ctx, accent, 8, 8, 7, 2);
+      } else if (i === 3) {
+        ink(ctx, '#848095', 7, 6, 7, 8);
+        ink(ctx, accent, 8, 8, 4, 2);
+        ink(ctx, '#5e5774', 9, 14, 8, 3);
+      } else {
+        ink(ctx, '#171b29', 10, 8, 4, 9);
+        ink(ctx, accent, 10, 10, 4, 4);
+      }
+      ctx.restore();
+    });
+  });
+  if (eventProps) ['beacon', 'robot', 'terminal', 'suit', 'crate'].forEach((frame, i) =>
+    eventProps.add(frame, 0, i * 24, 0, 24, 24));
+
+  texture(scene, 'last-train', 116, 22, ctx => {
+    for (const x of [1, 58]) {
+      ink(ctx, '#0b1120', x, 3, 55, 17);
+      ink(ctx, '#44506a', x + 1, 4, 53, 14);
+      ink(ctx, '#273449', x + 1, 11, 53, 6);
+      ink(ctx, '#2da7ac', x + 2, 14, 51, 2);
+      for (const offset of [6, 17, 28, 39]) {
+        ink(ctx, '#121c30', x + offset, 6, 8, 6);
+        ink(ctx, '#536d82', x + offset + 1, 7, 6, 1);
+      }
+      ink(ctx, '#111827', x + 4, 18, 9, 3);
+      ink(ctx, '#111827', x + 41, 18, 9, 3);
+    }
+    ink(ctx, '#bffcff', 112, 6, 2, 2);
+    ink(ctx, '#88e8ff', 112, 14, 2, 2);
+    ink(ctx, '#ff5469', 1, 7, 2, 2);
+  });
+
   texture(scene, 'spark', 5, 5, ctx => {
     ink(ctx, '#fff', 1, 2, 3, 1);
     ink(ctx, '#fff', 2, 1, 1, 3);

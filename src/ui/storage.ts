@@ -1,3 +1,5 @@
+import { isRecordId } from '../game/data/records';
+import type { RecordId } from '../game/data/records';
 import { isRunRecord, readCheckpoint } from '../game/checkpoint';
 import type { RunCheckpoint, RunRecord } from '../game/checkpoint';
 import { isUnlockableStarter, starterCosts } from '../game/catalog';
@@ -15,6 +17,7 @@ export interface Stats {
   unlockedStarters: UnlockableStarter[];
   activeRun: RunCheckpoint | null;
   history: RunRecord[];
+  records: RecordId[];
 }
 
 export const HISTORY_LIMIT = 20;
@@ -22,7 +25,7 @@ export const HISTORY_LIMIT = 20;
 const settings: Settings = { volume: 0.45, shake: true, quality: 'full', debug: false };
 const initialStats: Stats = {
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
-  starter: 'standard', unlockedStarters: [], activeRun: null, history: []
+  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: []
 };
 
 function read<T extends object>(key: string, defaults: T): T {
@@ -61,7 +64,8 @@ export function loadStats(fallback = initialStats): Stats {
     ? saved.starter : 'standard';
   const cores = Number.isFinite(saved.cores) ? Math.max(0, Math.floor(saved.cores)) : 0;
   const history = Array.isArray(saved.history) ? saved.history.filter(isRunRecord).slice(0, HISTORY_LIMIT) : [];
-  return { ...saved, cores, starter, unlockedStarters, history, activeRun: readCheckpoint(saved.activeRun) };
+  const records = Array.isArray(saved.records) ? [...new Set(saved.records.filter(isRecordId))] : [];
+  return { ...saved, cores, starter, unlockedStarters, history, records, activeRun: readCheckpoint(saved.activeRun) };
 }
 
 export const saveSettings = (value: Settings) => write('settings', value);

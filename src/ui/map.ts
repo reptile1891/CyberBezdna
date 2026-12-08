@@ -1,9 +1,10 @@
 import { SECTOR_H, SECTOR_W, TILE } from '../game/world';
 import type { Metro, Point } from '../game/world';
 import type { Facility } from '../game/facilities';
+import type { ExpeditionEvent } from '../game/expedition-events';
 
 export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false,
-  serviceRooms: readonly number[] = [], facilities: readonly Facility[] = []) {
+  serviceRooms: readonly number[] = [], facilities: readonly Facility[] = [], events: readonly ExpeditionEvent[] = []) {
   const ctx = canvas.getContext('2d')!;
   const width = canvas.width;
   const height = canvas.height;
@@ -48,6 +49,12 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
       const size = large ? 9 : 3.5;
       ctx.fillStyle = site.kind === 'merchant' ? '#ffd670' : '#ff84bd';
       ctx.fillRect(x - w / 2 + index * (size + 2), y - h / 2, size, size);
+    }
+    if (events.some(site => site.roomId === room.id && site.phase !== 'done')) {
+      ctx.fillStyle = '#dbb9ff';
+      ctx.beginPath();
+      ctx.arc(x + w / 2 - (large ? 5 : 2), y + h / 2 - (large ? 5 : 2), large ? 4 : 2, 0, Math.PI * 2);
+      ctx.fill();
     }
     if (large) {
       ctx.fillStyle = '#d6dbe9';

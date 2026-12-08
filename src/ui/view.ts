@@ -10,6 +10,10 @@ import type { RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
 import type { Facility } from '../game/facilities';
 import { clinicMarkup, merchantMarkup } from './facilities';
 import type { ClinicStatus, MerchantStatus } from './facilities';
+import type { ExpeditionEvent } from '../game/expedition-events';
+import type { EventCost, EventDefinition } from '../game/data/events';
+import { records } from '../game/data/records';
+import type { RecordId } from '../game/data/records';
 
 export interface Hud {
   hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
@@ -17,7 +21,7 @@ export interface Hud {
   objective: string; interaction: string; boss: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'result';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'result';
 
 export interface RunView {
   expeditionId: string;
@@ -26,6 +30,7 @@ export interface RunView {
   player: Point;
   serviceRooms: readonly number[];
   facilities: readonly Facility[];
+  eventSites: readonly ExpeditionEvent[];
   paused: boolean;
   setPaused: (paused: boolean) => void;
   implants: ReadonlySet<ImplantId>;
@@ -193,6 +198,10 @@ export class View {
           this.refreshProfile();
           if (this.stats.activeRun) this.launch(undefined, this.stats.activeRun);
           break;
+        case 'archive':
+          this.refreshProfile();
+          this.show('archive');
+          break;
         case 'history':
           this.refreshProfile();
           this.show('history');
@@ -296,11 +305,13 @@ export class View {
     this.updateMap();
   }
 
-  saveActive() {
+  saveActive(record?: RecordId) {
     const current = this.run?.checkpoint();
     if (!current) return;
     updateStats(this.stats, latest => {
-      if (latest.activeRun?.id === current.id) latest.activeRun = current;
+      if (latest.activeRun?.id !== current.id) return;
+      latest.activeRun = current;
+      if (record && !latest.records.includes(record)) latest.records.push(record);
     });
   }
 
@@ -396,7 +407,7 @@ export class View {
   }
 
   updateMap() {
-    if (this.run) drawMap(this.mini, this.run.metro, this.run.player, false, this.run.serviceRooms, this.run.facilities);
+    if (this.run) drawMap(this.mini, this.run.metro, this.run.player, false, this.run.serviceRooms, this.run.facilities, this.run.eventSites);
   }
 
   update(hud: Hud) {
@@ -509,6 +520,24 @@ export class View {
     }
   }
 
+  expeditionEvent(definition: EventDefinition, canPay: (cost?: EventCost) => boolean, choose: (index: number) => void) {
+    if (!this.run || this.panel) return;
+    this.open('expedition-event', `
+      <h2>${definition.title}</h2><p>${definition.prompt}</p>
+      <div class="event-options">${definition.choices.map((choice, index) =>
+        `<button class="btn" data-event-choice="${index}" ${canPay(choice.cost) ? '' : 'disabled'}>
+          ${choice.label}</button>`).join('')}</div>
+      ${button('Уйти', 'close', 'quiet')}
+    `);
+    for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-event-choice]')) {
+      option.addEventListener('click', () => {
+        if (this.panel !== 'expedition-event') return;
+        this.hidePanel();
+        choose(Number(option.dataset.eventChoice));
+      }, { once: true });
+    }
+  }
+
   chooseImplant(options: ImplantId[], receive: (id: ImplantId) => void) {
     if (!options.length) return;
     this.open('implants', `
@@ -551,7 +580,9 @@ export class View {
             ${selected || (!unlocked && this.stats.cores < price) ? 'disabled' : ''}>${label}</button>
         </article>`;
       }).join('')}</div>
-      <div class="dialog-actions shelter-footer">${button(text.back, 'close', 'quiet')}</div>
+      <div class="dialog-actions shelter-footer">
+        ${button('Архив записей', 'archive')}${button(text.back, 'close', 'quiet')}
+      </div>
     `);
   }
 
@@ -559,6 +590,17 @@ export class View {
     const close = button(text.back, 'close', 'quiet');
     if (panel === 'shelter') {
       this.showShelter();
+    } else if (panel === 'archive') {
+      const owned = this.stats.records;
+      const entries = owned.map(id => {
+        const record = records[id];
+        return `<article><small>${record.source}</small><h3>${record.title}</h3><p>${record.text}</p></article>`;
+      }).join('');
+      this.open(panel, `<div class="shelter-header">
+        <h2>Архив записей</h2><div class="shelter-balance">НАЙДЕНО <strong>${owned.length} / ${Object.keys(records).length}</strong></div>
+        </div>
+        ${entries ? '<div class="record-list">' + entries + '</div>' : '<p>Здесь появятся записи, найденные в метро.</p>'}
+        ${button('Назад в убежище', 'shelter', 'quiet')}`);
     } else if (panel === 'history') {
       const rows = this.stats.history.map(entry => `<li>
         <div><strong>${outcomeTitle[entry.outcome]}</strong><small>${dateFormat.format(entry.finishedAt)}</small></div>
@@ -590,9 +632,10 @@ export class View {
     } else if (panel === 'map' && this.run) {
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА −01</div><h2>${text.biome}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
         <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ Смотритель</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span>■ Сервисный терминал</span>' : ''}
-          ${this.run.facilities.length ? '<span>■ Торговец</span><span>■ Клиника</span>' : ''}</div>
+          ${this.run.facilities.length ? '<span>■ Торговец</span><span>■ Клиника</span>' : ''}
+          ${this.run.eventSites.length ? '<span class="event-legend">● Событие</span>' : ''}</div>
         <div class="map-footer">${close}<small class="seed">SEED ${this.run.metro.seed}</small></div>`);
-      drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true, this.run.serviceRooms, this.run.facilities);
+      drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true, this.run.serviceRooms, this.run.facilities, this.run.eventSites);
     } else if (panel === 'inventory' && this.run) {
       this.open(panel, `<div class="dialog-kicker">НАГРУЗКА ${this.run.cyberLoad}</div><h2>Снаряжение</h2>
         <div class="gear-list">${this.run.gunIds.map((id, i) => button(String(i + 1) + ' · ' + weapons[id].name, 'equip/' + id)).join('')}</div>

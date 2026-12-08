@@ -9,6 +9,8 @@ import type { WeaponEffectsCheckpoint } from './weapon-effects';
 import { WAVE_THRESHOLDS } from './security';
 import type { SecurityCheckpoint } from './security';
 import type { Facility, MerchantOffer } from './facilities';
+import { EVENTS_PER_DIVE, isExpeditionEvent } from './expedition-events';
+import type { ExpeditionEvent } from './expedition-events';
 
 export type RunOutcome = 'victory' | 'evacuation' | 'death';
 export type RunRecord = {
@@ -31,6 +33,7 @@ export interface RunCheckpoint {
   maxHp?: number;
   pouch?: Pouch;
   facilities?: Facility[];
+  events?: ExpeditionEvent[];
   elapsed: number;
   credits: number;
   cores: number;
@@ -156,6 +159,9 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (c.pouch !== undefined && (!c.pouch || !natural(c.pouch.medkit) || !natural(c.pouch.jammer))) return null;
   if (c.facilities !== undefined &&
       (!list(c.facilities, 2, isFacility) || new Set(c.facilities.map(site => site.kind)).size !== c.facilities.length)) return null;
+  if (c.events !== undefined && (!list(c.events, EVENTS_PER_DIVE, isExpeditionEvent) ||
+      new Set(c.events.map(site => site.roomId)).size !== c.events.length ||
+      new Set(c.events.map(site => site.id)).size !== c.events.length)) return null;
 
   if (!list(c.guns, 2, isGun) || c.guns?.length !== 2 ||
       !list(c.lootUsed, 64, item => natural(item) && item < 64) ||
