@@ -12,6 +12,8 @@ import { platformStyles, roomStyles } from './metro-decor';
 import { animate, hasClip } from './animation';
 import { metroPilotRoom, metroPilotSurface } from './metro-pilot-decor';
 import type { MetroProp } from './metro-pilot-decor';
+import { stationDoors } from './metro-station';
+import { stationDecor, stationSurface, STATION_TILE_GID } from './metro-station-art';
 import { signTexture } from './signs';
 import type { GameLanguage } from '../ui/sign-text';
 
@@ -135,11 +137,13 @@ export class Scenery {
       const rx = Math.floor(room.width / 2);
       const ry = Math.floor(room.height / 2);
       const style = styleFor(metro, room);
+      const stationCrossing = !!room.station && stationDoors(metro, room)[0];
       for (let y = room.y - ry; y <= room.y + ry; y++) {
         for (let x = room.x - rx; x <= room.x + rx; x++) {
           const tile = metro.tiles[y][x];
           if (metroPilot) {
-            data[y][x] = metroPilotSurface(tile, data[y][x], x, y, room, tileVariant(metro.seed, x >> 1, y >> 1), room.id === trainRoom);
+            data[y][x] = room.station ? stationSurface(room, x, y, stationCrossing, tile, data[y][x])
+              : metroPilotSurface(tile, data[y][x], x, y, room, tileVariant(metro.seed, x >> 1, y >> 1), room.id === trainRoom);
             continue;
           }
           if (tile !== Tile.Panel && tile !== Tile.Plate) continue;
@@ -154,7 +158,9 @@ export class Scenery {
     const map = scene.make.tilemap({ data, tileWidth: pixels, tileHeight: pixels });
     const texture = metroPilot ? 'metro-pilot-tiles' : metro.biome === 'zero' ? 'zero-tiles' : metro.biome === 'data' ? 'data-tiles' : metro.biome === 'rot' ? 'rot-tiles' : metro.biome === 'iron' ? 'iron-tiles' : metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
     const set = map.addTilesetImage(texture, texture, pixels, pixels, 0, 0, 0)!;
-    this.layer = map.createLayer(0, set, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
+    const stationSet = metroPilot && metro.rooms.some(room => room.station)
+      ? map.addTilesetImage('metro-station-tiles', 'metro-station-tiles', pixels, pixels, 0, 0, STATION_TILE_GID) : null;
+    this.layer = map.createLayer(0, stationSet ? [set, stationSet] : set, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
     const horizontal = metro.gate[0]?.y === metro.gate[1]?.y;
     this.shutters = metro.gate.map(tile => {
@@ -174,6 +180,13 @@ export class Scenery {
         businesses[0]?.kind === 'clinic' ? 'sign-clinic' :
         room.kind === 'entry' ? 'sign-entry' : room.kind === 'boss' ? bossSign[metro.biome] :
         room.kind === 'secret' ? 'sign-archive' : style.sign;
+      if (metroPilot && room.station) {
+        const { items, lights, board } = stationDecor(scene, metro, room, language);
+        this.signs.set(room.id, board);
+        this.decor.set(room.id, items);
+        this.lights.set(room.id, lights);
+        continue;
+      }
       if (metroPilot) {
         const { items, lights, signX, signY, depot } = metroPilotRoom(scene, metro, room, room.id === trainRoom, businesses);
         const board = scene.add.image(origin.x + signX, origin.y + signY,

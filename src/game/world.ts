@@ -1,3 +1,4 @@
+import type { StationVariant } from './data/metro-station';
 import { zeroPlans } from './data/zero-rooms';
 import { dataPlans } from './data/necropolis-rooms';
 import type { BiomeId } from './biomes';
@@ -30,6 +31,7 @@ export interface Room extends Point {
   spawns: Point[];
   cleared: boolean;
   safe?: boolean;
+  station?: StationVariant;
   relay?: 'offline' | 'online';
   discovered: boolean;
 }

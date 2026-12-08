@@ -1,6 +1,9 @@
 const russian = {
   'sign-entry': 'ШЛЮЗ',
   'sign-depot': 'РЕМОНТНОЕ ДЕПО',
+  'sign-station': 'СТАНЦИЯ «ГЛУБИНА»',
+  'sign-ticket': 'КАССА',
+  'sign-staff': 'СЛУЖЕБНОЕ',
   'sign-rail': 'ПЛАТФОРМА',
   'sign-power': 'ПОДСТАНЦИЯ',
   'sign-vent': 'ВЕНТУЗЕЛ',

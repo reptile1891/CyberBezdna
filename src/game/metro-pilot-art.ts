@@ -12,11 +12,17 @@ import architectureFrames from '../art/metro-pilot/architecture.json';
 import diver from '../art/metro-pilot/diver.png';
 import diverFrames from '../art/metro-pilot/diver.json';
 
+import stationTiles from '../art/metro-pilot/station-tiles.png';
+import stationProps from '../art/metro-pilot/station-props.png';
+import stationFrames from '../art/metro-pilot/station-props.json';
+
 export const metroPilotMotion = motionFrames;
 export const metroPilotDiver = diverFrames;
 
 const sources = [
   ['metro-pilot-tiles', tiles],
+  ['metro-station-tiles', stationTiles],
+  ['metro-station-props', stationProps, stationFrames],
   ['metro-pilot-architecture', architecture, architectureFrames],
   ['metro-pilot-diver', diver, diverFrames],
   ['metro-pilot-actors', actors, actorFrames],

@@ -20,6 +20,9 @@ import type { Facility, MerchantOffer } from './facilities';
 import { EVENTS_PER_DIVE, isExpeditionEvent } from './expedition-events';
 import type { ExpeditionEvent } from './expedition-events';
 
+import { stationVariants } from './data/metro-station';
+import type { StationPlacement } from './data/metro-station';
+
 export type RunOutcome = 'victory' | 'evacuation' | 'death';
 export type RunRecord = {
   id: string;
@@ -38,6 +41,7 @@ export interface RunCheckpoint {
   id: string;
   seed: number;
   biome?: BiomeId;
+  station?: StationPlacement;
   player: Point;
   roomId: number;
   hp: number;
@@ -186,6 +190,11 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
       ![c.credits, c.cores, c.kills].every(natural) ||
       ![c.aim, c.abilityAt, c.dashAt, c.dashEnd, c.dashDirection, c.protectedUntil].every(finite) ||
       (c.activeSlot !== 0 && c.activeSlot !== 1) || typeof c.bossDown !== 'boolean') return null;
+
+  if (c.station !== undefined) {
+    const station = asObject<StationPlacement>(c.station);
+    if (!station || c.biome !== 'metro' || !roomId(station.roomId) || !station.variant || !stationVariants.includes(station.variant)) return null;
+  }
 
   if (![c.abilityDuration, c.dashDuration].every(value => value === undefined || finite(value) && value > 0 && value < 60)) return null;
   if (c.maxHp !== undefined && (!natural(c.maxHp) || c.maxHp < 1 || c.maxHp > 100 || c.hp > c.maxHp)) return null;

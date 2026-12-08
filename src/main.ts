@@ -25,7 +25,7 @@ const controls = new Controls(app, command);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
-  preload() { preloadArt(this, metroPilotRequested); }
+  preload() { preloadArt(this, metroPilotRequested || !!view.stats.activeRun?.station); }
   create() {
     usePixelFiltering(this);
     mobile = new MobileDisplay(app, this.game.canvas, (width, height) => this.scale.resize(width, height), () => controls.reset());
