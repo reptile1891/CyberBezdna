@@ -1,8 +1,15 @@
 export interface Settings { volume: number; shake: boolean; quality: 'full' | 'light'; debug: boolean }
-export interface Stats { runs: number; wins: number; kills: number; best: number }
+export interface Stats {
+  runs: number;
+  wins: number;
+  evacuations: number;
+  cores: number;
+  kills: number;
+  best: number;
+}
 
 const settings: Settings = { volume: 0.45, shake: true, quality: 'full', debug: false };
-const stats: Stats = { runs: 0, wins: 0, kills: 0, best: 0 };
+const stats: Stats = { runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0 };
 
 function read<T extends object>(key: string, defaults: T): T {
   try {

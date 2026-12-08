@@ -13,7 +13,7 @@ import { blocked, canSee, move } from './motion';
 import { Scenery } from './scenery';
 import { center, generateMetro, inRoom, randomFrom } from './world';
 import type { Metro, Point, Room } from './world';
-import type { RunView, View } from '../ui/view';
+import type { RunOutcome, RunView, View } from '../ui/view';
 import type { MobileDisplay } from '../ui/mobile';
 
 interface RunOptions {
@@ -24,7 +24,7 @@ interface RunOptions {
   mobile: MobileDisplay;
 }
 
-type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'exit';
+type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'core' | 'evac' | 'exit';
 interface Loot extends Point {
   kind: LootKind;
   room?: Room;
@@ -45,6 +45,7 @@ export class Run extends Phaser.Scene implements RunView {
   player!: Point;
   paused = false;
   credits = 0;
+  cores = 0;
   kills = 0;
   elapsed = 0;
   private options!: RunOptions;
@@ -87,6 +88,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.paused = false;
     this.elapsed = 0;
     this.credits = 0;
+    this.cores = 0;
     this.kills = 0;
     this.nextHud = 0;
     this.diagnostic = '';
@@ -172,6 +174,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.addLoot('gate', center(gate));
     this.addLoot('tech', center(this.metro.secret), this.metro.secret);
     this.addLoot('med', center({ x: this.metro.secret.x + 3, y: this.metro.secret.y }), this.metro.secret);
+    this.addLoot('core', center({ x: this.metro.secret.x, y: this.metro.secret.y - 3 }), this.metro.secret);
+    this.addLoot('evac', center({ x: this.metro.entry.x - 3, y: this.metro.entry.y + 3 }), this.metro.entry);
     this.addLoot('exit', center({ x: this.metro.boss.x, y: this.metro.boss.y + 4 }), this.metro.boss);
     this.refreshLoot();
   }
@@ -216,6 +220,8 @@ export class Run extends Phaser.Scene implements RunView {
     if (item.kind === 'exit') return this.exitReady ? 'Покинуть метро' : 'Выход заблокирован';
     if (item.kind === 'relay') return item.room?.cleared ? 'Активировать реле' : 'Реле под охраной';
     if (item.kind === 'gate') return 'Вскрыть скрытую дверь';
+    if (item.kind === 'evac') return 'Эвакуация';
+    if (item.kind === 'core') return 'Подобрать ядро данных';
     if (!item.room?.cleared) return 'Контейнер заблокирован';
     if (item.kind === 'cache' && item.weapon) return 'Подобрать «' + weapons[item.weapon].name + '»';
     if (item.kind === 'med') return this.hp === MAX_HEALTH ? 'Аптечка · HP полное' : 'Аптечка · +28 HP';
@@ -230,8 +236,10 @@ export class Run extends Phaser.Scene implements RunView {
       this.scenery.openGate();
       this.options.view.notice('Тайный проход открыт');
       this.options.audio.play('reward');
+    } else if (loot.kind === 'evac') {
+      this.options.view.confirmEvacuation(() => this.finish('evacuation'));
     } else if (loot.kind === 'exit') {
-      if (this.exitReady) this.finish(true);
+      if (this.exitReady) this.finish('victory');
       else this.options.view.notice(this.bossDown ? 'Активируй оба реле доступа' : 'Отключи WARDEN-09');
     } else if (!loot.room?.cleared) {
       this.options.view.notice('Устрани угрозу в секторе');
@@ -240,9 +248,16 @@ export class Run extends Phaser.Scene implements RunView {
       loot.room.relay = 'online';
       loot.sprite.setFrame('relay-online');
       this.credits += 20;
+      this.cores++;
       this.fx.ring(loot, 0x46ff91, 38);
       this.options.view.updateMap();
-      this.options.view.notice(this.exitReady ? 'Питание восстановлено · Выход открыт' : 'Реле активировано');
+      this.options.view.notice(this.exitReady ? 'Выход открыт · Ядро данных +1' : 'Реле активировано · Ядро данных +1');
+      this.options.audio.play('reward');
+    } else if (loot.kind === 'core') {
+      this.cores++;
+      loot.used = true;
+      this.fx.ring(loot, 0x00e5ff, 32);
+      this.options.view.notice('Ядро данных найдено · Эвакуация на входе');
       this.options.audio.play('reward');
     } else if (loot.kind === 'cache' && loot.weapon) {
       const existing = this.guns.findIndex(gun => gun.id === loot.weapon);
@@ -300,9 +315,10 @@ export class Run extends Phaser.Scene implements RunView {
       this.credits += enemy.kind === 'warden' ? 85 : enemy.kind === 'brute' ? 15 : 8;
       if (enemy.kind === 'warden') {
         this.bossDown = true;
+        this.cores += 2;
         this.fx.ring(enemy, 0xff238c, 108, 0.54);
-        this.options.view.notice(this.exitReady ? 'WARDEN-09 отключён · Выход открыт' :
-          'WARDEN-09 отключён · Включи оставшиеся реле', 5500);
+        this.options.view.notice(this.exitReady ? 'Выход открыт · Ядра данных +2' :
+          'WARDEN-09 отключён · Ядра данных +2', 5500);
         this.options.audio.play('reward', 0.7);
         this.refreshLoot();
       }
@@ -319,14 +335,14 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.audio.play('hurt');
     if (this.options.view.settings.shake) this.cameras.main.shake(95, 0.005);
     this.combat.emit('damage', { amount });
-    if (this.hp === 0) this.finish(false);
+    if (this.hp === 0) this.finish('death');
   }
 
-  private finish(win: boolean) {
+  private finish(outcome: RunOutcome) {
     if (this.ended) return;
     this.ended = true;
     this.syncHud();
-    this.options.view.resultScreen(win);
+    this.options.view.resultScreen(outcome);
   }
 
   setPaused(paused: boolean) {
@@ -497,7 +513,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.view.update({
       hp: this.hp, weapon: gun.id, ammo: gun.rounds, magazine: this.combat.magazine(gun.id), reload: !!gun.reloadAt,
       dash: ready(this.elapsed, this.dashAt, DASH_COOLDOWN), ability: ready(this.elapsed, this.abilityAt, this.combat.abilityCooldown),
-      credits: this.credits, room: this.room.name, interaction: this.interactionLabel(),
+      credits: this.credits, cores: this.cores, room: this.room.name, interaction: this.interactionLabel(),
       boss: boss ? Math.round(boss.hp * 100 / enemies.warden.hp) : -1,
       bossAttack: boss?.state === 'windup' ? ['Веерный залп', 'Лазер', 'Вызов дронов'][boss.attack] : '',
       objective: !allRelaysOnline ? 'Активируй реле доступа' :

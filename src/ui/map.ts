@@ -30,8 +30,8 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     const [x, y] = position(room.gx, room.gy);
     const w = cell * room.width / 38;
     const h = cell * room.height / 26;
-    const color = room.kind === 'boss' ? '#ff438e' : room.kind === 'secret' ? '#b689ff' :
-      room.cleared ? '#00cde1' : '#ffb629';
+    const color = room.kind === 'entry' ? '#46ff91' : room.kind === 'boss' ? '#ff438e' :
+      room.kind === 'secret' ? '#b689ff' : room.cleared ? '#00cde1' : '#ffb629';
     ctx.fillStyle = color + '23';
     ctx.strokeStyle = color;
     ctx.fillRect(x - w / 2, y - h / 2, w, h);

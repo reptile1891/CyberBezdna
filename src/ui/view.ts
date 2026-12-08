@@ -9,11 +9,12 @@ import type { Metro, Point } from '../game/world';
 
 export interface Hud {
   hp: number; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
-  dash: number; ability: number; credits: number; room: string; progress: string;
+  dash: number; ability: number; credits: number; cores: number; room: string; progress: string;
   objective: string; interaction: string; boss: number; bossAttack: string; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'result';
+export type RunOutcome = 'victory' | 'evacuation' | 'death';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'result';
 
 export interface RunView {
   metro: Metro;
@@ -26,6 +27,7 @@ export interface RunView {
   equip: (id: WeaponId) => void;
   elapsed: number;
   credits: number;
+  cores: number;
   kills: number;
 }
 
@@ -86,7 +88,10 @@ export class View {
           </figure>
         </div>
         <footer class="menu-footer">
-          <div class="stats-strip"><span>ЭКСПЕДИЦИИ <b data-stat="runs">0</b></span><span>ПОБЕДЫ <b data-stat="wins">0</b></span><span>ЦЕЛИ <b data-stat="kills">0</b></span></div>
+          <div class="stats-strip">
+            <span>ЗАБЕГИ <b data-stat="runs">0</b></span><span>ПОБЕДЫ <b data-stat="wins">0</b></span>
+            <span>ЭВАКУАЦИИ <b data-stat="evacuations">0</b></span><span>ЯДРА <b data-stat="cores">0</b></span>
+          </div>
           <div class="version"><i></i> ВЕРСИЯ ${version}</div>
         </footer>
       </section>
@@ -101,6 +106,7 @@ export class View {
           <div class="nav-buttons"><button data-command="map" aria-label="Карта">⌗</button><button data-command="inventory" aria-label="Инвентарь">▤</button><button data-command="pause" aria-label="Пауза">Ⅱ</button></div>
           <canvas width="112" height="104" aria-label="Мини-карта"></canvas>
           <div class="hud-kicker credits">КРЕДИТЫ <strong data-field="credits"></strong></div>
+          <div class="hud-kicker cargo">ЯДРА <strong data-field="cores"></strong></div>
         </div>
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span>WARDEN-09</span><b>СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
         <div class="hud-weapon">
@@ -182,7 +188,7 @@ export class View {
   ready() { this.root.querySelector<HTMLButtonElement>('[data-action="start"]')!.disabled = false; }
 
   private fillStats() {
-    for (const key of ['runs', 'wins', 'kills'] as const) {
+    for (const key of ['runs', 'wins', 'evacuations', 'cores'] as const) {
       this.menu.querySelector('[data-stat="' + key + '"]')!.textContent = String(this.stats[key]).padStart(2, '0');
     }
   }
@@ -204,7 +210,7 @@ export class View {
   }
 
   showMenu() {
-    this.record(false);
+    this.record();
     this.hidePanel();
     this.clearNotice();
     this.run = undefined;
@@ -215,28 +221,55 @@ export class View {
     this.fillStats();
   }
 
-  private record(win: boolean) {
-    if (!this.run || this.cumulativeSaved) return;
+  private record(outcome?: RunOutcome) {
+    if (!this.run || this.cumulativeSaved) return 0;
     this.cumulativeSaved = true;
+    const secured = outcome === 'victory' || outcome === 'evacuation' ? this.run.cores : 0;
+    this.stats.cores += secured;
     this.stats.kills += this.run.kills;
-    if (win) {
+    if (outcome === 'victory') {
       this.stats.wins++;
       if (!this.stats.best || this.run.elapsed < this.stats.best) this.stats.best = this.run.elapsed;
     }
+    if (outcome === 'evacuation') this.stats.evacuations++;
     saveStats(this.stats);
+    return secured;
   }
 
-  resultScreen(win: boolean) {
+  confirmEvacuation(evacuate: () => void) {
+    if (!this.run || this.panel) return;
+    this.open('evacuation', `
+      <div class="dialog-kicker">ВХОДНОЙ ШЛЮЗ</div>
+      <h2>Завершить экспедицию?</h2>
+      <p>Ты вернёшься на поверхность. Ядер к сохранению — <strong>${this.run.cores}</strong>. Оружие и импланты останутся в метро.</p>
+      <div class="dialog-actions">
+        <button class="btn primary" data-evacuate>Эвакуироваться${arrow}</button>
+        ${button('Продолжить забег', 'close', 'quiet')}
+      </div>
+    `);
+    this.modal.querySelector('[data-evacuate]')!.addEventListener('click', evacuate, { once: true });
+  }
+
+  resultScreen(outcome: RunOutcome) {
     if (!this.run || this.result) return;
     this.result = true;
-    this.record(win);
-    const { elapsed, credits, kills, metro } = this.run;
+    const secured = this.record(outcome);
+    const { elapsed, credits, kills, cores, metro } = this.run;
+    const messages = {
+      victory: ['Выход найден', 'WARDEN-09 отключён. Ты вышел через шлюз Мёртвого метро.'],
+      evacuation: ['Эвакуация завершена', 'Ты вернулся на поверхность через входной шлюз.'],
+      death: ['Связь оборвалась', 'Твоё снаряжение осталось на глубине.']
+    } as const;
+    const [title, description] = messages[outcome];
+    const died = outcome === 'death';
     this.open('result', `
-      <div class="dialog-kicker ${win ? '' : 'danger'}">${win ? 'СИГНАЛ СТАБИЛЕН' : 'СИГНАЛ ПОТЕРЯН'}</div>
-      <h2>${win ? 'Выход найден' : 'Связь оборвалась'}</h2>
-      <p>${win ? 'WARDEN-09 отключён. Шлюз Мёртвого метро открыт.' : 'Твоё снаряжение осталось на глубине.'}</p>
-      <div class="result-grid"><span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span><span>КРЕДИТЫ<b>${credits}</b></span></div>
-      <p class="seed">SEED ${metro.seed}${win ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
+      <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : 'СИГНАЛ СТАБИЛЕН'}</div>
+      <h2>${title}</h2><p>${description}</p>
+      <div class="result-grid">
+        <span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span>
+        <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
+      </div>
+      <p class="seed">SEED ${metro.seed}${outcome === 'victory' ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
       <div class="dialog-actions">${button(text.restart + arrow, 'restart', 'primary')}${button(text.menu, 'menu', 'quiet')}</div>
     `);
   }
@@ -276,6 +309,7 @@ export class View {
     if (old?.dash !== hud.dash) this.fields.dash.style.width = hud.dash + '%';
     if (old?.ability !== hud.ability) this.fields.ability.style.width = hud.ability + '%';
     if (old?.credits !== hud.credits) set('credits', String(hud.credits).padStart(3, '0'));
+    if (old?.cores !== hud.cores) set('cores', String(hud.cores).padStart(2, '0'));
     if (old?.interaction !== hud.interaction) {
       this.fields.interaction.hidden = !hud.interaction;
       set('interaction', hud.interaction ? 'ВЗАИМОДЕЙСТВИЕ  ·  ' + hud.interaction : '');
@@ -331,7 +365,7 @@ export class View {
         <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${close}`);
     } else if (panel === 'map' && this.run) {
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА −01</div><h2>${text.biome}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
-        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ Смотритель</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span></div>
+        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ Смотритель</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span></div>
         <div class="map-footer">${close}<small class="seed">SEED ${this.run.metro.seed}</small></div>`);
       drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true);
     } else if (panel === 'inventory' && this.run) {
