@@ -3,12 +3,15 @@ export const weapons = {
   grave: { name: 'Могильщик', type: 'Дробовик', description: 'Семь дробин веером. Сближайся для полного урона.', damage: 12, magazine: 5, reload: 1.12, interval: 0.58, pellets: 7, spread: 0.61, speed: 435, range: 148, pierce: 0, bounce: 0, tint: 0xffb629 },
   nerve: { name: 'Нерв', type: 'Пистолет-пулемёт', description: 'Быстрые очереди и растущий разброс при непрерывной стрельбе.', damage: 12, magazine: 24, reload: 1.05, interval: 0.105, pellets: 1, spread: 0.15, speed: 600, range: 240, pierce: 0, bounce: 0, tint: 0x46ff91 },
   prism: { name: 'Призма', type: 'Лазер', description: 'Отражается от стен. Поражает врагов за углом.', damage: 30, magazine: 8, reload: 1.16, interval: 0.31, pellets: 1, spread: 0, speed: 910, range: 620, pierce: 0, bounce: 2, tint: 0xff36a4 },
-  pulse: { name: 'Импульс', type: 'Винтовка', description: 'Пробивает строй противников одним выстрелом.', damage: 37, magazine: 6, reload: 1.12, interval: 0.44, pellets: 1, spread: 0, speed: 720, range: 420, pierce: 3, bounce: 0, tint: 0xb996ff }
+  pulse: { name: 'Импульс', type: 'Винтовка', description: 'Пробивает строй противников одним выстрелом.', damage: 37, magazine: 6, reload: 1.12, interval: 0.44, pellets: 1, spread: 0, speed: 720, range: 420, pierce: 3, bounce: 0, tint: 0xb996ff },
+  parasite: { name: 'Паразит', type: 'Заражающий карабин', description: 'Наносит урон с задержкой. При гибели заражённой цели заражение передаётся соседям.', damage: 15, magazine: 10, reload: 1.1, interval: 0.33, pellets: 1, spread: 0.035, speed: 510, range: 310, pierce: 0, bounce: 0, tint: 0x46ff91, payload: 'infection' },
+  collapse: { name: 'Коллапс', type: 'Гравитационная пушка', description: 'В месте удара стягивает врагов и наносит урон при схлопывании.', damage: 22, magazine: 3, reload: 1.5, interval: 0.88, pellets: 1, spread: 0, speed: 244, range: 235, pierce: 0, bounce: 0, tint: 0xb495ff, payload: 'gravity' }
 } as const;
 export type WeaponId = keyof typeof weapons;
-export const weaponIds = Object.keys(weapons) as WeaponId[];
+export const classicWeapons = ['shard', 'grave', 'nerve', 'prism', 'pulse'] as const satisfies readonly WeaponId[];
+export type WeaponPayload = Extract<typeof weapons[WeaponId], { payload: string }>['payload'];
 
-export const starterCosts = { prism: 4, pulse: 6 } as const;
+export const starterCosts = { prism: 4, pulse: 6, parasite: 5, collapse: 7 } as const;
 export type UnlockableStarter = keyof typeof starterCosts;
 export type Starter = 'standard' | UnlockableStarter;
 

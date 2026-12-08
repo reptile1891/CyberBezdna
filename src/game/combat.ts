@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { implants, weapons } from './catalog';
-import type { ImplantId, WeaponId } from './catalog';
+import type { ImplantId, WeaponId, WeaponPayload } from './catalog';
 import { blocked } from './motion';
 import type { Metro, Point } from './world';
 
@@ -13,7 +13,7 @@ export interface Target extends Point {
   slowUntil: number;
 }
 
-export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability';
+export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity';
 
 export interface ShotSpec {
   angle: number;
@@ -25,6 +25,7 @@ export interface ShotSpec {
   bounce?: number;
   hostile?: boolean;
   large?: boolean;
+  payload?: WeaponPayload;
 }
 
 interface Projectile extends Point {
@@ -39,14 +40,16 @@ interface Projectile extends Point {
   tint: number;
   hostile: boolean;
   radius: number;
+  payload?: WeaponPayload;
 }
 
 export type ProjectileCheckpoint = Omit<Projectile, 'sprite'>;
 
 interface ProjectileHandlers {
-  hit: (target: Target, amount: number, x: number, y: number) => void;
+  hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload) => void;
   hurt: (amount: number) => void;
   impact: (x: number, y: number, tint: number) => void;
+  collapse: (point: Point) => void;
 }
 
 export class Projectiles {
@@ -75,7 +78,9 @@ export class Projectiles {
     shot.tint = spec.tint;
     shot.hostile = spec.hostile ?? false;
     shot.radius = spec.large ? 4 : 2;
-    shot.sprite.setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
+    shot.payload = spec.payload;
+    shot.sprite.setTexture(shot.payload === 'gravity' ? 'orb' : 'slug')
+      .setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
       .setTint(spec.tint).setScale(spec.large ? 1.65 : spec.hostile ? 1.2 : 1);
     return shot;
   }
@@ -90,20 +95,22 @@ export class Projectiles {
       this.spawn(shot, {
         angle: Math.atan2(shot.vy, shot.vx), speed: Math.hypot(shot.vx, shot.vy), range: shot.left,
         damage: shot.damage, pierce: shot.pierce, bounce: shot.bounce, tint: shot.tint,
-        hostile: shot.hostile, large: shot.radius === 4
+        hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload
       })?.hit.push(...shot.hit);
     }
   }
 
-  private remove(shot: Projectile) {
+  private remove(shot: Projectile, resolvePayload = true) {
+    if (shot.left <= 0) return;
     shot.left = 0;
     shot.sprite.setVisible(false);
+    if (resolvePayload && shot.payload === 'gravity') this.handlers.collapse(shot);
   }
 
   update(metro: Metro, player: Point, targets: readonly Target[], dt: number) {
     for (const shot of this.pool) {
       if (shot.left <= 0) continue;
-      if (Math.hypot(shot.x - player.x, shot.y - player.y) > 500) { this.remove(shot); continue; }
+      if (Math.hypot(shot.x - player.x, shot.y - player.y) > 500) { this.remove(shot, false); continue; }
       const travel = Math.min(shot.left, Math.hypot(shot.vx, shot.vy) * dt);
       const steps = Math.max(1, Math.ceil(travel / 5));
       let stepTime = dt / steps;
@@ -134,7 +141,7 @@ export class Projectiles {
         for (const target of targets) {
           if (target.hp <= 0 || shot.hit.includes(target.id) ||
               Math.hypot(shot.x - target.x, shot.y - target.y) > target.radius + shot.radius) continue;
-          this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy);
+          this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload);
           shot.hit.push(target.id);
           if (shot.pierce <= 0) this.remove(shot);
           else shot.pierce--;
@@ -273,7 +280,8 @@ export class Combat {
     const spec: ShotSpec = {
       angle, speed: def.speed, damage: def.damage, range: def.range, tint: def.tint,
       bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
-      large: gun.id === 'pulse' || gun.id === 'prism'
+      large: gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse',
+      payload: 'payload' in def ? def.payload : undefined
     };
     for (let i = 0; i < def.pellets; i++) {
       const offset = def.pellets > 1 ? i / (def.pellets - 1) - 0.5 : Math.random() - 0.5;

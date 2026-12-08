@@ -1,0 +1,123 @@
+import type { DamageSource, Target } from './combat';
+import type { Point } from './world';
+
+interface Infection {
+  enemyId: number;
+  delay: number;
+  ticks: number;
+  spreads: boolean;
+}
+
+interface Well extends Point { left: number }
+
+export interface WeaponEffectsCheckpoint {
+  infections: Infection[];
+  wells: Well[];
+}
+
+const INFECTION_TICK = 0.55;
+const WELL_DURATION = 1.05;
+const WELL_RADIUS = 74;
+export const MAX_WELLS = 3;
+
+export class WeaponEffects {
+  private readonly infections = new Map<number, Infection>();
+  private readonly wells: Well[] = [];
+
+  constructor(private readonly hooks: {
+    targets: () => readonly Target[];
+    visible: (a: Point, b: Point) => boolean;
+    damage: (target: Target, amount: number, source: DamageSource) => void;
+    pull: (target: Target, dx: number, dy: number) => void;
+    field: (point: Point, radius: number, duration: number) => void;
+    burst: (point: Point, radius: number) => void;
+    spread: (from: Point, to: Point) => void;
+  }) {}
+
+  hasInfection(enemyId: number) { return this.infections.has(enemyId); }
+
+  infect(target: Target, spreads = true) {
+    if (target.hp <= 0) return;
+    const existing = this.infections.get(target.id);
+    if (existing && !spreads) return;
+    this.infections.set(target.id, {
+      enemyId: target.id,
+      delay: existing?.delay ?? INFECTION_TICK,
+      ticks: spreads ? 4 : 2,
+      spreads
+    });
+  }
+
+  onKill(target: Target) {
+    const infection = this.infections.get(target.id);
+    this.infections.delete(target.id);
+    if (!infection?.spreads) return;
+    const neighbors = this.hooks.targets().filter(other => other.hp > 0 && !this.hasInfection(other.id))
+      .map(other => ({ other, distance: Math.hypot(other.x - target.x, other.y - target.y) }))
+      .filter(({ distance }) => distance <= 65)
+      .sort((a, b) => a.distance - b.distance);
+    let remaining = 2;
+    for (const { other } of neighbors) {
+      if (!this.hooks.visible(target, other)) continue;
+      this.infect(other, false);
+      this.hooks.spread(target, other);
+      if (--remaining === 0) break;
+    }
+  }
+
+  collapse(point: Point) {
+    if (this.wells.length >= MAX_WELLS) return;
+    this.wells.push({ x: point.x, y: point.y, left: WELL_DURATION });
+    this.hooks.field(point, WELL_RADIUS, WELL_DURATION);
+  }
+
+  update(dt: number) {
+    const targets = this.hooks.targets();
+    for (const target of targets) {
+      const infection = this.infections.get(target.id);
+      if (!infection || target.hp <= 0) continue;
+      infection.delay -= dt;
+      if (infection.delay > 0) continue;
+      infection.ticks--;
+      infection.delay += INFECTION_TICK;
+      this.hooks.damage(target, 7, 'infection');
+      if (infection.ticks <= 0) this.infections.delete(target.id);
+    }
+
+    for (let i = this.wells.length - 1; i >= 0; i--) {
+      const well = this.wells[i];
+      well.left -= dt;
+      for (const target of targets) {
+        const dx = well.x - target.x;
+        const dy = well.y - target.y;
+        const distance = Math.hypot(dx, dy);
+        if (target.hp <= 0 || distance > WELL_RADIUS || !this.hooks.visible(well, target)) continue;
+        if (well.left <= 0) {
+          this.hooks.damage(target, 25, 'gravity');
+        } else if (distance > 3) {
+          const pull = Math.min(distance - 3, (49 + distance * 0.88) * dt) / distance;
+          this.hooks.pull(target, dx * pull, dy * pull);
+        }
+      }
+      if (well.left <= 0) {
+        this.hooks.burst(well, WELL_RADIUS);
+        this.wells.splice(i, 1);
+      }
+    }
+  }
+
+  checkpoint(): WeaponEffectsCheckpoint {
+    return {
+      infections: [...this.infections.values()].map(item => ({ ...item })),
+      wells: this.wells.map(item => ({ ...item }))
+    };
+  }
+
+  restore(saved: WeaponEffectsCheckpoint) {
+    for (const item of saved.infections) this.infections.set(item.enemyId, { ...item });
+    for (const item of saved.wells) {
+      this.wells.push({ ...item });
+      this.hooks.field(item, WELL_RADIUS, item.left);
+    }
+  }
+}

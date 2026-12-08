@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { createArt } from './art';
 import { Audio } from './audio';
-import { enemies, implantIds, implants, weaponIds, weapons } from './catalog';
+import { classicWeapons, enemies, implantIds, implants, weapons } from './catalog';
 import type { ImplantId, WeaponId } from './catalog';
 import { Combat, Projectiles } from './combat';
 import type { DamageSource, Gun, Target } from './combat';
@@ -15,6 +15,7 @@ import { center, generateMetro, inRoom, randomFrom } from './world';
 import type { Metro, Point, Room } from './world';
 import type { RunView, View } from '../ui/view';
 import type { RunCheckpoint, RunOutcome } from './checkpoint';
+import { WeaponEffects } from './weapon-effects';
 import type { MobileDisplay } from '../ui/mobile';
 
 interface RunOptions {
@@ -65,6 +66,7 @@ export class Run extends Phaser.Scene implements RunView {
   private force!: EnemyForce;
   private fx!: Effects;
   private combat!: Combat;
+  private weaponEffects!: WeaponEffects;
   private guns!: Gun[];
   private loot: Loot[] = [];
   private activeSlot = 0;
@@ -121,13 +123,18 @@ export class Run extends Phaser.Scene implements RunView {
     this.scenery.reveal(this.room);
     this.fx = new Effects(this);
     this.projectiles = new Projectiles(this, {
-      hit: (target, amount, x, y) => this.damage(target, amount, 'shot', { x, y }),
+      hit: (target, amount, x, y, payload) => {
+        if (payload === 'infection') this.weaponEffects.infect(target);
+        this.damage(target, amount, 'shot', { x, y });
+      },
       hurt: amount => this.hurt(amount),
-      impact: (x, y, tint) => this.fx.burst({ x, y }, tint, 3, 37)
+      impact: (x, y, tint) => this.fx.burst({ x, y }, tint, 3, 37),
+      collapse: point => this.weaponEffects.collapse(point)
     });
     this.force = new EnemyForce(this, this.metro, {
       launch: (origin, spec) => this.projectiles.spawn(origin, spec),
       hurt: amount => this.hurt(amount),
+      infected: enemyId => this.weaponEffects.hasInfection(enemyId),
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
       beam: (a, b, tint) => this.fx.beam(a, b, tint, 0.25, 4)
     });
@@ -139,6 +146,24 @@ export class Run extends Phaser.Scene implements RunView {
       arc: (from, to) => { this.fx.beam(from, to, 0x00e5ff, 0.18, 2); this.fx.burst(to, 0x00e5ff, 5); },
       burst: (point, radius, tint) => { this.fx.ring(point, tint, radius); this.fx.burst(point, tint, 14, radius * 2); },
       visible: (a, b) => canSee(this.metro, a, b)
+    });
+    this.weaponEffects = new WeaponEffects({
+      targets: () => this.force.active,
+      visible: (a, b) => canSee(this.metro, a, b),
+      damage: (target, amount, source) => this.damage(target, amount, source),
+      pull: (target, dx, dy) => {
+        const enemy = target as Enemy;
+        if (enemy.kind === 'warden') return;
+        const weight = enemy.kind === 'brute' ? 0.5 : 1;
+        move(this.metro, enemy, dx * weight, dy * weight, enemy.radius);
+      },
+      field: (point, radius, duration) => this.fx.field(point, weapons.collapse.tint, radius, duration),
+      burst: (point, radius) => {
+        this.fx.ring(point, weapons.collapse.tint, radius);
+        this.fx.burst(point, weapons.collapse.tint, 8, 92);
+        this.options.audio.play('pulse', 0.58);
+      },
+      spread: (from, to) => this.fx.beam(from, to, weapons.parasite.tint, 0.22, 1)
     });
     this.combat.on('reload', ({ gun }) => {
       if (gun === this.guns[this.activeSlot]) this.options.audio.play('reload', 1.5);
@@ -180,6 +205,9 @@ export class Run extends Phaser.Scene implements RunView {
       activeSlot: this.activeSlot === 1 ? 1 : 0, bossDown: this.bossDown, guns: this.guns.map(gun => ({ ...gun })),
       rooms: this.metro.rooms.map(({ id, cleared, discovered, relay }) => ({ id, cleared, discovered, relay })),
       lootUsed: this.loot.flatMap((item, index) => item.used ? [index] : []),
+      cacheDrops: this.loot.flatMap(item => item.kind === 'cache' && item.weapon && item.room
+        ? [{ roomId: item.room.id, weapon: item.weapon }] : []),
+      weaponEffects: this.weaponEffects.checkpoint(),
       revealedTiles: this.scenery.revealedTiles(), combat: this.combat.checkpoint(),
       force: this.force.checkpoint(), projectiles: this.projectiles.checkpoint()
     };
@@ -222,17 +250,30 @@ export class Run extends Phaser.Scene implements RunView {
     this.combat.setTime(this.elapsed);
     this.force.restore(saved.force);
     this.projectiles.restore(saved.projectiles);
+    if (saved.weaponEffects) this.weaponEffects.restore(saved.weaponEffects);
     this.refreshLoot();
   }
 
   private populateLoot() {
     const combatRooms = this.metro.rooms.filter(room => room.kind === 'combat').sort((a, b) => a.distance - b.distance);
-    const shift = Math.floor(this.random() * weaponIds.length);
-    for (const [index, room] of combatRooms.entries()) {
-      if (index % 2 === 0 || index === 1) {
-        const weapon = weaponIds[(shift + Math.floor(index / 2) + Number(index === 1)) % weaponIds.length];
-        this.addLoot('cache', center({ x: room.x + 2, y: room.y - 2 }), room, weapon);
+    const shift = Math.floor(this.random() * classicWeapons.length);
+    const savedDrops = this.options.checkpoint?.cacheDrops;
+    const drops = new Map<number, WeaponId>();
+    if (savedDrops) {
+      for (const drop of savedDrops) drops.set(drop.roomId, drop.weapon);
+    } else {
+      for (const [index, room] of combatRooms.entries()) {
+        if (index % 2 !== 0 && index !== 1) continue;
+        drops.set(room.id, classicWeapons[(shift + Math.floor(index / 2) + Number(index === 1)) % classicWeapons.length]);
       }
+      if (!this.options.checkpoint) {
+        drops.set(combatRooms.at(-2)!.id, 'parasite');
+        drops.set(combatRooms.at(-1)!.id, 'collapse');
+      }
+    }
+    for (const [index, room] of combatRooms.entries()) {
+      const weapon = drops.get(room.id);
+      if (weapon) this.addLoot('cache', center({ x: room.x + 2, y: room.y - 2 }), room, weapon);
       if ([0, 2, 4, 7, 9].includes(index)) this.addLoot('tech', center({ x: room.x - 2, y: room.y + 2 }), room);
       if (index % 3 !== 2) this.addLoot('med', center({ x: room.x - 2, y: room.y - 2 }), room);
     }
@@ -395,6 +436,7 @@ export class Run extends Phaser.Scene implements RunView {
         this.options.audio.play('reward', 0.7);
         this.refreshLoot();
       }
+      this.weaponEffects.onKill(target);
       this.combat.emit('kill', { target, source });
     }
     this.combat.emit('hit', { target, source });
@@ -518,7 +560,8 @@ export class Run extends Phaser.Scene implements RunView {
       const origin = blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
       if (this.combat.fire(gun, origin, this.aim)) {
         this.fx.burst(muzzle, weapons[gun.id].tint, 5, 85);
-        audio.play('shot', gun.id === 'grave' ? 0.7 : gun.id === 'prism' ? 2 : gun.id === 'nerve' ? 1.32 : 1);
+        audio.play('shot', gun.id === 'collapse' ? 0.51 : gun.id === 'grave' ? 0.7 :
+          gun.id === 'prism' ? 2 : gun.id === 'nerve' ? 1.32 : 1);
         if (this.options.view.settings.shake && gun.id === 'grave') this.cameras.main.shake(64, 0.0022);
       }
     }
@@ -547,6 +590,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.shoot(dt);
     this.force.update(this.player, this.elapsed, dt);
     this.projectiles.update(this.metro, this.player, this.force.active, dt);
+    if (!this.ended) this.weaponEffects.update(dt);
     this.fx.update(dt);
     if (this.scenery.update(this.player)) this.options.view.updateMap();
 

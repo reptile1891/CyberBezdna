@@ -1,8 +1,11 @@
 import { enemies, implants, weapons } from './catalog';
+import type { WeaponId } from './catalog';
 import type { Gun, ProjectileCheckpoint, CombatCheckpoint } from './combat';
 import type { EnemyCheckpoint, ForceCheckpoint } from './enemies';
 import { MAP_H, MAP_W, TILE } from './world';
 import type { Point, Room } from './world';
+import { MAX_WELLS } from './weapon-effects';
+import type { WeaponEffectsCheckpoint } from './weapon-effects';
 
 export type RunOutcome = 'victory' | 'evacuation' | 'death';
 export type RunRecord = {
@@ -37,6 +40,8 @@ export interface RunCheckpoint {
   guns: Gun[];
   rooms: Pick<Room, 'id' | 'cleared' | 'discovered' | 'relay'>[];
   lootUsed: number[];
+  cacheDrops?: { roomId: number; weapon: WeaponId }[];
+  weaponEffects?: WeaponEffectsCheckpoint;
   revealedTiles: number[];
   combat: CombatCheckpoint;
   force: ForceCheckpoint;
@@ -82,7 +87,21 @@ function isProjectile(value: unknown) {
   const p = asObject<ProjectileCheckpoint>(value);
   return !!p && position(p) && list(p.hit, 32, natural) && typeof p.hostile === 'boolean' &&
     (p.radius === 2 || p.radius === 4) && finite(p.left) && p.left > 0 &&
+    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity') &&
     [p.vx, p.vy, p.damage, p.pierce, p.bounce, p.tint].every(finite);
+}
+
+function isWeaponEffects(value: unknown) {
+  const effects = asObject<WeaponEffectsCheckpoint>(value);
+  return !!effects && list(effects.infections, 112, item => {
+    const infection = asObject<WeaponEffectsCheckpoint['infections'][number]>(item);
+    return !!infection && natural(infection.enemyId) && natural(infection.ticks) &&
+      infection.ticks > 0 && infection.ticks <= 4 && finite(infection.delay) &&
+      infection.delay >= 0 && infection.delay <= 10 && typeof infection.spreads === 'boolean';
+  }) && list(effects.wells, MAX_WELLS, item => {
+    const well = asObject<WeaponEffectsCheckpoint['wells'][number]>(item);
+    return !!well && position(well) && finite(well.left) && well.left > 0 && well.left <= 10;
+  });
 }
 
 export function readCheckpoint(value: unknown): RunCheckpoint | null {
@@ -97,6 +116,12 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
       !list(c.lootUsed, 64, item => natural(item) && item < 64) ||
       !list(c.revealedTiles, MAP_W * MAP_H, item => natural(item) && item < MAP_W * MAP_H) ||
       !list(c.projectiles, 164, isProjectile)) return null;
+
+  if (c.cacheDrops !== undefined && !list(c.cacheDrops, 16, item => {
+    const drop = asObject<NonNullable<RunCheckpoint['cacheDrops']>[number]>(item);
+    return !!drop && roomId(drop.roomId) && inCatalog(drop.weapon, weapons);
+  })) return null;
+  if (c.weaponEffects !== undefined && !isWeaponEffects(c.weaponEffects)) return null;
 
   const combat = c.combat;
   const force = c.force;

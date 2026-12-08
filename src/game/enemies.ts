@@ -53,6 +53,7 @@ export class EnemyForce {
   constructor(private readonly scene: Phaser.Scene, private readonly metro: Metro, private readonly hooks: {
     launch: (origin: Point, spec: ShotSpec) => void;
     hurt: (amount: number) => void;
+    infected: (enemyId: number) => boolean;
     beam: (a: Point, b: Point, tint: number) => void;
     ring: (a: Point, tint: number, radius: number) => void;
   }) {
@@ -307,7 +308,7 @@ export class EnemyForce {
       const moving = enemy.state === 'chase' || enemy.state === 'attack';
       enemy.sprite.setPosition(enemy.x, enemy.y + (moving ? Math.round(Math.sin(time * 22 + enemy.id)) : 0))
         .setRotation(enemy.angle).setTint(enemy.flashUntil > time ? 0xffffff : enemy.slowUntil > time ? 0x8be4ff :
-          enemy.state === 'windup' ? 0xffb7ca : 0xffffff);
+          enemy.state === 'windup' ? 0xffb7ca : this.hooks.infected(enemy.id) ? 0x8aff99 : 0xffffff);
       if (enemy.flashUntil > time) enemy.sprite.setTintFill(0xffdae5);
       if (enemy.hp < def.hp && enemy.kind !== 'warden') {
         this.bars.fillStyle(0x0b0d17, 0.85).fillRect(enemy.x - 9, enemy.y - 17, 18, 3);

@@ -180,6 +180,13 @@ export function createArt(scene: Phaser.Scene) {
     ink(ctx, '#a3a3b6', 0, 1, 8, 1);
     ink(ctx, '#fff', 4, 0, 5, 3);
   });
+  texture(scene, 'orb', 9, 9, ctx => {
+    ink(ctx, '#6d6d86', 2, 0, 5, 9);
+    ink(ctx, '#9090a9', 0, 2, 9, 5);
+    ink(ctx, '#fff', 3, 2, 3, 5);
+    ink(ctx, '#fff', 2, 3, 5, 3);
+    ink(ctx, '#d4d4de', 7, 4, 2, 1);
+  });
   texture(scene, 'ripple', 48, 48, ctx => {
     for (let y = 0; y < 48; y++) {
       for (let x = 0; x < 48; x++) {

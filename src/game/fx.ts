@@ -56,6 +56,11 @@ export class Effects {
     this.add(point, 'ripple', color, duration, Math.min(0.7, radius / 37), radius / 22);
   }
 
+  field(point: Point, color: number, radius: number, duration: number) {
+    this.add(point, 'ripple', color, duration, radius / 22);
+    this.add(point, 'orb', color, duration, 1.3, 0.5);
+  }
+
   afterimage(point: Point, angle: number, scale: number) {
     if (this.light) return;
     this.add(point, 'actors', 0x28cfe8, 0.15, scale)?.sprite.setFrame('pilot').setRotation(angle);
