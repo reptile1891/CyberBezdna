@@ -36,6 +36,8 @@ const arena = [
   ['gravity', -4, 3], ['turn', 2, -3], ['platform', -3, 2], ['barrier', 5, 2]
 ] as const;
 
+export const anomalySpecs = (room: Room) => room.kind === 'boss' ? arena : zeroPlans[room.style].zones;
+
 export class Anomalies {
   private readonly sectors = new Map<number, Zone[]>();
   private readonly terminals = new Map<number, Phaser.GameObjects.Image>();
@@ -56,7 +58,7 @@ export class Anomalies {
     this.marks = scene.add.graphics().setDepth(6);
     for (const room of world.rooms) {
       if (room.safe || room.kind === 'entry' || room.kind === 'secret') continue;
-      const specs = room.kind === 'boss' ? arena : zeroPlans[room.style].zones;
+      const specs = anomalySpecs(room);
       this.sectors.set(room.id, specs.map(([kind, dx, dy], index) => {
         const x = room.x + dx, y = room.y + dy;
         const transition = isSwitch(kind);

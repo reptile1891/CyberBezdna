@@ -13,7 +13,8 @@ sources = {
     'metro': ['metro-surgery','metro-counter','metro-lift','metro-transformer','metro-gate','metro-pallet'],
     'slums-iron': ['slum-apartments','slum-stall','slum-bar-front','iron-press','iron-arm','iron-reactor'],
     'rot-data': ['rot-incubators','rot-bench','rot-nest','data-racks','data-hologram','data-mainframe'],
-    'zero': ['zero-portal','zero-columns','zero-buttress','zero-pillars','zero-shards','zero-altar']
+    'zero': ['zero-portal','zero-columns','zero-buttress','zero-pillars','zero-shards','zero-altar'],
+    'room-modules': ['depot-carriage','foundry-turbine','slum-tenement','rot-vat-wall','data-chiller','zero-broken-ring']
 }
 
 
@@ -80,7 +81,7 @@ for file, names in sources.items():
         if art is None:
             continue
         w,h=art.size
-        scale=min(144/w,114/h)
+        scale=min(176/w,140/h) if file == 'room-modules' else min(144/w,114/h)
         img=art.resize((round(w*scale),round(h*scale)),Image.Resampling.LANCZOS)
         img.putalpha(img.getchannel('A').point(lambda alpha: 255 if alpha >= 145 else 0))
         sprites[name]=img

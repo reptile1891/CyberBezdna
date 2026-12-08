@@ -2,7 +2,9 @@ import Phaser from 'phaser';
 import fixtures from '../art/architecture/fixtures.png';
 import frames from '../art/architecture/fixtures.json';
 import materials from '../art/architecture/materials.png';
+import { blueprintSurface } from './room-blueprints';
 import { architecture } from './data/architecture';
+import type { ArchitectureFamily } from './data/architecture';
 import { colonyNodeSpecs } from './colony';
 import { networkNodeSpecs } from './network-grid';
 import { industryMachineSpecs } from './industry';
@@ -17,6 +19,7 @@ import type { GameLanguage, SignId } from '../ui/sign-text';
 const atlas = 'architecture-fixtures';
 export const ARCHITECTURE_TILES = 'architecture-materials';
 export const ARCHITECTURE_GID = 160;
+const materialsByUse = { hall: 0, work: 1, grate: 2, edge: 3, apron: 4, track: 0, wet: 1 };
 const bands = { metro: 0, slums: 1, iron: 2, rot: 3, data: 4, zero: 5 };
 
 export function preloadArchitecture(scene: Phaser.Scene) {
@@ -28,12 +31,24 @@ export function architectureTile(world: Metro, x: number, y: number, tile: Tile,
   if (world.biome === 'zero' && tile === Tile.Void) {
     return ARCHITECTURE_GID + 240 + ((Math.imul(x >> 2, 0x7feb352d) ^ Math.imul(y >> 1, 0x22edb)) >>> 5 & 7);
   }
+  const plan = room?.architecture?.plan;
+  if (plan && tile === Tile.Wall && room) {
+    const nearFloor = [[0, 1], [1, 0], [0, -1], [-1, 0]].some(([ox, oy]) =>
+      !solid(world.tiles[y + oy]?.[x + ox] ?? Tile.Void));
+    if (!nearFloor) return -1;
+  }
   if (solid(tile)) return displayed;
   const dx = x - (room?.x ?? x), dy = y - (room?.y ?? y);
   const family = room?.architecture ? architecture[room.architecture.family] : undefined;
   const side = room?.architecture?.variant === 0 ? -1 : 1;
   let zone = 0;
-  if (!room) {
+  if (plan) {
+    const surface = blueprintSurface(plan, dx, dy);
+    if (surface === 'track') return Tile.TrackX + 11 * Number(x % 4 === 0);
+    zone = materialsByUse[surface];
+    if (world.biome === 'zero' && [[0, 1], [1, 0], [0, -1], [-1, 0]].some(([ox, oy]) =>
+      world.tiles[y + oy]?.[x + ox] === Tile.Void)) zone = 3;
+  } else if (!room) {
     zone = tile === Tile.Grate ? 2 : 0;
   } else if (family) {
     const nearRim = Math.abs(dx) >= (room.width >> 1) - 2 || Math.abs(dy) >= (room.height >> 1) - 2;
@@ -66,6 +81,17 @@ export function architectureTile(world: Metro, x: number, y: number, tile: Tile,
   return ARCHITECTURE_GID + 40 * bands[world.biome] + 8 * zone + pattern;
 }
 
+const familySigns: Partial<Record<ArchitectureFamily, SignId>> = {
+  platform: 'sign-rail', depot: 'sign-depot', substation: 'sign-power', metroSupply: 'sign-entry',
+  alley: 'slum-street', housing: 'slum-housing', market: 'slum-market', bar: 'slum-bar',
+  workshop: 'slum-utility', operating: 'slum-surgery', assembly: 'mill-sign-assembly',
+  forge: 'mill-sign-foundry', gantry: 'mill-sign-cargo', reactor: 'mill-sign-reactor',
+  incubator: 'rot-sign-lab', quarantine: 'rot-sign-quarantine', growth: 'rot-sign-reactor',
+  vivarium: 'rot-sign-vivarium', server: 'data-sign-server', memorial: 'data-sign-archive',
+  cooling: 'data-sign-coolant', operator: 'data-sign-link', bridge: 'zero-sign-bridge',
+  rings: 'zero-sign-rings', prism: 'zero-sign-lab', monument: 'zero-sign-monolith'
+};
+
 const coverFrames = {
   metro: ['metro-pilot-props', 'cover'], slums: ['slum-props', 'slum-wall'], iron: ['iron-props', 'mill-cover'],
   rot: ['rot-props', 'rot-cover'], data: ['data-props', 'data-cover'], zero: ['zero-props', 'zero-cover']
@@ -75,6 +101,7 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
   sign: SignId, businesses: readonly Facility[]) {
   const layout = room.architecture!;
   const family = architecture[layout.family];
+  const plan = layout.plan?.definition;
   const origin = center(room);
   const rx = room.width >> 1, ry = room.height >> 1;
   const at = (x: number, y: number) => world.tiles[room.y + y]?.[room.x + x] ?? Tile.Void;
@@ -168,7 +195,7 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
     cell('zero-mandala', 0, 0, 1.15).setAlpha(.8);
   }
 
-  if (world.biome === 'slums') {
+  if (!plan && world.biome === 'slums') {
     for (const side of [-1, 1]) {
       const x = side * Math.min(7, rx - 1);
       const y = -.4;
@@ -181,22 +208,37 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
     const y = fixture.y + fixture.height - .52;
     const image = cell(fixture.frame, x, y, 4.5).setOrigin(.5, 1);
     const wide = fixture.width * TILE - 1;
-    const tall = Math.min(fixture.frame.startsWith('zero-') || room.kind === 'boss' ? 52 : 42, wide * image.height / image.width);
+    const tall = plan ? Math.max(fixture.height * TILE + 5, Math.min(86, wide * image.height / image.width)) :
+      Math.min(fixture.frame.startsWith('zero-') || room.kind === 'boss' ? 52 : 42, wide * image.height / image.width);
     image.setDisplaySize(wide, tall);
     cell('station-shadow', x, y - .12, 1.15).setOrigin(.5, 0).setDisplaySize(wide + 5, 11);
     const hue = family.colors[index % 2];
-    if (!solid(at(Math.round(x), fixture.y + 1))) {
+    if (!plan && !solid(at(Math.round(x), fixture.y + 1))) {
       const detail = world.biome === 'slums' || world.biome === 'metro' ? 'station-wet' :
         family.use === 'medical' || family.use === 'work' ? 'station-conduit' : 'station-grate';
       cell(detail, x, y + .7, 1.05).setTint(hue).setAlpha(.5);
     }
+    if (plan) continue;
     const alpha = .7;
     const glow = scene.add.image(origin.x + x * TILE, origin.y + y * TILE + 4, atlas, 'lamp-glow')
       .setScale(.74).setTint(hue).setAlpha(alpha).setBlendMode(Phaser.BlendModes.ADD).setDepth(3).setVisible(false);
     lights.push({ sprite: glow, alpha });
   }
 
-  for (const [index, offset] of [-1, 1].entries()) {
+  if (plan) {
+    for (const [x, y, frame, width, height] of plan.traces ?? []) {
+      if (solid(at(Math.round(x), Math.round(y)))) continue;
+      const trace = cell(frame, x, y, 1.17);
+      trace.setDisplaySize(width, height ?? width * trace.height / trace.width).setAlpha(.82);
+    }
+    for (const [x, y, color, size = .66] of plan.lights) {
+      const hue = family.colors[color];
+      const alpha = .62;
+      const glow = cell('lamp-glow', x, y, 3).setScale(size).setTint(hue)
+        .setAlpha(alpha).setBlendMode(Phaser.BlendModes.ADD);
+      lights.push({ sprite: glow, alpha });
+    }
+  } else for (const [index, offset] of [-1, 1].entries()) {
     const dx = offset * Math.min(5, rx - 2);
     const y = -ry + 1.35;
     if (solid(at(dx, Math.floor(y)))) continue;
@@ -219,10 +261,10 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
       if (!solid(at(x + dx, 1))) cell('station-rubble', x + dx, 1, 1.07).setAlpha(.63);
     }
   }
-  const sx = side * Math.min(5, rx - 2) * (north ? 1 : .86);
-  const sy = -ry + .55;
+  const [sx, sy] = plan?.sign ?? [side * Math.min(5, rx - 2) * (north ? 1 : .86), -ry + .55];
+  const label = plan && room.kind === 'combat' && !room.safe ? familySigns[layout.family] ?? sign : sign;
   const board = scene.add.image(origin.x + sx * TILE, origin.y + sy * TILE,
-    signTexture(scene, sign, world.biome, family.colors[0], language, 2)).setDepth(6).setScale(.5).setVisible(false);
+    signTexture(scene, label, world.biome, family.colors[0], language, 2)).setDepth(6).setScale(.5).setVisible(false);
   items.push(board);
   return { items, board, lights, covers };
 }

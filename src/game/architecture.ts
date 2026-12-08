@@ -6,13 +6,15 @@ import { rotPlans } from './data/rot-rooms';
 import { slumPlans } from './data/slum-rooms';
 import { dataPlans } from './data/necropolis-rooms';
 import { zeroPlans } from './data/zero-rooms';
+import { applyBlueprint, fitBlueprint, roomBlueprints } from './room-blueprints';
+import type { RoomBlueprint } from './room-blueprints';
 import type { Facility } from './facilities';
 import { center, solid, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 
 type Loot = 'cache' | 'tech' | 'med' | 'relay' | 'service' | 'event';
 type Fixture = { frame: string; x: number; y: number; width: number; height: number };
-export type RoomArchitecture = ArchitecturePlacement & { fixtures: Fixture[]; points: Partial<Record<Loot, Point>> };
+export type RoomArchitecture = ArchitecturePlacement & { fixtures: Fixture[]; points: Partial<Record<Loot, Point>>; plan?: RoomBlueprint };
 const offsets = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const normal: Record<Loot, readonly [number, number]> = {
   cache: [2, -2], tech: [-2, 2], med: [-2, -2], relay: [2, 2], service: [3, 3], event: [-3, 2]
@@ -213,7 +215,7 @@ function fitRoom(world: Metro, room: Room, placement: ArchitecturePlacement, fac
 }
 
 export function installArchitecture(world: Metro, facilities: readonly Facility[], trainRoom?: number, saved?: readonly ArchitecturePlacement[]) {
-  const placements = saved ?? world.rooms.map(room => ({
+  const placements: readonly ArchitecturePlacement[] = saved ?? world.rooms.map(room => ({
     roomId: room.id, family: pickFamily(world, room, facilities, trainRoom),
     variant: ((Math.imul(world.seed ^ room.id, 0x7feb352d) >>> 16) & 1) as 0 | 1
   }));
@@ -221,8 +223,26 @@ export function installArchitecture(world: Metro, facilities: readonly Facility[
   for (const placement of placements) {
     const room = world.rooms.find(candidate => candidate.id === placement.roomId);
     if (!room || room.station || architecture[placement.family]?.biome !== world.biome) continue;
-    room.architecture = fitRoom(world, room, placement, facilities, trainRoom);
-    built.push(placement);
+    const site = facilities.find(facility => facility.roomId === room.id);
+    const candidates = roomBlueprints(placement.family, room, trainRoom);
+    const first = candidates.length ? placement.variant % candidates.length : 0;
+    const ordered = saved ? candidates.filter(plan => plan.id === placement.blueprint) :
+      [...candidates.slice(first), ...candidates.slice(0, first)];
+    for (const definition of ordered) {
+      const fitted = fitBlueprint(world, room, placement.family, definition, site);
+      if (!fitted) continue;
+      const plan = applyBlueprint(world, room, definition, fitted);
+      const points: RoomArchitecture['points'] = {};
+      for (const [loot, [x, y]] of Object.entries(definition.loot)) {
+        points[loot as Loot] = center({ x: room.x + x, y: room.y + y });
+      }
+      room.architecture = { ...placement, blueprint: definition.id, plan, points,
+        fixtures: definition.mass.flatMap(([x, y, width, height, frame]) =>
+          ['cover', 'void', 'wall'].includes(frame) ? [] : [{ frame, x, y, width, height }]) };
+      break;
+    }
+    room.architecture ??= fitRoom(world, room, { ...placement, blueprint: undefined }, facilities, trainRoom);
+    built.push({ roomId: room.id, family: placement.family, variant: placement.variant, blueprint: room.architecture.blueprint });
   }
   return built;
 }

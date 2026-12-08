@@ -1,7 +1,7 @@
 import type { BiomeId } from '../biomes';
 
 export type RoomUse = 'passenger' | 'work' | 'storage' | 'medical' | 'defense' | 'vault';
-export type ArchitecturePlacement = { roomId: number; family: ArchitectureFamily; variant: 0 | 1 };
+export type ArchitecturePlacement = { roomId: number; family: ArchitectureFamily; variant: 0 | 1; blueprint?: string };
 type Palette = readonly [hue: number, lamp: number];
 type Family = { biome: BiomeId; use: RoomUse; landmark: string; support: string; colors: Palette; wings: readonly [number, number] };
 const family = (biome: BiomeId, use: RoomUse, landmark: string, support: string,

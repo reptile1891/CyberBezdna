@@ -202,7 +202,8 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (c.architecture !== undefined && (!list(c.architecture, 16, item => {
     const room = asObject<ArchitecturePlacement>(item);
     return !!room && roomId(room.roomId) && !!room.family && architectureFamilies.includes(room.family) &&
-      architecture[room.family].biome === (c.biome ?? 'metro') && (room.variant === 0 || room.variant === 1);
+      architecture[room.family].biome === (c.biome ?? 'metro') && (room.variant === 0 || room.variant === 1) &&
+      (room.blueprint === undefined || typeof room.blueprint === 'string' && /^[a-z0-9-]{1,48}$/.test(room.blueprint));
   }) || new Set(c.architecture.map(room => room.roomId)).size !== c.architecture.length)) return null;
 
   if (![c.abilityDuration, c.dashDuration].every(value => value === undefined || finite(value) && value > 0 && value < 60)) return null;
