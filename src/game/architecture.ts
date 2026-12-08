@@ -224,7 +224,7 @@ export function installArchitecture(world: Metro, facilities: readonly Facility[
     const room = world.rooms.find(candidate => candidate.id === placement.roomId);
     if (!room || room.station || architecture[placement.family]?.biome !== world.biome) continue;
     const site = facilities.find(facility => facility.roomId === room.id);
-    const candidates = roomBlueprints(placement.family, room, trainRoom);
+    const candidates = roomBlueprints(placement.family, room, site, trainRoom);
     const first = candidates.length ? placement.variant % candidates.length : 0;
     const ordered = saved ? candidates.filter(plan => plan.id === placement.blueprint) :
       [...candidates.slice(first), ...candidates.slice(0, first)];

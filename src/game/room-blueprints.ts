@@ -6,17 +6,35 @@ import { stationDoors } from './metro-station';
 import { architecture } from './data/architecture';
 import type { ArchitectureFamily } from './data/architecture';
 import { archive, clinic, concourse, depot, substation, supply, trade, train, warden } from './data/rooms/metro';
-import type { Blueprint, Mass, Site, Surface } from './data/rooms/blueprint';
+import * as slums from './data/rooms/slums';
+import * as iron from './data/rooms/iron';
+import type { Blueprint, Site, Surface } from './data/rooms/blueprint';
 import { center, solid, TILE, Tile } from './world';
 import type { Metro, Room } from './world';
 import type { Facility } from './facilities';
 
 const catalog: Partial<Record<ArchitectureFamily, readonly Blueprint[]>> = {
   platform: concourse, depot, substation, clinic: [clinic], trade: [trade], archive: [archive],
-  metroSupply: [supply], warden: [warden]
+  metroSupply: [supply], warden: [warden],
+  alley: slums.courtyard, housing: slums.courtyard, market: slums.bazaar, bar: slums.bar,
+  workshop: slums.workshop, operating: slums.surgery, assembly: iron.assembly,
+  forge: iron.forge, reactor: iron.reactor, gantry: iron.cargo, ironControl: iron.control
 };
 
-export function roomBlueprints(family: ArchitectureFamily, room: Room, trainRoom?: number) {
+export function roomBlueprints(family: ArchitectureFamily, room: Room, site?: Facility, trainRoom?: number) {
+  const biome = architecture[family].biome;
+  if (biome === 'slums') {
+    if (room.kind === 'boss') return [slums.butcher];
+    if (site?.kind === 'merchant') return [slums.business];
+    if (room.kind === 'entry') return [slums.landing];
+    if (room.kind === 'secret') return [slums.cache];
+  }
+  if (biome === 'iron') {
+    if (room.kind === 'boss') return [iron.architect];
+    if (room.kind === 'entry') return [iron.landing];
+    if (room.kind === 'secret') return [iron.reserve];
+    if (site) return [site.kind === 'clinic' ? iron.clinic : iron.merchant];
+  }
   return family === 'depot' && room.id === trainRoom ? [train] : catalog[family] ?? [];
 }
 
@@ -77,7 +95,6 @@ function equipment(world: Metro, room: Room) {
 export type RoomBlueprint = {
   definition: Blueprint;
   surfaces: ReadonlyMap<number, Surface>;
-  mass: readonly Mass[];
 };
 
 export const blueprintSurface = (plan: RoomBlueprint, x: number, y: number) => plan.surfaces.get(key(x, y)) ?? 'hall';
@@ -185,5 +202,5 @@ export function applyBlueprint(world: Metro, room: Room, definition: Blueprint, 
       .map(([x, y]) => center({ x: room.x + x, y: room.y + y }));
   }
   room.name = definition.name;
-  return { definition, surfaces: built.surfaces, mass: definition.mass };
+  return { definition, surfaces: built.surfaces };
 }
