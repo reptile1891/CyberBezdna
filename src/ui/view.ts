@@ -1,3 +1,5 @@
+import { finales, provisionalFinale } from '../game/data/finales';
+import type { FinaleId } from '../game/data/finales';
 import { defaultLanguage } from './sign-text';
 import { biomes } from '../game/biomes';
 import type { Mix } from '../game/audio';
@@ -351,7 +353,7 @@ export class View {
     this.fillStats();
   }
 
-  private record(outcome: RunOutcome) {
+  private record(outcome: RunOutcome, finale?: FinaleId) {
     const run = this.run;
     if (!run) return 0;
     let secured = 0;
@@ -368,7 +370,7 @@ export class View {
       if (outcome === 'evacuation') latest.evacuations++;
       const record: RunRecord = {
         id: run.expeditionId, seed: run.seed, biome: run.metro.biome, elapsed: run.elapsed, kills: run.kills, secured,
-        outcome, finishedAt: Date.now()
+        outcome, finishedAt: Date.now(), finale
       };
       latest.history = [record, ...latest.history].slice(0, HISTORY_LIMIT);
       latest.activeRun = null;
@@ -408,7 +410,8 @@ export class View {
     if (!this.run || this.result) return;
     const run = this.run;
     this.result = true;
-    const secured = this.record(outcome);
+    const finale = outcome === 'victory' && run.metro.biome === 'zero' ? provisionalFinale : undefined;
+    const secured = this.record(outcome, finale);
     const { elapsed, credits, kills, cores, seed } = this.run;
     const messages = {
       victory: run.metro.biome === 'data'
@@ -417,16 +420,16 @@ export class View {
       evacuation: ['Эвакуация завершена', 'Ты вернулся на поверхность и сохранил ядра данных.'],
       death: ['Связь оборвалась', 'Твоё снаряжение осталось на глубине.']
     } as const;
-    const [title, description] = messages[outcome];
+    const [title, description] = finale ? [finales[finale].title, finales[finale].message] : messages[outcome];
     const died = outcome === 'death';
     const markup = `
-      <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : 'СИГНАЛ СТАБИЛЕН'}</div>
+      <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : finale ? 'ГЛУБИНА −06 · ВОЗВРАЩЕНИЕ' : 'СИГНАЛ СТАБИЛЕН'}</div>
       <h2>${title}</h2><p>${description}</p>
       <div class="result-grid">
         <span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span>
         <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
-      <p class="seed">SEED ${seed}${outcome === 'victory' ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
+      <p class="seed">SEED ${seed}${outcome === 'victory' && !finale ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
       <div class="dialog-actions">
         ${button(text.restart + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
       </div>
@@ -515,7 +518,7 @@ export class View {
       set('threat', Math.max(0, hud.threat) + '% · ' + threatNames[hud.threatLevel]);
       this.fields.threatbar.style.width = Math.max(0, hud.threat) + '%';
     }
-    if (old?.bossPhase !== hud.bossPhase) set('boss-title', hud.bossPhase ? 'ФАЗА ' + hud.bossPhase + ' / 3' : 'СМОТРИТЕЛЬ');
+    if (old?.bossPhase !== hud.bossPhase) set('boss-title', hud.bossPhase ? 'ФАЗА ' + hud.bossPhase + (this.run?.metro.biome === 'zero' ? ' / 4' : ' / 3') : 'СМОТРИТЕЛЬ');
     set('bossAttack', hud.bossAttack);
     set('room', hud.room);
     set('progress', hud.progress);

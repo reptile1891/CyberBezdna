@@ -33,5 +33,12 @@ export const shotArt = {
   echoGun: { flash: 'flash-cross', scale: .78, recoil: 2, kick: .0015, sparks: 4, color: 0xd7faff },
   disintegrator: { flash: 'flash-pulse', scale: 1.48, recoil: 4.1, kick: .0031, sparks: 6, color: 0xeacaff },
   protocol: { flash: 'flash-pulse', scale: .89, recoil: 2.1, kick: .0017, sparks: 4, color: 0x9fe5ff },
+  omega: { flash: 'flash-cone', scale: 1.45, recoil: 5.1, kick: 0.0036, sparks: 8, color: 0xffe6ac },
+  boundary: { flash: 'flash-pulse', scale: 1.18, recoil: 3.8, kick: 0.0027, sparks: 6, color: 0xff82d7 },
+  paradoxGun: { flash: 'flash-cross', scale: 0.86, recoil: 2.1, kick: 0.0014, sparks: 5, color: 0xe9ccff },
+  chronos: { flash: 'flash-cross', scale: 0.69, recoil: 1.3, kick: 0.001, sparks: 4, color: 0xabddff },
+  antimatter: { flash: 'flash-plasma', scale: 1.41, recoil: 5.3, kick: 0.0042, sparks: 7, color: 0xff7aaf },
+  absolute: { flash: 'flash-pulse', scale: 1.62, recoil: 5.8, kick: 0.0043, sparks: 8, color: 0xffebde },
+  zeroPoint: { flash: 'flash-plasma', scale: 1.15, recoil: 3.7, kick: 0.0025, sparks: 6, color: 0xdfa5ff },
   thermite: { flash: 'flash-plasma', scale: 0.88, recoil: 3, kick: 0.0020, sparks: 6, color: 0xffae76 }
 } satisfies Record<WeaponId, { flash: string; scale: number; recoil: number; kick: number; sparks: number; color: number }>;

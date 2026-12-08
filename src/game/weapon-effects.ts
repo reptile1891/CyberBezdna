@@ -11,7 +11,7 @@ interface Infection {
   spores?: boolean;
 }
 
-interface Well extends Point { left: number; radius?: number; damage?: number; pull?: number; magnetic?: boolean; horizon?: boolean }
+interface Well extends Point { left: number; radius?: number; damage?: number; pull?: number; magnetic?: boolean; horizon?: boolean; fracture?: boolean }
 interface Plasma extends Point { left: number; nextTick: number; acid?: boolean; seeded?: boolean }
 
 export interface WeaponEffectsCheckpoint {
@@ -43,7 +43,7 @@ export class WeaponEffects {
     field: (point: Point, radius: number, duration: number, payload: FieldPayload) => void;
     time: () => number;
     catalyst: () => boolean;
-    burst: (point: Point, radius: number) => void;
+    burst: (point: Point, radius: number, fracture: boolean) => void;
     spread: (from: Point, to: Point) => void;
     acidSpread: () => boolean;
   }) {}
@@ -95,6 +95,16 @@ export class WeaponEffects {
   }
 
   field(point: Point, payload: FieldPayload) {
+    if (payload === 'chrono') {
+      this.hooks.field(point, 38, .36, payload);
+      return;
+    }
+    if (payload === 'fracture') {
+      if (this.wells.length >= MAX_WELLS) return;
+      this.wells.push({ x: point.x, y: point.y, left: .40, radius: 34, fracture: true, damage: 31 });
+      this.hooks.field(point, 34, .40, payload);
+      return;
+    }
     if (payload === 'gravity' || payload === 'magnetic' || payload === 'horizon') {
       if (this.wells.length >= MAX_WELLS) return;
       const mods = this.hooks.modifiers();
@@ -138,14 +148,14 @@ export class WeaponEffects {
         const distance = Math.hypot(dx, dy);
         if (target.hp <= 0 || distance > radius || !this.hooks.visible(well, target)) continue;
         if (well.left <= 0) {
-          this.hooks.damage(target, well.damage ?? 25, well.magnetic ? 'magnetic' : 'gravity');
-        } else if (distance > 3) {
+          this.hooks.damage(target, well.damage ?? 25, well.fracture ? 'blast' : well.magnetic ? 'magnetic' : 'gravity');
+        } else if (!well.fracture && distance > 3) {
           const pull = Math.min(distance - 3, (49 + distance * 0.88) * dt * (well.pull ?? 1)) / distance;
           this.hooks.pull(target, dx * pull, dy * pull);
         }
       }
       if (well.left <= 0) {
-        this.hooks.burst(well, radius);
+        this.hooks.burst(well, radius, well.fracture === true);
         this.wells.splice(i, 1);
       }
     }
@@ -176,7 +186,7 @@ export class WeaponEffects {
     for (const item of saved.infections) this.infections.set(item.enemyId, { ...item });
     for (const item of saved.wells) {
       this.wells.push({ ...item });
-      this.hooks.field(item, item.radius ?? WELL_RADIUS, item.left, item.horizon ? 'horizon' : item.magnetic ? 'magnetic' : 'gravity');
+      this.hooks.field(item, item.radius ?? WELL_RADIUS, item.left, item.fracture ? 'fracture' : item.horizon ? 'horizon' : item.magnetic ? 'magnetic' : 'gravity');
     }
     for (const item of saved.plasma ?? []) {
       this.plasma.push({ ...item });

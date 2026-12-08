@@ -1,3 +1,4 @@
+import { zeroEvents } from './zero-events';
 import { dataEvents } from './necropolis-events';
 import { rotEvents } from './rot-events';
 import { ironEvents } from './iron-events';
@@ -8,7 +9,7 @@ import type { RecordId } from './records';
 export type EventSprite = 'beacon' | 'robot' | 'terminal' | 'suit' | 'crate';
 
 export type EventReward =
-  | { kind: 'credits' | 'cores' | 'damage' | 'threat'; amount: number }
+  | { kind: 'credits' | 'cores' | 'damage' | 'threat' | 'heal'; amount: number }
   | { kind: 'weapon'; id: WeaponId }
   | { kind: 'implant'; id: ImplantId }
   | { kind: 'consumable'; id: ConsumableId };
@@ -165,5 +166,5 @@ export const metroEvents = {
   }
 } as const satisfies Record<string, EventDefinition>;
 
-export const eventDefinitions = { ...metroEvents, ...slumEvents, ...ironEvents, ...rotEvents, ...dataEvents };
+export const eventDefinitions = { ...metroEvents, ...slumEvents, ...ironEvents, ...rotEvents, ...dataEvents, ...zeroEvents };
 export type EventId = keyof typeof eventDefinitions;

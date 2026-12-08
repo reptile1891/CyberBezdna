@@ -22,7 +22,7 @@ export interface Target extends Point {
 }
 
 export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity' | 'plasma' | 'support' | 'melee' | 'rival' | 'machine' | 'magnetic' | 'beam' | 'biotic' | 'acid' | 'bone';
-export type FieldPayload = Extract<WeaponPayload, 'gravity' | 'magnetic' | 'plasma' | 'acid' | 'horizon'>;
+export type FieldPayload = Extract<WeaponPayload, 'gravity' | 'magnetic' | 'plasma' | 'acid' | 'horizon' | 'fracture' | 'chrono'>;
 
 export interface ShotSpec {
   angle: number;
@@ -150,7 +150,7 @@ export class Projectiles {
     shot.sprite.setVisible(false);
     if (resolvePayload) {
       const payload = shot.payload;
-      if (payload === 'gravity' || payload === 'magnetic' || payload === 'plasma' || payload === 'acid' || payload === 'horizon') {
+      if (payload === 'gravity' || payload === 'magnetic' || payload === 'plasma' || payload === 'acid' || payload === 'horizon' || payload === 'fracture' || payload === 'chrono') {
         this.handlers.field(shot, payload, shot.hostile);
       } else if (payload === 'hydra' && !shot.secondary) {
         const angle = Math.atan2(shot.vy, shot.vx);
@@ -215,9 +215,9 @@ export class Projectiles {
     return cover;
   }
 
-  slowNear(point: Point) {
+  slowNear(point: Point, radius = 91) {
     for (const shot of this.flying) {
-      if (shot.hostile && Math.hypot(shot.x - point.x, shot.y - point.y) < 91) {
+      if (shot.hostile && Math.hypot(shot.x - point.x, shot.y - point.y) < radius) {
         const speed = Math.hypot(shot.vx, shot.vy);
         if (speed > 76) this.turn(shot, Math.atan2(shot.vy, shot.vx), Math.max(.56, 76 / speed));
       }
@@ -245,7 +245,7 @@ export class Projectiles {
     shot.pierce = Math.max(2, shot.pierce);
   }
 
-  update(metro: Metro, player: Point, targets: readonly Target[], dt: number) {
+  update(metro: Metro, player: Point, targets: readonly Target[], dt: number, distort?: (point: Point) => { drag: number; turn: number }) {
     const lure = this.handlers.lure();
     for (const shot of this.flying) {
       const px = shot.x - player.x, py = shot.y - player.y;
@@ -253,10 +253,13 @@ export class Projectiles {
       if (playerGap > 250000) { this.remove(shot, false); continue; }
       this.steer(shot, metro, player, targets, dt);
       if (shot.returning && playerGap < 121) { this.remove(shot, false); continue; }
+      const zone = distort?.(shot);
+      if (zone?.turn) this.turn(shot, Math.atan2(shot.vy, shot.vx) + zone.turn * dt);
       const speed = Math.hypot(shot.vx, shot.vy);
-      const travel = Math.min(shot.left, speed * dt);
+      const stepDuration = dt * (zone?.drag ?? 1);
+      const travel = Math.min(shot.left, speed * stepDuration);
       const steps = Math.max(1, Math.ceil(travel / 5));
-      let stepTime = dt / steps;
+      let stepTime = stepDuration / steps;
       if (travel === shot.left) stepTime = travel / (steps * speed);
       travelSteps: for (let step = 0; step < steps && shot.left > 0; step++) {
         const nextX = shot.x + shot.vx * stepTime;
@@ -372,6 +375,11 @@ export interface CombatCheckpoint {
   mutedUntil?: number;
   counterAt?: number;
   echoCharged?: boolean;
+  lastFire?: { origin: Point; spec: ShotSpec };
+  paradoxOrigin?: Point;
+  phaseCharged?: boolean;
+  tempoHits?: number;
+  refractAt?: number;
   digitalHits?: number;
   delayed?: DelayedShot[];
   lure?: Point & { until: number };
@@ -392,6 +400,11 @@ export class Combat {
   private mutedUntil = 0;
   private digitalHits = 0;
   private echoCharged = false;
+  private lastFire?: CombatCheckpoint['lastFire'];
+  private paradoxOrigin?: Point;
+  private phaseCharged = false;
+  private tempoHits = 0;
+  private refractAt = 0;
   private readonly delayed: DelayedShot[] = [];
   private hologram?: Point & { until: number };
   private readonly drones: Drone[] = [];
@@ -423,6 +436,15 @@ export class Combat {
     visible: (from: Point, to: Point) => boolean;
   }) {
     this.on('shot', ({ origin, spec, serial, gun }) => {
+      if (gun === 'paradoxGun') {
+        if (this.paradoxOrigin) this.queueEcho(this.paradoxOrigin, spec, .28);
+        this.paradoxOrigin = { ...origin };
+      }
+      this.lastFire = { origin: { ...origin }, spec: { ...spec } };
+      if (this.techOnline && this.cyber.tier === 3 && this.has('limitBurn') && serial % 4 === 0) {
+        this.hooks.launch(origin, { ...spec, angle: spec.angle + .15, range: 176, damage: 15,
+          tint: 0xff8a9e, payload: 'fracture', secondary: 'echo' });
+      }
       if (gun === 'echoGun' || (this.techOnline && this.echoCharged)) {
         this.echoCharged = false;
         if (this.delayed.length < 4) {
@@ -457,6 +479,11 @@ export class Combat {
     this.on('hit', ({ target, source }) => {
       const mods = this.cyber.modifiers;
       const direct = source === 'shot' || source === 'melee' || source === 'beam' || source === 'biotic' || source === 'bone';
+      const wasSlow = target.slowUntil > this.time;
+      if (direct && this.techOnline && this.has('timeLoan') && ++this.tempoHits % (this.has('slowClock') ? 3 : 5) === 0) {
+        target.slowUntil = Math.max(target.slowUntil, this.time + 1.65);
+      }
+      if (source === 'ability' && this.has('repeal')) target.slowUntil = Math.max(target.slowUntil, this.time + 1.7);
       if (this.techOnline && this.has('deadPort') && direct && ++this.digitalHits % 5 === 0) this.silence(target, 1.65);
       if ((source === 'gravity' || source === 'magnetic') && this.has('lensCoil')) target.slowUntil = Math.max(target.slowUntil, this.time + 1.8);
       const feeding = (source === 'biotic' || source === 'bone') && this.has('feeder') ? 2 : 0;
@@ -472,7 +499,7 @@ export class Combat {
       if (source === 'magnetic' && this.has('induction')) target.slowUntil = Math.max(target.slowUntil, this.time + 1.5);
       if (direct && this.has('frost')) target.slowUntil = this.time + 1.7;
       if (direct && mods.nanites && ++this.hitSerial % 4 === 0) this.hooks.infect(target);
-      const chain = (direct && this.techOnline ? mods.chain : 0) + (source === 'dash' && this.has('arcBoots') ? 1 : 0) +
+      const chain = (direct && this.techOnline ? mods.chain + Number(wasSlow && this.has('conductor')) : 0) + (source === 'dash' && this.has('arcBoots') ? 1 : 0) +
         ((source === 'melee' || source === 'bone') && this.has('ionFangs') ? 2 : 0) +
         (source === 'magnetic' && this.has('induction') ? 1 : 0);
       if (!chain) return;
@@ -485,6 +512,7 @@ export class Combat {
       }
     });
     this.on('kill', ({ target, source, infected }) => {
+      if (this.has('inertiaLoop') && target.slowUntil > this.time) this.repairArmor(4);
       if ((target.silencedUntil ?? 0) > this.time && this.has('cacheArmor')) this.repairArmor(5);
       if (this.cyber.tier && this.has('paradox')) this.changeHeat(-8);
       if (infected && this.has('bloodMesh')) this.hooks.heal(5);
@@ -502,6 +530,10 @@ export class Combat {
     });
     this.on('damage', ({ amount }) => {
       this.regenAt = this.time + 5;
+      if (this.techOnline && this.has('refraction') && this.time >= this.refractAt) {
+        this.refractAt = this.time + 3;
+        this.hooks.redirectShots(this.hooks.position(), 70);
+      }
       if (this.techOnline && this.has('counterProcess') && this.time >= this.counterAt) {
         this.counterAt = this.time + 3;
         const origin = this.hooks.position();
@@ -516,6 +548,7 @@ export class Combat {
       }
     });
     this.on('reload', () => {
+      if (this.techOnline && this.has('tempoBrake')) this.hooks.slowShots(this.hooks.position());
       if (this.techOnline && this.has('delayCartridge')) this.echoCharged = true;
       if (this.techOnline && this.has('gravSeed')) this.hooks.gravity(this.hooks.position());
       if (this.has('shedMembrane') && this.temperature >= 24) {
@@ -553,7 +586,33 @@ export class Combat {
   get techOnline() { return this.time >= this.mutedUntil; }
   get lure() { return this.hologram && this.hologram.until > this.time ? this.hologram : undefined; }
 
-  clearLure() { this.hologram = undefined; }
+  enterSector() {
+    this.hologram = undefined;
+    this.lastFire = this.paradoxOrigin = undefined;
+  }
+
+  private queueEcho(origin: Point, spec: ShotSpec, delay: number) {
+    if (this.delayed.length >= 4) return;
+    this.delayed.push({ at: this.time + delay, origin: { ...origin }, spec: {
+      ...spec, payload: undefined, damage: Math.ceil(spec.damage * .62), secondary: 'echo', tint: 0xe9ccff
+    } });
+  }
+
+  annihilate(first: Target) {
+    let source = first;
+    const visited = new Set([source]);
+    for (let i = 0; i < 3; i++) {
+      const current = source;
+      const next = this.hooks.targets().find(target => !visited.has(target) && target.hp > 0 &&
+        Math.hypot(target.x - current.x, target.y - current.y) <= 68 && this.hooks.visible(current, target));
+      if (!next) break;
+      visited.add(next);
+      this.hooks.arc(current, next);
+      this.hooks.burst(next, 21, 0xff819f, 'explosion');
+      this.hooks.damage(next, 31 - i * 6, 'blast');
+      source = next;
+    }
+  }
 
   damp(seconds: number) {
     if (this.has('quietKernel')) return false;
@@ -605,9 +664,17 @@ export class Combat {
   startDash(origin: Point, angle: number) {
     this.rammed.clear();
     if (this.techOnline) {
-      if (this.has('mirrorGhost')) this.hologram = { ...origin, until: this.time + 1.5 };
+      const lattice = this.has('phaseLattice');
+      const double = this.has('doubleExposure');
+      if (this.has('mirrorGhost') || lattice && this.has('skipFrame')) {
+        this.hologram = { ...origin, until: this.time + (double ? 2.5 : 1.5) };
+        if (double) this.hooks.slowShots(origin);
+      }
+      if (this.has('slipAnchor')) this.hooks.gravity(origin);
+      if (this.has('blinkCapacitor')) this.phaseCharged = true;
+      if (this.has('afterimage') && this.lastFire) this.queueEcho(this.lastFire.origin, this.lastFire.spec, .14);
       if (this.has('slowClock')) this.hooks.slowShots(origin);
-      if (this.has('skipFrame')) this.hooks.blink(angle);
+      if (this.has('skipFrame') || lattice) this.hooks.blink(angle);
     }
     if (this.has('rootStep')) this.hooks.field(origin, 'acid');
     if (this.has('heatValve')) {
@@ -666,6 +733,7 @@ export class Combat {
       siphonAt: this.siphonAt, regenAt: this.regenAt, scarAt: this.scarAt, drones: this.drones.map(drone => ({ ...drone })),
       mutedUntil: this.mutedUntil, counterAt: this.counterAt, digitalHits: this.digitalHits,
       echoCharged: this.echoCharged, delayed: this.delayed.map(shot => ({ at: shot.at, origin: { ...shot.origin }, spec: { ...shot.spec } })),
+      lastFire: this.lastFire, paradoxOrigin: this.paradoxOrigin, phaseCharged: this.phaseCharged, tempoHits: this.tempoHits, refractAt: this.refractAt,
       lure: this.lure && { ...this.lure }
     };
   }
@@ -687,6 +755,11 @@ export class Combat {
     this.echoCharged = saved.echoCharged ?? false;
     this.delayed.push(...(saved.delayed ?? []));
     this.hologram = saved.lure;
+    this.lastFire = saved.lastFire;
+    this.paradoxOrigin = saved.paradoxOrigin;
+    this.phaseCharged = saved.phaseCharged ?? false;
+    this.tempoHits = saved.tempoHits ?? 0;
+    this.refractAt = saved.refractAt ?? 0;
     this.drones.push(...(saved.drones ?? []).map(drone => ({ ...drone })));
     this.cyber = cyberProfile(this.installed, this.calibrated);
   }
@@ -740,6 +813,15 @@ export class Combat {
       large: gun.id === 'forge' || gun.id === 'magnetar' || gun.id === 'overloader' || gun.id === 'rift' || gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined, biotic: livingArms(gun.id)
     };
+    if (this.techOnline && this.phaseCharged) {
+      this.phaseCharged = false;
+      spec.phase = Math.max(spec.phase ?? 0, 27);
+    }
+    if (gun.id === 'zeroPoint' && this.cyber.tier) {
+      spec.pierce = (spec.pierce ?? 0) + this.cyber.tier;
+      this.changeHeat(this.cyber.tier * 2.4);
+      if (this.cyber.tier === 3) spec.payload = 'horizon';
+    }
     if (this.techOnline && this.has('phaseSights') && (this.serial + 1) % 3 === 0) spec.phase = Math.max(spec.phase ?? 0, 26);
     if (gun.id === 'protocol' && this.techOnline) {
       if (this.cyber.tier) { spec.phase = Math.max(spec.phase ?? 0, 28); spec.tint = 0xdeaeff; }
@@ -761,7 +843,7 @@ export class Combat {
       }
       if (tier === 3) this.hooks.launch(origin, { ...spec, angle: angle + .14, damage: Math.floor(spec.damage * .62), secondary: 'echo' });
     }
-    const beam = gun.id === 'rail' || gun.id === 'cutter' || gun.id === 'disintegrator';
+    const beam = gun.id === 'rail' || gun.id === 'cutter' || gun.id === 'disintegrator' || gun.id === 'absolute';
     if (beam) {
       const heavy = gun.id !== 'cutter';
       if (!heavy) this.changeHeat(2.4);
@@ -779,8 +861,9 @@ export class Combat {
       const tip = last && hit.length === pierced + 1 && last.along < reach && !heavy ? last.target : end;
       this.hooks.beam(origin, tip, def.tint, heavy, spec.damage);
       for (const { target } of hit) {
-        if (gun.id === 'disintegrator') target.weakenedUntil = Math.max(target.weakenedUntil ?? 0, this.time + 2.4);
-        this.hooks.damage(target, spec.damage, gun.id === 'rail' ? 'shot' : 'beam');
+        const sharpened = gun.id === 'absolute' && (target.weakenedUntil ?? 0) > this.time;
+        if (gun.id === 'disintegrator' || gun.id === 'absolute') target.weakenedUntil = Math.max(target.weakenedUntil ?? 0, this.time + 2.4);
+        this.hooks.damage(target, sharpened ? Math.ceil(spec.damage * 1.36) : spec.damage, gun.id === 'rail' ? 'shot' : 'beam');
       }
       if (gun.id === 'rail' && hit.length) {
         const from = hit[0].target;
@@ -827,7 +910,8 @@ export class Combat {
   ability(origin: Point) {
     const cooldown = this.abilityCooldown;
     const mods = this.cyber.modifiers;
-    this.temperature = Math.min(100, this.temperature + this.cyber.heatGain);
+    const black = this.cyber.tier === 3 && this.has('blackCore');
+    this.temperature = Math.min(100, this.temperature + this.cyber.heatGain + (black ? 25 : 0));
     if (this.cyber.tier && this.has('adrenalSac')) {
       this.hooks.heal(11);
       this.hooks.field(origin, 'acid');
@@ -836,9 +920,9 @@ export class Combat {
     const boosted = this.has('overdrive');
     const radius = experimental ? 120 : boosted ? 105 : 72;
     this.hooks.burst(origin, radius, 0x00e5ff, 'emp');
-    if (this.techOnline && this.has('returnPacket')) this.hooks.redirectShots(origin, radius);
-    this.area(origin, radius, (experimental ? 96 : boosted ? 64 : 32) + mods.abilityDamage, 'ability');
-    if (mods.fields) this.hooks.gravity(origin);
+    if (this.techOnline && (this.has('returnPacket') || this.has('repeal'))) this.hooks.redirectShots(origin, radius);
+    this.area(origin, radius, (experimental ? 96 : boosted ? 64 : 32) + mods.abilityDamage + (black ? 34 : 0), 'ability');
+    if (mods.fields || black) this.hooks.gravity(origin);
     if (this.cyber.tier && this.has('furnace')) {
       for (const target of this.hooks.targets()) {
         if (target.hp > 0 && Math.hypot(target.x - origin.x, target.y - origin.y) <= radius && this.hooks.visible(origin, target)) {

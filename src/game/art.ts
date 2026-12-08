@@ -35,6 +35,13 @@ import rotPropFrames from '../art/rot/props.json';
 import rotMotion from '../art/rot/motion.png';
 import rotMotionFrames from '../art/rot/motion.json';
 
+import zeroTiles from '../art/zero/tiles.png';
+import zeroActors from '../art/zero/actors.png';
+import zeroActorFrames from '../art/zero/actors.json';
+import zeroProps from '../art/zero/props.png';
+import zeroPropFrames from '../art/zero/props.json';
+import zeroMotion from '../art/zero/motion.png';
+import zeroMotionFrames from '../art/zero/motion.json';
 import dataTiles from '../art/data/tiles.png';
 import dataActors from '../art/data/actors.png';
 import dataActorFrames from '../art/data/actors.json';
@@ -52,6 +59,10 @@ export function preloadArt(scene: Phaser.Scene) {
   scene.load.atlas('rot-actors', rotActors, rotActorFrames);
   scene.load.atlas('rot-props', rotProps, rotPropFrames);
   scene.load.atlas('rot-motion', rotMotion, rotMotionFrames);
+  scene.load.image('zero-tiles', zeroTiles);
+  scene.load.atlas('zero-actors', zeroActors, zeroActorFrames);
+  scene.load.atlas('zero-props', zeroProps, zeroPropFrames);
+  scene.load.atlas('zero-motion', zeroMotion, zeroMotionFrames);
   scene.load.image('data-tiles', dataTiles);
   scene.load.atlas('data-actors', dataActors, dataActorFrames);
   scene.load.atlas('data-props', dataProps, dataPropFrames);
@@ -69,7 +80,7 @@ export function preloadArt(scene: Phaser.Scene) {
 }
 
 export function usePixelFiltering(scene: Phaser.Scene) {
-  for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion', 'iron-tiles', 'iron-actors', 'iron-props', 'iron-motion', 'rot-tiles', 'rot-actors', 'rot-props', 'rot-motion', 'data-tiles', 'data-actors', 'data-props', 'data-motion']) {
+  for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion', 'iron-tiles', 'iron-actors', 'iron-props', 'iron-motion', 'rot-tiles', 'rot-actors', 'rot-props', 'rot-motion', 'data-tiles', 'data-actors', 'data-props', 'data-motion', 'zero-tiles', 'zero-actors', 'zero-props', 'zero-motion']) {
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
 }

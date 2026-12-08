@@ -122,7 +122,29 @@
     "implant-counterProcess": {"frame": {"x": 1, "y": 470, "w": 15, "h": 15}},
     "implant-quietKernel": {"frame": {"x": 18, "y": 470, "w": 15, "h": 15}},
     "implant-watchdog": {"frame": {"x": 35, "y": 470, "w": 15, "h": 15}},
-    "implant-lensCoil": {"frame": {"x": 52, "y": 470, "w": 15, "h": 15}}
+    "implant-lensCoil": {"frame": {"x": 52, "y": 470, "w": 15, "h": 15}},
+    "omega": {"frame": {"x": 1, "y": 498, "w": 44, "h": 24}},
+    "boundary": {"frame": {"x": 48, "y": 498, "w": 44, "h": 24}},
+    "paradoxGun": {"frame": {"x": 95, "y": 498, "w": 44, "h": 24}},
+    "chronos": {"frame": {"x": 142, "y": 498, "w": 44, "h": 24}},
+    "antimatter": {"frame": {"x": 1, "y": 523, "w": 44, "h": 24}},
+    "absolute": {"frame": {"x": 48, "y": 523, "w": 44, "h": 24}},
+    "zeroPoint": {"frame": {"x": 95, "y": 523, "w": 44, "h": 24}},
+    "implant-slipAnchor": {"frame": {"x": 1, "y": 550, "w": 15, "h": 15}},
+    "implant-afterimage": {"frame": {"x": 18, "y": 550, "w": 15, "h": 15}},
+    "implant-phaseLattice": {"frame": {"x": 35, "y": 550, "w": 15, "h": 15}},
+    "implant-tempoBrake": {"frame": {"x": 52, "y": 550, "w": 15, "h": 15}},
+    "implant-refraction": {"frame": {"x": 69, "y": 550, "w": 15, "h": 15}},
+    "implant-gravityShear": {"frame": {"x": 86, "y": 550, "w": 15, "h": 15}},
+    "implant-blinkCapacitor": {"frame": {"x": 103, "y": 550, "w": 15, "h": 15}},
+    "implant-conductor": {"frame": {"x": 120, "y": 550, "w": 15, "h": 15}},
+    "implant-inertiaLoop": {"frame": {"x": 137, "y": 550, "w": 15, "h": 15}},
+    "implant-timeLoan": {"frame": {"x": 154, "y": 550, "w": 15, "h": 15}},
+    "implant-limitBurn": {"frame": {"x": 171, "y": 550, "w": 15, "h": 15}},
+    "implant-grounding": {"frame": {"x": 1, "y": 566, "w": 15, "h": 15}},
+    "implant-repeal": {"frame": {"x": 18, "y": 566, "w": 15, "h": 15}},
+    "implant-blackCore": {"frame": {"x": 35, "y": 566, "w": 15, "h": 15}},
+    "implant-doubleExposure": {"frame": {"x": 52, "y": 566, "w": 15, "h": 15}}
   },
-  "meta": {"size": {"w": 190, "h": 495}}
+  "meta": {"size": {"w": 190, "h": 586}}
 }

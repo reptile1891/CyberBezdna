@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { animate } from './animation';
 import { biomes } from './biomes';
+import { zeroEnemies } from './data/zero-gear';
 import { dataEnemies } from './data/necropolis-gear';
 import { rotEnemies } from './data/rot-gear';
 import { ironEnemies } from './data/iron-gear';
@@ -44,6 +45,9 @@ export interface ForceCheckpoint {
 }
 
 const TAU = Math.PI * 2;
+const zeroLineup: readonly EnemyId[] = ['zeroGuard', 'fragment', 'singularity', 'reflection', 'chronograph', 'riftmaker', 'executor', 'seraph'];
+const zeroAngles = [-.78, -.52, -.26, 0, .26, .52, .78];
+const zeroClips = ['', 'fan-', 'ring-', 'storm-'];
 const dataLineup: readonly EnemyId[] = ['dataGhost', 'phantom', 'archivist', 'dataVirus', 'projector', 'interceptor', 'singular', 'avatar'];
 const rotLineup: readonly EnemyId[] = ['infectedDiver', 'sporebearer', 'stalker', 'takeover', 'spitter', 'incubator', 'regenerator', 'chimera'];
 const ironLineup: readonly EnemyId[] = ['welder', 'breaker', 'repair', 'assembler', 'magnetGuard', 'laserDeck', 'disposer', 'replicator'];
@@ -61,8 +65,9 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const gaitRate: Record<EnemyId, number> = { cyborg: 2.8, gunner: 2.3, sniper: 1.65, guard: 1.35, brute: 1.45, drone: 3.2, warden: 1.45, samurai: 2.8, bandit: 1.8, runner: 2, smuggler: 1.7, psycho: 3.2, merc: 1.35, turret: 1.2, butcher: 1.4, welder: 1.6, breaker: 1.3, repair: 2.8, assembler: 2.3, magnetGuard: 1.4,
   laserDeck: 1.1, disposer: 2.4, replicator: 1.8, ironMite: 3.1, ironSentry: 1, architect: 1.18, infectedDiver: 2.7, sporebearer: 1.1, stalker: 3.2, takeover: 2.65,
   spitter: 1.6, incubator: 1.08, regenerator: 1.95, chimera: 1.42, rotMite: 3.3, rotTurret: 1.0, matriarch: .72, dataGhost: 2.45, phantom: 2.5, archivist: 1.4, dataVirus: 2.7,
-  projector: 1.3, interceptor: 2.6, singular: 1.5, avatar: 1.55, dataClone: 2.3, chorusVoice: 1.85, chorus: .72 };
-const collapseTime = (enemy: Enemy) => enemy.kind === 'chorus' ? 2.4 : enemy.kind === 'matriarch' ? 2.3 : enemy.kind === 'architect' ? 2.15 : enemy.kind === 'butcher' ? 1.5 : enemy.kind === 'warden' ? 1.12 : 0.55;
+  projector: 1.3, interceptor: 2.6, singular: 1.5, avatar: 1.55, dataClone: 2.3, chorusVoice: 1.85, chorus: .72, zeroGuard: 1.65, fragment: 2.85, singularity: 1.35, reflection: 2.45, chronograph: 1.50,
+  riftmaker: 1.9, executor: 3.1, seraph: 1.26, zeroSegment: 1.18, zeroCore: .65 };
+const collapseTime = (enemy: Enemy) => enemy.kind === 'zeroCore' ? 2.65 : enemy.kind === 'chorus' ? 2.4 : enemy.kind === 'matriarch' ? 2.3 : enemy.kind === 'architect' ? 2.15 : enemy.kind === 'butcher' ? 1.5 : enemy.kind === 'warden' ? 1.12 : 0.55;
 const coastRadius = (enemy: Enemy) => enemy.kind === 'architect' ? 78 : enemy.kind === 'breaker' ? 58 : 48;
 const ironRay = (enemy: Enemy) => enemy.kind === 'welder' || enemy.kind === 'laserDeck' ||
   (enemy.kind === 'architect' && enemy.attack === 0);
@@ -110,6 +115,8 @@ export class EnemyForce {
     cloud: (at: Point, radius: number, duration: number, warning?: number) => void;
     occupy: (point: Point) => boolean;
     damp: (seconds: number) => void;
+    anomaly: (at: Point, type: 'rift' | 'slow' | 'gravity') => void;
+    pilotAction: () => 'dash' | 'shot' | undefined;
     lure: () => Point | undefined;
     rivalHit: (target: Target, amount: number) => void;
     infected: (enemyId: number) => boolean;
@@ -201,7 +208,7 @@ export class EnemyForce {
   private spawn(kind: EnemyId, point: Point, room: Room, elite = false) {
     const def = enemies[kind];
     const sprite = this.scene.add.image(point.x, point.y,
-      Object.hasOwn(dataEnemies, kind) ? 'data-actors' : Object.hasOwn(rotEnemies, kind) ? 'rot-actors' : Object.hasOwn(ironEnemies, kind) ? 'iron-actors' : this.scene.textures.get('actors').has(kind) ? 'actors' : 'slum-actors', kind)
+      Object.hasOwn(zeroEnemies, kind) ? 'zero-actors' : Object.hasOwn(dataEnemies, kind) ? 'data-actors' : Object.hasOwn(rotEnemies, kind) ? 'rot-actors' : Object.hasOwn(ironEnemies, kind) ? 'iron-actors' : this.scene.textures.get('actors').has(kind) ? 'actors' : 'slum-actors', kind)
       .setDepth(10).setAlpha(0).setVisible(false);
     const enemy: Enemy = {
       id: this.nextId++, kind, room, elite, gang: gangOf(kind), x: point.x, y: point.y, hp: eliteHealth(def.hp, elite), radius: def.radius,
@@ -216,7 +223,7 @@ export class EnemyForce {
     if (room.kind === 'boss') composition.push(biomes[this.metro.biome].boss);
     if (room.kind === 'combat' && !room.safe) {
       const size = room.distance > 3 ? 5 : room.distance > 1 ? 4 : 3;
-      const table = this.metro.biome === 'data' ? dataLineup : this.metro.biome === 'rot' ? rotLineup : this.metro.biome === 'iron' ? ironLineup : this.metro.biome === 'slums' ? slumLineup : lineup;
+      const table = this.metro.biome === 'zero' ? zeroLineup : this.metro.biome === 'data' ? dataLineup : this.metro.biome === 'rot' ? rotLineup : this.metro.biome === 'iron' ? ironLineup : this.metro.biome === 'slums' ? slumLineup : lineup;
       for (let i = 0; i < size; i++) {
         const tier = room.distance > 2 ? table.length : room.distance > 1 ? 5 : 3;
         composition.push(table[(room.style + i * (i + 1) / 2) % tier]);
@@ -293,7 +300,12 @@ export class EnemyForce {
     if (enemy.kind === 'chorus' && enemy.phase === 1 && this.active.some(unit => unit.kind === 'chorusVoice' && unit.hp > 0)) {
       applied = Math.ceil(amount * .52);
     }
-    if ((enemy.kind === 'guard' || enemy.kind === 'merc' || enemy.kind === 'archivist' && !this.silenced(enemy)) &&
+    if (enemy.kind === 'zeroCore') {
+      const minimum = [.74, .48, .23, 0][enemy.phase] * enemies.zeroCore.hp;
+      if (enemy.phase === 1 && this.active.some(unit => unit.kind === 'zeroSegment' && unit.hp > 0)) applied = Math.ceil(amount * .18);
+      applied = Math.min(applied, Math.max(0, enemy.hp - Math.floor(minimum)));
+    }
+    if ((enemy.kind === 'zeroGuard' && !this.silenced(enemy) || enemy.kind === 'guard' || enemy.kind === 'merc' || enemy.kind === 'archivist' && !this.silenced(enemy)) &&
         knock && enemy.state !== 'recover') {
       const attackAngle = Math.atan2(knock.y, knock.x);
       if (Math.cos(attackAngle - enemy.angle) > 0.52) applied = Math.ceil(amount * 0.23);
@@ -322,10 +334,10 @@ export class EnemyForce {
       enemy.state !== 'windup' && enemy.state !== 'attack' && (time + enemy.id * .61) % 4.1 >= 3.14;
   }
 
-  private fire(enemy: Enemy, angle: number, damage: number, speed = 181, large = false, payload?: ShotSpec['payload']) {
+  private fire(enemy: Enemy, angle: number, damage: number, speed = 181, large = false, payload?: ShotSpec['payload'], bounce = 0) {
     const origin = { x: enemy.x + Math.cos(angle) * 8, y: enemy.y + Math.sin(angle) * 8 };
     this.hooks.launch(origin, { angle, damage: this.attackDamage(enemy, damage), speed, range: payload === 'acid' ? 225 : 450,
-      tint: payload ? 0xb9fb68 : 0xff794d, hostile: true, gang: gangOf(enemy.kind), large, payload });
+      tint: payload ? 0xb9fb68 : 0xff794d, hostile: true, gang: gangOf(enemy.kind), large, payload, bounce });
   }
 
   private laser(enemy: Enemy, player: Point, damage: number, width: number) {
@@ -503,22 +515,107 @@ export class EnemyForce {
     }
   }
 
-  projectCopy(at: Point, kind: 'dataClone' | 'chorusVoice' = 'dataClone') {
+  projectCopy(at: Point, kind: 'dataClone' | 'chorusVoice' | 'zeroSegment' = 'dataClone', pattern = 0) {
     const room = this.sector;
     if (!room || room.safe || this.alive >= 8 ||
-        this.active.filter(other => other.kind === kind && other.hp > 0).length >= 2) return false;
+        this.active.filter(other => other.kind === kind && other.hp > 0).length >= (kind === 'zeroSegment' ? 3 : 2)) return false;
     for (const [dx, dy] of [[0, 0], ...dronePorts]) {
       const point = { x: at.x + dx, y: at.y + dy };
       const radius = enemies[kind].radius;
       if (blocked(this.metro, point.x, point.y, radius) ||
           this.active.some(other => other.hp > 0 && distance(point, other) < other.radius + radius)) continue;
       const copy = this.spawn(kind, point, room);
+      copy.attack = pattern;
       if (kind === 'dataClone') copy.expiresAt = this.time + 5.2;
       this.active.push(copy);
       this.sectors.get(room.id)!.push(copy);
       return true;
     }
     return false;
+  }
+
+  private zeroStrike(enemy: Enemy, target: Point, dt: number) {
+    const { angle, kind, attack, attackPhase } = enemy;
+    const def = enemies[kind];
+    const shot = (offset: number, damage: number = def.damage, speed = 234) => this.fire(enemy, angle + offset, damage, speed, kind === 'seraph' || kind === 'zeroCore');
+    const first = enemy.visual.strikeAt === this.time;
+    const hazard = (type: 'rift' | 'slow' | 'gravity', point = enemy.laserEnd) => this.hooks.anomaly(point, type);
+    if (kind !== 'zeroCore' && kind !== 'zeroSegment' && this.silenced(enemy)) {
+      if (first) shot(0, Math.ceil(def.damage * .72));
+      return;
+    }
+    switch (kind) {
+      case 'zeroGuard':
+        this.hooks.sound('zero-guard');
+        for (const offset of [-.32, 0, .32]) shot(offset, def.damage, 176);
+        break;
+      case 'fragment':
+        this.hooks.sound('zero-fragment');
+        for (const offset of [-.38, .38, 0]) this.fire(enemy, angle + offset, def.damage, 220, false, undefined, offset === 0 ? 1 : 0);
+        break;
+      case 'singularity':
+        this.hooks.sound('zero-gravity');
+        hazard('gravity');
+        for (const offset of [-.16, .16]) shot(offset, def.damage, 164);
+        break;
+      case 'reflection':
+      case 'executor':
+        if (kind === 'reflection' && !attack) {
+          this.hooks.sound('zero-reflection');
+          shot(-.13, def.damage, 257);
+          shot(.13, def.damage, 257);
+          break;
+        }
+        if (first) this.hooks.sound(kind === 'executor' ? 'zero-executor' : 'zero-reflection');
+        move(this.metro, enemy, Math.cos(angle) * dt * 346, Math.sin(angle) * dt * 346, enemy.radius);
+        if (!enemy.attackHit && distance(enemy, target) < enemy.radius + 12 && canSee(this.metro, enemy, target)) {
+          enemy.attackHit = true;
+          this.harm(target, def.damage, enemy);
+        }
+        break;
+      case 'chronograph':
+        this.hooks.sound('zero-clock');
+        hazard('slow');
+        shot(0, def.damage, 192);
+        break;
+      case 'riftmaker':
+        this.hooks.sound('zero-rift');
+        hazard('rift');
+        break;
+      case 'seraph':
+        this.hooks.sound('zero-seraph');
+        if (attack) this.laser(enemy, target, def.damage + 4, 12);
+        else for (const offset of [-.44, -.28, 0, .28, .44]) shot(offset);
+        break;
+      case 'zeroSegment':
+        this.hooks.sound('zero-segment', .92 + attack * .12);
+        if (attack === 0) this.laser(enemy, target, def.damage, 8);
+        else if (attack === 1) for (const offset of [-.30, 0, .30]) shot(offset);
+        else hazard('rift');
+        break;
+      case 'zeroCore':
+        if (attack === 0) {
+          this.hooks.sound('zero-ray');
+          this.laser(enemy, target, def.damage, 15);
+        } else if (attack === 1) {
+          this.hooks.sound('zero-volley');
+          for (const offset of zeroAngles) shot(offset, attackPhase === 1 ? 17 : 22, 234 + 18 * attackPhase);
+        } else if (attack === 2) {
+          this.hooks.sound('zero-gravity');
+          hazard('gravity');
+          hazard('rift', { x: enemy.laserEnd.x + Math.cos(angle + Math.PI / 2) * 55,
+            y: enemy.laserEnd.y + Math.sin(angle + Math.PI / 2) * 55 });
+          for (const offset of [-.36, 0, .36]) shot(offset, 23);
+        } else {
+          this.hooks.sound('zero-storm');
+          this.hooks.ring(enemy, 0xff8ad1, 68);
+          this.hooks.ring(enemy.laserEnd, 0xff647d, 39);
+          if ((distance(enemy, target) < 68 || distance(enemy.laserEnd, target) < 39) && canSee(this.metro, enemy, target)) {
+            this.harm(target, def.damage + 2, enemy);
+          }
+          for (let i = 0; i < 10; i++) shot((i + .5) * TAU / 10, 21, 264);
+        }
+    }
   }
 
   private digitalStrike(enemy: Enemy, target: Point, dt: number) {
@@ -690,6 +787,7 @@ export class EnemyForce {
   }
 
   private strike(enemy: Enemy, player: Point, dt: number) {
+    if (Object.hasOwn(zeroEnemies, enemy.kind)) { this.zeroStrike(enemy, player, dt); return; }
     if (Object.hasOwn(dataEnemies, enemy.kind)) { this.digitalStrike(enemy, player, dt); return; }
     if (Object.hasOwn(rotEnemies, enemy.kind)) { this.organicStrike(enemy, player, dt); return; }
     if (Object.hasOwn(ironEnemies, enemy.kind)) { this.industrialStrike(enemy, player); return; }
@@ -831,14 +929,27 @@ export class EnemyForce {
         enemy.hp = Math.min(eliteHealth(def.hp, enemy.elite), enemy.hp + dt * 13);
       }
       const ratio = enemy.hp / def.hp;
-      const phase = (enemy.kind === 'butcher' || enemy.kind === 'architect' || enemy.kind === 'matriarch' || enemy.kind === 'chorus') ? (ratio < .32 ? 2 : ratio < .67 ? 1 : 0) :
+      const zero = Object.hasOwn(zeroEnemies, enemy.kind);
+      const phase = enemy.kind === 'zeroCore' ? (ratio <= .23 ? 3 : ratio <= .48 && !this.active.some(unit => unit.kind === 'zeroSegment' && unit.hp > 0) ? 2 : ratio <= .74 ? 1 : 0) : (enemy.kind === 'butcher' || enemy.kind === 'architect' || enemy.kind === 'matriarch' || enemy.kind === 'chorus') ? (ratio < .32 ? 2 : ratio < .67 ? 1 : 0) :
         enemy.kind === 'warden' && ratio < .45 ? 1 : 0;
-      const seen = range < (enemy.kind === 'matriarch' || enemy.kind === 'chorus' ? 340 : 268) && canSee(this.metro, enemy, target);
+      const seen = range < (enemy.kind === 'zeroCore' ? 365 : enemy.kind === 'matriarch' || enemy.kind === 'chorus' ? 340 : 268) && canSee(this.metro, enemy, target);
       if (phase > enemy.phase) {
-        this.hooks.sound(enemy.kind === 'chorus' ? 'chorus-phase' : enemy.kind === 'matriarch' ? 'matriarch-phase' : enemy.kind === 'architect' ? 'architect-surge' : 'warden-phase', enemy.kind === 'butcher' ? 0.73 : 1);
+        this.hooks.sound(enemy.kind === 'zeroCore' ? 'zero-transition' : enemy.kind === 'chorus' ? 'chorus-phase' : enemy.kind === 'matriarch' ? 'matriarch-phase' : enemy.kind === 'architect' ? 'architect-surge' : 'warden-phase', enemy.kind === 'butcher' ? 0.73 : 1);
         this.hooks.ring(enemy, enemy.kind === 'matriarch' ? 0x9bfb75 : 0xff238c, 90);
         enemy.phase = phase;
         enemy.visual.phaseAt = time;
+        if (enemy.kind === 'zeroCore') {
+          enemy.state = 'recover';
+          enemy.until = time + .65;
+          enemy.attack = phase === 1 ? 1 : phase;
+          if (phase === 1 && !enemy.split) {
+            enemy.split = true;
+            const ports = [[-64, 31], [64, 31], [0, -49]];
+            for (const [pattern, [x, y]] of ports.entries()) {
+              this.projectCopy({ x: enemy.x + x, y: enemy.y + y }, 'zeroSegment', pattern);
+            }
+          }
+        }
         if (enemy.kind === 'chorus' && phase === 1 && !enemy.split) {
           enemy.split = true;
           for (const position of [-60, 60]) this.projectCopy({ x: enemy.x + position, y: enemy.y + 32 }, 'chorusVoice');
@@ -863,6 +974,14 @@ export class EnemyForce {
         const breakerHit = enemy.kind === 'breaker' && range < 120 &&
           blocked(this.metro, enemy.x + Math.cos(enemy.angle) * 19, enemy.y + Math.sin(enemy.angle) * 19);
         if ((range <= def.range && seen) || breakerHit) {
+          if (zero) {
+            enemy.laserEnd = { x: target.x, y: target.y };
+            if (enemy.kind === 'reflection') enemy.attack = this.hooks.pilotAction() === 'dash' ? 1 : 0;
+            if (enemy.kind === 'zeroCore') {
+              if (phase === 1) enemy.attack = 1;
+              this.hooks.sound('zero-wind', 1 + phase * .09);
+            }
+          }
           enemy.state = 'windup';
           enemy.until = time + def.windup * (phase ? 0.72 : 1);
           enemy.attackPhase = phase;
@@ -898,6 +1017,7 @@ export class EnemyForce {
         if (time >= enemy.until) {
           enemy.state = 'attack';
           enemy.until = time + (enemy.kind === 'drone' ? 0.29 : enemy.kind === 'samurai' ? 0.20 :
+            (enemy.kind === 'executor' || enemy.kind === 'reflection' && enemy.attack) && !this.silenced(enemy) ? .26 :
             (enemy.kind === 'phantom' && enemy.attack && !this.silenced(enemy)) ? .23 : enemy.kind === 'stalker' ? .26 : enemy.kind === 'infectedDiver' ? .16 : enemy.kind === 'butcher' && enemy.attack === 0 ? 0.36 : 0);
           enemy.attackHit = false;
           if (enemy.kind === 'drone') enemy.attack = 0;
@@ -916,7 +1036,11 @@ export class EnemyForce {
           if (enemy.kind === 'phantom' || enemy.kind === 'avatar') enemy.attack = 1 - enemy.attack;
           if (enemy.kind === 'chorus') enemy.attack = (enemy.attack + 1) % (phase ? 3 : 2);
           if (enemy.kind === 'matriarch') enemy.attack = (enemy.attack + 1) % 3;
-          enemy.until = time + def.recovery * (enemy.kind === 'butcher' || enemy.kind === 'architect' || enemy.kind === 'matriarch' || enemy.kind === 'chorus' ? 1 - phase * 0.18 : phase ? 0.60 : 1);
+          if (enemy.kind === 'seraph') enemy.attack = 1 - enemy.attack;
+          if (enemy.kind === 'zeroCore') {
+            enemy.attack = phase === 2 ? (enemy.attack === 0 ? 2 : 0) : (enemy.attack + 1) % (phase === 3 ? 4 : 2);
+          }
+          enemy.until = time + def.recovery * (enemy.kind === 'zeroCore' ? [1,.99,.87,.70][phase] : enemy.kind === 'butcher' || enemy.kind === 'architect' || enemy.kind === 'matriarch' || enemy.kind === 'chorus' ? 1 - phase * 0.18 : phase ? 0.60 : 1);
         }
       }
       this.separate(enemy, dt);
@@ -961,7 +1085,7 @@ export class EnemyForce {
     const { kind, state, visual } = enemy;
     const flying = kind === 'drone' || kind === 'repair' || kind === 'ironMite';
     const boss = kind === biomes[this.metro.biome].boss;
-    const moving = state === 'chase' && kind !== 'matriarch' && kind !== 'chorus';
+    const moving = state === 'chase' && kind !== 'zeroCore' && kind !== 'matriarch' && kind !== 'chorus';
     const strikeAge = time - visual.strikeAt;
     const strikeDuration = boss ? 0.42 : 0.27;
     const hurt = enemy.flashUntil + 0.065 - time;
@@ -979,18 +1103,18 @@ export class EnemyForce {
       phase = 1 - hurt / 0.16;
       loop = false;
     } else if (state === 'windup') {
-      clip = (kind === 'warden' ? wardenAttacks[enemy.attack] : kind === 'chorus' ? chorusClip[enemy.attack] : kind === 'matriarch' ? rotClip[enemy.attack] : kind === 'butcher' || kind === 'architect' ? ['', 'sweep-', 'tech-'][enemy.attack] : '') + 'windup';
+      clip = (kind === 'warden' ? wardenAttacks[enemy.attack] : kind === 'zeroCore' ? zeroClips[enemy.attack] : kind === 'chorus' ? chorusClip[enemy.attack] : kind === 'matriarch' ? rotClip[enemy.attack] : kind === 'butcher' || kind === 'architect' ? ['', 'sweep-', 'tech-'][enemy.attack] : '') + 'windup';
       phase = 1 - (enemy.until - time) / (enemies[kind].windup * (enemy.attackPhase ? 0.72 : 1));
       loop = false;
     } else if (strikeAge < strikeDuration) {
-      clip = (kind === 'warden' ? wardenAttacks[visual.strike] : kind === 'chorus' ? chorusClip[visual.strike] : kind === 'matriarch' ? rotClip[visual.strike] : kind === 'butcher' || kind === 'architect' ? ['', 'sweep-', 'tech-'][visual.strike] : '') + 'attack';
+      clip = (kind === 'warden' ? wardenAttacks[visual.strike] : kind === 'zeroCore' ? zeroClips[visual.strike] : kind === 'chorus' ? chorusClip[visual.strike] : kind === 'matriarch' ? rotClip[visual.strike] : kind === 'butcher' || kind === 'architect' ? ['', 'sweep-', 'tech-'][visual.strike] : '') + 'attack';
       phase = strikeAge / strikeDuration;
       loop = false;
     }
     animate(enemy.sprite, kind + '-' + clip, phase, loop);
     const rim = boss ? 18 : enemy.radius + 3;
     this.ground.fillStyle(0x0a0d18, 0.64).fillEllipse(Math.round(enemy.x), Math.round(enemy.y + 4), rim * 2, rim);
-    enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0)).setRotation(kind === 'matriarch' || kind === 'chorus' ? 0 : enemy.angle);
+    enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0)).setRotation(kind === 'zeroCore' || kind === 'matriarch' || kind === 'chorus' ? 0 : enemy.angle);
     if (enemy.flashUntil - time > 0.056) enemy.sprite.setTintFill(0xffd5dd);
     else enemy.sprite.setTint(this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff : this.hooks.infected(enemy.id) ? 0xaaffbc : 0xffffff);
   }
@@ -999,7 +1123,7 @@ export class EnemyForce {
     const sector = this.sectors.get(room.id)!;
     for (let i = this.active.length - 1; i >= 0; i--) {
       const enemy = this.active[i];
-      if ((enemy.kind !== 'drone' && enemy.kind !== 'turret' && enemy.kind !== 'ironSentry' && enemy.kind !== 'ironMite' && enemy.kind !== 'rotMite' && enemy.kind !== 'dataClone' && enemy.kind !== 'chorusVoice') || enemy.state !== 'dead' || time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy)) continue;
+      if ((enemy.kind !== 'drone' && enemy.kind !== 'turret' && enemy.kind !== 'ironSentry' && enemy.kind !== 'ironMite' && enemy.kind !== 'rotMite' && enemy.kind !== 'dataClone' && enemy.kind !== 'chorusVoice' && enemy.kind !== 'zeroSegment') || enemy.state !== 'dead' || time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy)) continue;
       enemy.sprite.destroy();
       this.active.splice(i, 1);
       sector.splice(sector.indexOf(enemy), 1);
@@ -1025,7 +1149,9 @@ export class EnemyForce {
   }
 
   private digitalRay(enemy: Enemy) {
-    return enemy.kind === 'chorus' && enemy.attack === 0 ||
+    return enemy.kind === 'zeroCore' && enemy.attack === 0 ||
+      !this.silenced(enemy) && (enemy.kind === 'seraph' && enemy.attack === 1 || enemy.kind === 'zeroSegment' && enemy.attack === 0) ||
+      enemy.kind === 'chorus' && enemy.attack === 0 ||
       !this.silenced(enemy) && (enemy.kind === 'avatar' || enemy.kind === 'chorusVoice') && enemy.attack !== 0;
   }
 
@@ -1042,6 +1168,24 @@ export class EnemyForce {
     if (this.digitalRay(enemy)) {
       tell.lineStyle(24, color, alpha * .24).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
       tell.lineStyle(2, 0xe7d5ff, alpha).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
+    } else if (enemy.kind === 'zeroCore' || !this.silenced(enemy) && Object.hasOwn(zeroEnemies, enemy.kind)) {
+      if (enemy.kind === 'executor' || enemy.kind === 'reflection' && enemy.attack === 1) {
+        this.drawVector(enemy, enemy.angle, 95, 22, alpha);
+      } else if (enemy.kind === 'zeroCore' && enemy.attack === 3) {
+        tell.fillStyle(color, .13).fillCircle(enemy.x, enemy.y, 68).fillCircle(enemy.laserEnd.x, enemy.laserEnd.y, 39);
+        tell.lineStyle(2, color, alpha).strokeCircle(enemy.x, enemy.y, 68).strokeCircle(enemy.laserEnd.x, enemy.laserEnd.y, 39);
+        for (let i = 0; i < 10; i++) this.drawVector(enemy, enemy.angle + (i + .5) * TAU / 10, 70, 1, alpha);
+      } else if (enemy.kind === 'riftmaker' || enemy.kind === 'chronograph' || enemy.kind === 'singularity' ||
+          enemy.kind === 'zeroSegment' && enemy.attack === 2 || enemy.kind === 'zeroCore' && enemy.attack === 2) {
+        const { x, y } = enemy.laserEnd;
+        const radius = enemy.kind === 'riftmaker' || enemy.kind === 'zeroSegment' ? 25 : 39;
+        tell.fillStyle(color, .13).fillCircle(x, y, radius);
+        tell.lineStyle(2, color, alpha).strokeCircle(x, y, radius);
+        if (enemy.kind === 'zeroCore') for (const offset of [-.36, 0, .36]) this.drawVector(enemy, enemy.angle + offset, 74, 1, alpha);
+      } else {
+        const offsets = enemy.kind === 'zeroCore' ? zeroAngles : enemy.kind === 'reflection' ? [-.13,.13] : [-.33,0,.33];
+        for (const offset of offsets) this.drawVector(enemy, enemy.angle + offset, 65, 1, alpha);
+      }
     } else if (!this.silenced(enemy) && (enemy.kind === 'interceptor' || enemy.kind === 'singular') ||
         enemy.kind === 'chorus' && enemy.attack === 2) {
       const point = enemy.kind === 'singular' ? enemy : enemy.laserEnd;

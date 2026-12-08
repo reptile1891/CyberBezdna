@@ -276,6 +276,26 @@ def render_fx():
     add('chorus-phase', 0.93, signal(0.76, 303, 85, 'fm'), 0.54, 3)
     add('chorus-wind', 0.66, signal(0.68, 88, 341, 'fm'), 0.48, 2)
     add('chorus-break', 0.97, signal(1.05, 570, 38, 'metal'), 0.66, 3)
+    final_cues = [
+        ('gun-omega', .36, 293, 48, 'drive', .16), ('gun-boundary', .42, 1020, 187, 'fm', .18),
+        ('gun-paradoxGun', .28, 414, 294, 'metal', .13), ('gun-chronos', .28, 587, 349, 'sine', .12),
+        ('gun-antimatter', .48, 146, 34, 'drive', .22), ('gun-absolute', .60, 1844, 277, 'fm', .18),
+        ('gun-zeroPoint', .35, 223, 123, 'metal', .15),
+        ('zero-entry', .95, 220, 41, 'metal', .54), ('zero-warning', .26, 507, 476, 'sine', .63),
+        ('zero-stable', .62, 242, 680, 'fm', .40), ('zero-guard', .30, 302, 81, 'metal', .20),
+        ('zero-fragment', .32, 1277, 372, 'fm', .19), ('zero-gravity', .65, 103, 37, 'drive', .36),
+        ('zero-reflection', .31, 611, 334, 'metal', .21), ('zero-clock', .28, 932, 617, 'sine', .22),
+        ('zero-rift', .43, 819, 93, 'fm', .23), ('zero-executor', .38, 243, 80, 'drive', .24),
+        ('zero-seraph', .47, 1341, 352, 'fm', .25), ('zero-segment', .42, 494, 148, 'metal', .24),
+        ('zero-wind', .67, 151, 632, 'fm', .47), ('zero-ray', .58, 1581, 121, 'fm', .31),
+        ('zero-volley', .62, 650, 73, 'drive', .31), ('zero-storm', .91, 325, 30, 'metal', .63),
+        ('zero-transition', .95, 608, 76, 'metal', .58), ('zero-break', 1.21, 898, 28, 'drive', .95),
+        ('zero-return', 1.26, 330, 660, 'sine', .88)
+    ]
+    for name, duration, start, end, shape, gap in final_cues:
+        major = name in ('gun-omega', 'gun-antimatter', 'gun-absolute', 'zero-transition', 'zero-break', 'zero-storm', 'zero-entry')
+        add(name, .89 if major else .68, signal(duration, start, end, shape), gap, 3 if major else 2)
+
     gutter = np.zeros(round(RATE * .076))
     bank = [gutter]
     index = {}
@@ -519,6 +539,46 @@ def render_data():
         encode('music-data-'+mood,.82*np.tanh(score*1.6),'96k')
 
 
+def render_zero():
+    t = clock(12)
+    carrier = (.019*np.sin(TAU*48*t)+.010*np.sin(TAU*72.25*t)) * (1+.24*np.cos(TAU*t/4))
+    ambient = np.column_stack((carrier+.009*noise(t,281,1400),carrier+.009*noise(t,347,1630)))
+    for i, at in enumerate([.35,2.4,4.7,7.1,10.05]):
+        chime = tone(1.46, 443+i*73, 220+i*66, .52, 'metal', .12)
+        place(ambient,at,chime,.079,(-1)**i*.58,[(.52,.38),(.91,.18)])
+    encode('amb-zero', .79*np.tanh(ambient*1.6), '72k')
+
+    chords = [(37,[49,56,60,64,68]),(33,[45,52,56,59,64]),(40,[52,56,59,63,67]),(35,[47,50,54,57,65]),
+              (37,[49,56,60,64,69]),(45,[45,52,56,60,64]),(34,[46,53,57,61,64]),(36,[48,51,55,59,66])]
+    kick = combine((0,.93,tone(.41,122,38,.148,'drive')),(.012,.29,grain(.23,210,6300,.062)))
+    dust = grain(.21,2430,8100,.046,.014)
+    for mood, power in [('explore',.64),('combat',.96),('boss',1.18)]:
+        score = np.zeros((round(16*4*BEAT*RATE),2))
+        for bar in range(16):
+            root,notes = chords[bar//2]
+            at = bar*4*BEAT
+            if bar%2==0:
+                for voice,note in enumerate(notes):
+                    transposed = note + (12 if mood=='boss' and voice in (1,4) else 0)
+                    place(score,at-0.18*BEAT+.063*voice,pad(transposed,(8.21+.18*voice)*BEAT,voice),
+                          .054*power, (voice-2)*.34,[(.75*BEAT,.24),(1.5*BEAT,.16)])
+            pattern = [0,2.75] if mood=='explore' else [0,.5,1.42,2,2.75,3.55] if mood=='boss' else [0,1.45,2,3.25]
+            for i, beat in enumerate(pattern):
+                place(score,at+beat*BEAT,kick,.20*power)
+                place(score,at+beat*BEAT,bass(root-12+int(i%3==2)*12,.44,.49 if mood=='boss' else .23),.19*power)
+            motif = [(0.75,notes[4]),(1.75,notes[3]),(2.5,notes[2]+12),(3.25,notes[3]+12)] if bar%2==0 else [(1.25,notes[1]+12),(3.0,notes[4]+12)]
+            if mood!='boss': motif=motif[::2]
+            for i,(beat,note) in enumerate(motif):
+                striking = tone(.85,midi(note),decay=.285,shape='fm' if mood=='boss' else 'metal',attack=.045)
+                place(score,at+beat*BEAT,striking,.097*power,(-1)**i*.47,[(.75*BEAT,.32),(1.5*BEAT,.16)])
+            if mood!='explore':
+                for beat in [.25,.78,1.76,2.23,3.02,3.64]: place(score,at+beat*BEAT,dust,.093*power,(-1)**bar*.36)
+            if mood=='boss':
+                bell=tone(1.8,midi(root+12),midi(root+12),.68,'metal',.09)
+                place(score,at+1.5*BEAT,bell,.148,(-1)**bar*.28,[(.5*BEAT,.26)])
+        encode('music-zero-'+mood,.82*np.tanh(score*1.6),'96k')
+
+
 if __name__ == '__main__':
     render_fx()
     for zone in ['safe','tunnel','platform','danger','foundry']:
@@ -526,3 +586,4 @@ if __name__ == '__main__':
     render_music()
     render_rot()
     render_data()
+    render_zero()

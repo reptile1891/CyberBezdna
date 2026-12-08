@@ -20,16 +20,21 @@ import dataCombat from '../audio/music-data-combat.mp3';
 import dataBoss from '../audio/music-data-boss.mp3';
 import dataAir from '../audio/amb-data.mp3';
 
+import zeroExplore from '../audio/music-zero-explore.mp3';
+import zeroCombat from '../audio/music-zero-combat.mp3';
+import zeroBoss from '../audio/music-zero-boss.mp3';
+import zeroAir from '../audio/amb-zero.mp3';
+
 export type Sound = keyof typeof cues;
 type Music = keyof typeof musicTracks;
-type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry' | 'rot-air' | 'data-air';
+type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry' | 'rot-air' | 'data-air' | 'zero-air';
 type Track = Music | Ambience;
 type Bus = 'music' | 'ambience' | 'sfx';
 
 export interface Mix { music: number; ambience: number; sfx: number }
 
-const musicTracks = { menu, explore, combat, boss, 'rot-explore': rotExplore, 'rot-combat': rotCombat, 'rot-boss': rotBoss, 'data-explore': dataExplore, 'data-combat': dataCombat, 'data-boss': dataBoss };
-const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'rot-air': rotAir, 'data-air': dataAir };
+const musicTracks = { menu, explore, combat, boss, 'rot-explore': rotExplore, 'rot-combat': rotCombat, 'rot-boss': rotBoss, 'data-explore': dataExplore, 'data-combat': dataCombat, 'data-boss': dataBoss, 'zero-explore': zeroExplore, 'zero-combat': zeroCombat, 'zero-boss': zeroBoss };
+const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'rot-air': rotAir, 'data-air': dataAir, 'zero-air': zeroAir };
 export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60 };
 const VOICE_LIMIT = 12;
 

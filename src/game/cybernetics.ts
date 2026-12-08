@@ -60,6 +60,10 @@ const effects: Partial<Record<ImplantId, { base?: Boost; overloaded?: Boost }>> 
   quietKernel: { base: { capacity: 10 } },
   paradox: { overloaded: {} },
   lensCoil: { overloaded: { fieldPull: 29 } },
+  gravityShear: { base: { fieldRadius: 12, fieldPull: 22 }, overloaded: { fieldDamage: 14 } },
+  grounding: { base: { capacity: 10 } },
+  limitBurn: { overloaded: {} },
+  blackCore: { overloaded: {} },
   redline: { overloaded: { abilityDamage: 28, heatBonus: 8 } }
 };
 

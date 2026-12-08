@@ -28,7 +28,12 @@ const russian = {
   'data-sign-archive': 'АРХИВ ЛИЧНОСТЕЙ',
   'data-sign-coolant': 'ОХЛАЖДЕНИЕ',
   'data-sign-link': 'УЗЕЛ СВЯЗИ',
-  'data-sign-chorus': 'ПЛАТФОРМА ХОРА'
+  'data-sign-chorus': 'ПЛАТФОРМА ХОРА',
+  'zero-sign-bridge': 'ПЕРЕХОД НАД РАЗЛОМОМ',
+  'zero-sign-rings': 'КОНТУР СТАБИЛИЗАЦИИ',
+  'zero-sign-lab': 'ИСПЫТАТЕЛЬНЫЙ ОТСЕК',
+  'zero-sign-monolith': 'ОТСЕК МОНОЛИТОВ',
+  'zero-sign-core': 'ЦЕНТРАЛЬНОЕ ЯДРО'
 } as const;
 
 export type SignId = keyof typeof russian;
