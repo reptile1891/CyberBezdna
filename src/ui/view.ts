@@ -379,8 +379,9 @@ export class View {
     this.modal.querySelector('[data-evacuate]')!.addEventListener('click', evacuate, { once: true });
   }
 
-  resultScreen(outcome: RunOutcome) {
+  resultScreen(outcome: RunOutcome, beforeReveal?: (reveal: () => void) => void) {
     if (!this.run || this.result) return;
+    const run = this.run;
     this.result = true;
     const secured = this.record(outcome);
     const { elapsed, credits, kills, cores, metro } = this.run;
@@ -391,7 +392,7 @@ export class View {
     } as const;
     const [title, description] = messages[outcome];
     const died = outcome === 'death';
-    this.open('result', `
+    const markup = `
       <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : 'СИГНАЛ СТАБИЛЕН'}</div>
       <h2>${title}</h2><p>${description}</p>
       <div class="result-grid">
@@ -402,7 +403,10 @@ export class View {
       <div class="dialog-actions">
         ${button(text.restart + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
       </div>
-    `);
+    `;
+    const reveal = () => { if (this.run === run && this.result) this.open('result', markup); };
+    if (beforeReveal) beforeReveal(reveal);
+    else reveal();
   }
 
   notice(message: string, duration = 2600) {
@@ -630,6 +634,7 @@ export class View {
   }
 
   show(panel: Panel) {
+    if (this.result && panel === 'pause') return;
     const close = button(text.back, 'close', 'quiet');
     if (panel === 'shelter') {
       this.showShelter();
@@ -697,7 +702,7 @@ export class View {
       saveSettings(this.settings);
       return;
     }
-    if (this.panel === 'result') return;
+    if (this.result) return;
     if (command === 'pause') {
       if (this.panel) this.close();
       else this.show('pause');

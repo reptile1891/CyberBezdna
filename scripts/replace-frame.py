@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("atlas", choices=("actors", "props", "gear", "effects"))
+parser.add_argument("atlas", choices=("actors", "motion", "props", "gear", "effects"))
 parser.add_argument("frame", help="Name in the atlas JSON")
 parser.add_argument("png", type=Path, help="Replacement PNG")
 args = parser.parse_args()

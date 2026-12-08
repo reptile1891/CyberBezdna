@@ -3,10 +3,18 @@ import { center, MAP_H, MAP_W, randomFrom, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { Facility } from './facilities';
 import { platformStyles, roomStyles } from './metro-decor';
+import { animate, hasClip } from './animation';
 
 interface RoomLight {
   sprite: Phaser.GameObjects.Image;
   alpha: number;
+}
+
+interface DecorMotion {
+  sprite: Phaser.GameObjects.Image;
+  clip: string;
+  rate: number;
+  atmospheric: boolean;
 }
 
 const TILE_COLUMNS = 11;
@@ -40,6 +48,10 @@ export class Scenery {
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
   private readonly decor = new Map<number, Phaser.GameObjects.Image[]>();
   private readonly lights = new Map<number, RoomLight[]>();
+  private readonly cycles = new Map<number, DecorMotion[]>();
+  private readonly shutters: Phaser.GameObjects.Image[];
+  private openingAt?: number;
+  private animatedRoom?: number;
   private nextGlow = 0;
   private lastX = -1;
   private lastY = -1;
@@ -66,6 +78,12 @@ export class Scenery {
     const set = map.addTilesetImage('metro-tiles', 'metro-tiles', TILE, TILE, 0, 0, 0)!;
     this.layer = map.createLayer(0, set, 0, 0)!.setDepth(0);
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
+    const horizontal = metro.gate[0]?.y === metro.gate[1]?.y;
+    this.shutters = metro.gate.map(tile => {
+      const { x, y } = center(tile);
+      return scene.add.image(x, y, 'motion', 'hatch-open/0').setRotation(horizontal ? 0 : Math.PI / 2)
+        .setDepth(5).setVisible(false);
+    });
     const random = randomFrom(metro.seed ^ 18);
     for (const room of metro.rooms) {
       const style = styleFor(room);
@@ -75,8 +93,20 @@ export class Scenery {
       const businesses = facilities.filter(site => site.roomId === room.id);
       const sign = businesses.length > 1 ? 'sign-safe' : businesses[0]?.kind === 'merchant' ? 'sign-trade' :
         businesses[0]?.kind === 'clinic' ? 'sign-clinic' : style.sign;
-      const place = (frame: string, dx: number, dy: number, depth = 1) =>
-        scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), 'props', frame).setDepth(depth).setVisible(false);
+      const cycles: DecorMotion[] = [];
+      const place = (frame: string, dx: number, dy: number, depth = 1) => {
+        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), 'props', frame)
+          .setDepth(depth).setVisible(false);
+        const clip = frame + '-loop';
+        if (hasClip(clip)) cycles.push({ sprite, clip, rate: frame.startsWith('sign') ? 0.43 : 0.83, atmospheric: false });
+        return sprite;
+      };
+      const device = (clip: string, dx: number, dy: number, rate: number, atmospheric: boolean) => {
+        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), 'motion', clip + '/0')
+          .setDepth(4).setVisible(false);
+        cycles.push({ sprite, clip, rate, atmospheric });
+        return sprite;
+      };
       const items: Phaser.GameObjects.Image[] = [];
       const lights: RoomLight[] = [];
       const glow = (dx: number, dy: number, tint: number, alpha: number) => {
@@ -87,6 +117,7 @@ export class Scenery {
       const signX = -Math.min(56, halfWidth * 7);
       const beamY = -(halfHeight + 0.8) * TILE;
       items.push(place(sign, signX, beamY, 3));
+      items.push(device('vent-loop', 45, beamY, 2.3, false));
       glow(signX, beamY + 9, style.hue, 0.72);
       for (const [i, side] of [-1, 1].entries()) {
         const edgeX = side * (halfWidth - 1) * TILE;
@@ -101,6 +132,8 @@ export class Scenery {
         items.push(place(lower, objectX, lowerY, 3).setAlpha(0.94));
         if (upperLight) glow(objectX, upperY + 7, upperLight, 0.77);
         if (lowerLight) glow(objectX, lowerY + 5, lowerLight, 0.64);
+        if (upper === 'pressure-pipes' || upper === 'duct') device('steam-loop', objectX + 10, upperY - 1, 0.52, true);
+        if (lower === 'loose-cable' || lower === 'robot-wreck') device('cable-loop', objectX + 1, lowerY, 0.57, true);
         items.push(place(style.mark, side * (halfWidth - 2) * TILE, side * TILE)
           .setTint(style.hue).setRotation(side * Math.PI / 2));
         items.push(place('oil', objectX - side * 8, side * (halfHeight - 2.2) * TILE)
@@ -120,6 +153,7 @@ export class Scenery {
       }
       this.decor.set(room.id, items);
       this.lights.set(room.id, lights);
+      this.cycles.set(room.id, cycles);
     }
   }
 
@@ -170,9 +204,30 @@ export class Scenery {
     }
   }
 
-  glow(room: Room, elapsed: number, strength: number) {
-    if (this.lightMode || elapsed < this.nextGlow) return;
-    this.nextGlow = elapsed + 0.12;
+  animateDecor(room: Room, elapsed: number, strength: number) {
+    if (this.openingAt !== undefined) {
+      const progress = (elapsed - this.openingAt) / 0.34;
+      for (const shutter of this.shutters) {
+        shutter.setVisible(progress < 1);
+        if (shutter.visible) animate(shutter, 'hatch-open', progress);
+      }
+      if (progress >= 1) this.openingAt = undefined;
+    }
+    if (this.animatedRoom !== room.id) {
+      for (const cycle of this.cycles.get(this.animatedRoom ?? -1) ?? []) {
+        if (cycle.atmospheric) cycle.sprite.setVisible(false);
+      }
+      this.animatedRoom = room.id;
+      this.nextGlow = 0;
+    }
+    if (elapsed < this.nextGlow) return;
+    this.nextGlow = elapsed + (this.lightMode ? 0.22 : 0.072);
+    const cycles = this.cycles.get(room.id) ?? [];
+    for (const [i, cycle] of cycles.entries()) {
+      if (cycle.atmospheric) cycle.sprite.setVisible(!this.lightMode);
+      if (cycle.sprite.visible) animate(cycle.sprite, cycle.clip, elapsed * cycle.rate + i * 0.27, true);
+    }
+    if (this.lightMode) return;
     const lamps = this.lights.get(room.id);
     if (!lamps) return;
     const pulse = Math.sin(elapsed * 4 + room.id) * 0.12;
@@ -181,7 +236,8 @@ export class Scenery {
     }
   }
 
-  openGate() {
+  openGate(elapsed?: number) {
+    this.openingAt = elapsed;
     for (const { x, y } of this.metro.gate) {
       this.metro.tiles[y][x] = Tile.Panel;
       this.layer.putTileAt(displayTile(this.metro, Tile.Panel, x, y), x, y);

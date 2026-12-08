@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { animate } from './animation';
 import { enemies } from './catalog';
 import type { EnemyId } from './catalog';
 import type { ShotSpec, Target } from './combat';
@@ -14,6 +15,7 @@ export interface Enemy extends Target {
   elite?: boolean;
   room: Room;
   sprite: Phaser.GameObjects.Image;
+  visual: { strikeAt: number; strike: number; phaseAt: number; deathAt?: number };
   state: State;
   until: number;
   phase: number;
@@ -27,7 +29,7 @@ export interface Enemy extends Target {
   knockY: number;
 }
 
-export type EnemyCheckpoint = Omit<Enemy, 'room' | 'sprite'>;
+export type EnemyCheckpoint = Omit<Enemy, 'room' | 'sprite' | 'visual'>;
 export interface ForceCheckpoint {
   nextId: number;
   sectors: { roomId: number; enemies: EnemyCheckpoint[] }[];
@@ -41,6 +43,9 @@ const reinforcementTypes: readonly (readonly EnemyId[])[] = [
 const eliteHealth = (base: number, elite?: boolean) => elite ? Math.ceil(base * 1.35) : base;
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const gaitRate: Record<EnemyId, number> = { cyborg: 2.8, gunner: 2.3, sniper: 1.65, guard: 1.35, brute: 1.45, drone: 3.2, warden: 1.45 };
+const collapseTime = (enemy: Enemy) => enemy.kind === 'warden' ? 1.12 : 0.55;
+const wardenAttacks = ['', 'laser-', 'drone-'];
 const wardenFan = [
   [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54],
   [-0.88, -0.704, -0.528, -0.352, -0.176, 0, 0.176, 0.352, 0.528, 0.704, 0.88]
@@ -78,6 +83,9 @@ export class EnemyForce {
     if (this.sector) {
       for (const enemy of this.active) {
         enemy.sprite.setVisible(false);
+        enemy.visual.strikeAt = -Infinity;
+        enemy.visual.phaseAt = -Infinity;
+        enemy.visual.deathAt = undefined;
         if (enemy.hp > 0) enemy.state = 'idle';
       }
     }
@@ -97,7 +105,7 @@ export class EnemyForce {
       .setDepth(10);
     const enemy: Enemy = {
       id: this.nextId++, kind, room, elite, x: point.x, y: point.y, hp: eliteHealth(def.hp, elite), radius: def.radius,
-      sprite, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,
+      sprite, visual: { strikeAt: -Infinity, strike: 0, phaseAt: -Infinity }, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,
       lockAt: 0, attackPhase: 0, laserEnd: { ...point }, slowUntil: 0, flashUntil: 0, knockX: 0, knockY: 0
     };
     return enemy;
@@ -142,7 +150,7 @@ export class EnemyForce {
 
   checkpoint(): ForceCheckpoint {
     const sectors = [...this.sectors].map(([roomId, enemies]) => ({
-      roomId, enemies: enemies.map(({ room: _room, sprite: _sprite, laserEnd, ...state }) =>
+      roomId, enemies: enemies.map(({ room: _room, sprite: _sprite, visual: _visual, laserEnd, ...state }) =>
         ({ ...state, laserEnd: { ...laserEnd } }))
     }));
     return { nextId: this.nextId, sectors };
@@ -183,7 +191,9 @@ export class EnemyForce {
     }
     if (enemy.hp <= 0) {
       enemy.state = 'dead';
-      enemy.sprite.setVisible(false);
+      enemy.visual.deathAt = time;
+      enemy.sprite.clearTint();
+      animate(enemy.sprite, enemy.kind + '-death', 0);
     }
     return applied;
   }
@@ -287,12 +297,16 @@ export class EnemyForce {
     this.ground.clear();
     this.tell.clear();
     this.bars.clear();
-    if (this.sector?.kind === 'boss') this.removeDestroyedDrones(this.sector);
-    if (!this.alive) return;
-    this.flow.update(this.metro, player, time);
+    if (this.sector?.kind === 'boss') this.removeDestroyedDrones(this.sector, time);
+    if (this.alive) this.flow.update(this.metro, player, time);
 
     for (const enemy of this.active) {
-      if (enemy.state === 'dead') continue;
+      if (enemy.state === 'dead') {
+        const age = time - (enemy.visual.deathAt ?? -Infinity);
+        enemy.sprite.setVisible(age < collapseTime(enemy));
+        if (enemy.sprite.visible) animate(enemy.sprite, enemy.kind + '-death', age / collapseTime(enemy));
+        continue;
+      }
       const def = enemies[enemy.kind];
       const range = distance(enemy, player);
       const phase = enemy.kind === 'warden' && enemy.hp < def.hp * 0.45 ? 1 : 0;
@@ -301,6 +315,7 @@ export class EnemyForce {
         this.hooks.sound('warden-phase');
         this.hooks.ring(enemy, 0xff238c, 90);
         enemy.phase = phase;
+        enemy.visual.phaseAt = time;
       }
       if (enemy.knockX || enemy.knockY) {
         move(this.metro, enemy, enemy.knockX * dt, enemy.knockY * dt, enemy.radius);
@@ -339,6 +354,8 @@ export class EnemyForce {
           enemy.state = 'attack';
           enemy.until = time + (enemy.kind === 'drone' ? 0.29 : 0);
           if (enemy.kind === 'drone') enemy.attack = 0;
+          enemy.visual.strikeAt = time;
+          enemy.visual.strike = enemy.attack;
         } else {
           this.drawWarning(enemy, time);
         }
@@ -362,29 +379,48 @@ export class EnemyForce {
   }
 
   private render(enemy: Enemy, time: number) {
-    const flying = enemy.kind === 'drone';
-    const winding = enemy.state === 'windup';
-    const moving = enemy.state === 'chase' || enemy.state === 'attack';
-    const step = moving && Math.floor(time * 12 + enemy.id) % 2 !== 0;
-    const frame = enemy.kind === 'warden' && (enemy.phase || winding) ? 'warden-hot' :
-      step && !flying ? enemy.kind + '-step' : enemy.kind;
-    if (enemy.sprite.frame.name !== frame) enemy.sprite.setFrame(frame);
-    const recover = enemy.state === 'recover' && enemy.until - time > enemies[enemy.kind].recovery * (enemy.phase ? 0.6 : 1) - 0.10;
-    const lean = winding ? -Math.round(1 + Math.max(0, 0.24 - (enemy.until - time)) * 9) : recover ? -3 : 0;
-    const hover = flying ? -2 + Math.round(Math.sin(time * 14 + enemy.id)) : step ? -1 : 0;
-    const rim = enemy.kind === 'warden' ? 18 : enemy.radius + 3;
+    const { kind, state, visual } = enemy;
+    const flying = kind === 'drone';
+    const boss = kind === 'warden';
+    const moving = state === 'chase';
+    const strikeAge = time - visual.strikeAt;
+    const strikeDuration = boss ? 0.42 : 0.27;
+    const hurt = enemy.flashUntil + 0.065 - time;
+    const phaseAge = time - visual.phaseAt;
+    let clip = moving ? 'move' : 'idle';
+    let phase = time * (moving ? gaitRate[kind] : flying ? 2.3 : 0.78) + enemy.id * 0.17;
+    let loop = true;
+    if (boss && enemy.phase) clip = moving ? 'hot-move' : 'hot';
+    if (boss && phaseAge < 0.54) {
+      clip = 'phase';
+      phase = phaseAge / 0.54;
+      loop = false;
+    } else if (hurt > 0 && strikeAge >= 0.08) {
+      clip = 'hurt';
+      phase = 1 - hurt / 0.16;
+      loop = false;
+    } else if (state === 'windup') {
+      clip = (boss ? wardenAttacks[enemy.attack] : '') + 'windup';
+      phase = 1 - (enemy.until - time) / (enemies[kind].windup * (enemy.attackPhase ? 0.72 : 1));
+      loop = false;
+    } else if (strikeAge < strikeDuration) {
+      clip = (boss ? wardenAttacks[visual.strike] : '') + 'attack';
+      phase = strikeAge / strikeDuration;
+      loop = false;
+    }
+    animate(enemy.sprite, kind + '-' + clip, phase, loop);
+    const rim = boss ? 18 : enemy.radius + 3;
     this.ground.fillStyle(0x0a0d18, 0.64).fillEllipse(Math.round(enemy.x), Math.round(enemy.y + 4), rim * 2, rim);
-    enemy.sprite.setPosition(Math.round(enemy.x + Math.cos(enemy.angle) * lean),
-      Math.round(enemy.y + Math.sin(enemy.angle) * lean + hover)).setRotation(enemy.angle);
-    if (enemy.flashUntil - time > 0.035) enemy.sprite.setTintFill(0xffd5dd);
+    enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0)).setRotation(enemy.angle);
+    if (enemy.flashUntil - time > 0.056) enemy.sprite.setTintFill(0xffd5dd);
     else enemy.sprite.setTint(enemy.slowUntil > time ? 0x98e7ff : this.hooks.infected(enemy.id) ? 0xaaffbc : 0xffffff);
   }
 
-  private removeDestroyedDrones(room: Room) {
+  private removeDestroyedDrones(room: Room, time: number) {
     const sector = this.sectors.get(room.id)!;
     for (let i = this.active.length - 1; i >= 0; i--) {
       const enemy = this.active[i];
-      if (enemy.kind !== 'drone' || enemy.state !== 'dead') continue;
+      if (enemy.kind !== 'drone' || enemy.state !== 'dead' || time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy)) continue;
       enemy.sprite.destroy();
       this.active.splice(i, 1);
       sector.splice(sector.indexOf(enemy), 1);

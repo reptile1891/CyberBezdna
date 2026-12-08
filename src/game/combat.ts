@@ -371,8 +371,12 @@ export class Combat {
 
   reload(gun: Gun) {
     if (gun.reloadAt || gun.rounds >= this.magazine(gun.id)) return false;
-    gun.reloadAt = this.time + weapons[gun.id].reload * (this.has('loader') ? 0.7 : 1);
+    gun.reloadAt = this.time + this.reloadDuration(gun.id);
     return true;
+  }
+
+  reloadDuration(id: WeaponId) {
+    return weapons[id].reload * (this.has('loader') ? 0.7 : 1);
   }
 
   tickGun(gun: Gun, dt: number) {

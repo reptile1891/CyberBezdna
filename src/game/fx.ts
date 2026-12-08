@@ -106,12 +106,7 @@ export class Effects {
     this.add(point, 'orb', color, duration, 1.3, 0.5);
   }
 
-  wreck(point: Point, angle: number, frame: string, color: number, heavy: boolean) {
-    const wreck = this.add(point, frame, 0x747c94, heavy ? 0.62 : 0.36, 1, 0.76, false, 'actors');
-    if (wreck) {
-      wreck.sprite.setRotation(angle).setDepth(8);
-      wreck.turn = heavy ? 0.45 : 1.2;
-    }
+  wreck(point: Point, angle: number, color: number, heavy: boolean) {
     this.add(point, 'flash-plasma', color, 0.24, heavy ? 1.1 : 0.75, heavy ? 2.7 : 1.35);
     this.ring(point, color, heavy ? 42 : 22);
     this.burst(point, color, heavy ? 19 : 10, heavy ? 125 : 96);
