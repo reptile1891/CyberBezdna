@@ -1,3 +1,4 @@
+import { dataEvents } from './data/necropolis-events';
 import { rotEvents } from './data/rot-events';
 import { ironEvents } from './data/iron-events';
 import { slumEvents } from './data/slum-events';
@@ -34,11 +35,11 @@ function shuffled<T>(items: readonly T[], random: () => number) {
 export function planEvents(metro: Metro): ExpeditionEvent[] {
   const random = randomFrom(metro.seed ^ 0x3e31f43b);
   const rooms = shuffled(metro.rooms.filter(room => room.kind === 'combat' && !room.relay && !room.safe), random);
-  const count = { metro: 3, slums: 5, iron: 6, rot: EVENTS_PER_DIVE }[metro.biome];
-  if ((metro.biome === 'iron' || metro.biome === 'rot') && rooms.length < count) {
+  const count = { metro: 3, slums: 5, iron: 6, rot: EVENTS_PER_DIVE, data: EVENTS_PER_DIVE }[metro.biome];
+  if ((metro.biome === 'iron' || metro.biome === 'rot' || metro.biome === 'data') && rooms.length < count) {
     rooms.push(...metro.relays.slice(0, count - rooms.length));
   }
-  const pool = metro.biome === 'metro' ? Object.keys(metroEvents) : Object.keys(metro.biome === 'rot' ? rotEvents : metro.biome === 'iron' ? ironEvents : slumEvents);
+  const pool = metro.biome === 'metro' ? Object.keys(metroEvents) : Object.keys(metro.biome === 'data' ? dataEvents : metro.biome === 'rot' ? rotEvents : metro.biome === 'iron' ? ironEvents : slumEvents);
   const ids = shuffled(pool as EventId[], random);
   return rooms.slice(0, count).map((room, index) => {
     const id = ids[index];

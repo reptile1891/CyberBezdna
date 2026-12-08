@@ -5,6 +5,7 @@ import { livingArms } from './data/rot-gear';
 import { cyberProfile } from './cybernetics';
 import type { Gang } from './data/slum-gear';
 import { blocked, canSee } from './motion';
+import { solid, TILE, Tile } from './world';
 import type { Metro, Point } from './world';
 
 export interface Gun { id: WeaponId; rounds: number; ready: number; reloadAt: number; heat: number }
@@ -15,11 +16,13 @@ export interface Target extends Point {
   radius: number;
   slowUntil: number;
   weakenedUntil?: number;
+  silencedUntil?: number;
+  boostUntil?: number;
   gang?: Gang;
 }
 
 export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity' | 'plasma' | 'support' | 'melee' | 'rival' | 'machine' | 'magnetic' | 'beam' | 'biotic' | 'acid' | 'bone';
-export type FieldPayload = Extract<WeaponPayload, 'gravity' | 'magnetic' | 'plasma' | 'acid'>;
+export type FieldPayload = Extract<WeaponPayload, 'gravity' | 'magnetic' | 'plasma' | 'acid' | 'horizon'>;
 
 export interface ShotSpec {
   angle: number;
@@ -33,7 +36,10 @@ export interface ShotSpec {
   large?: boolean;
   payload?: WeaponPayload;
   biotic?: boolean;
-  flight?: 'homing' | 'return';
+  flight?: 'homing' | 'return' | 'zigzag';
+  phase?: number;
+  bend?: number;
+  turnAt?: number;
   returning?: boolean;
   gang?: Gang;
   secondary?: 'echo' | 'support';
@@ -53,7 +59,10 @@ interface Projectile extends Point {
   radius: number;
   payload?: WeaponPayload;
   biotic?: boolean;
-  flight?: 'homing' | 'return';
+  flight?: 'homing' | 'return' | 'zigzag';
+  phase?: number;
+  bend?: number;
+  turnAt?: number;
   returning?: boolean;
   gang?: Gang;
   secondary?: 'echo' | 'support';
@@ -65,6 +74,7 @@ interface ProjectileHandlers {
   hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary'], rival?: boolean, biotic?: boolean) => void;
   hurt: (amount: number, payload?: WeaponPayload) => void;
   cell: (x: number, y: number, damage: number) => boolean;
+  lure: () => Point | undefined;
   impact: (x: number, y: number, tint: number) => void;
   field: (point: Point, payload: FieldPayload, hostile: boolean) => void;
 }
@@ -103,10 +113,13 @@ export class Projectiles {
     shot.payload = spec.payload;
     shot.biotic = spec.biotic;
     shot.flight = spec.flight;
+    shot.phase = spec.phase;
+    shot.bend = spec.bend ?? (spec.flight === 'zigzag' ? -.53 : undefined);
+    shot.turnAt = spec.turnAt ?? (spec.flight === 'zigzag' ? spec.range - 46 : undefined);
     shot.returning = spec.returning;
     shot.gang = spec.gang;
     shot.secondary = spec.secondary;
-    const frame = spec.hostile ? 'hostile' : spec.flight === 'return' ? 'orb' : (shot.payload === 'plasma' || shot.payload === 'acid') ? 'hotbolt' : (shot.payload === 'gravity' || shot.payload === 'magnetic') ? 'orb' :
+    const frame = spec.hostile ? 'hostile' : spec.flight === 'return' ? 'orb' : (shot.payload === 'plasma' || shot.payload === 'acid') ? 'hotbolt' : (shot.payload === 'gravity' || shot.payload === 'magnetic' || shot.payload === 'horizon') ? 'orb' :
       spec.large ? 'beam-dart' : 'slug';
     shot.sprite.setTexture('effects', frame).setDepth(spec.hostile ? 17 : 14)
       .setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
@@ -125,7 +138,7 @@ export class Projectiles {
         angle: Math.atan2(shot.vy, shot.vx), speed: Math.hypot(shot.vx, shot.vy), range: shot.left,
         damage: shot.damage, pierce: shot.pierce, bounce: shot.bounce, tint: shot.tint,
         hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, biotic: shot.biotic, secondary: shot.secondary,
-        flight: shot.flight, returning: shot.returning, gang: shot.gang
+        flight: shot.flight, phase: shot.phase, bend: shot.bend, turnAt: shot.turnAt, returning: shot.returning, gang: shot.gang
       })?.hit.push(...shot.hit);
     }
   }
@@ -137,7 +150,7 @@ export class Projectiles {
     shot.sprite.setVisible(false);
     if (resolvePayload) {
       const payload = shot.payload;
-      if (payload === 'gravity' || payload === 'magnetic' || payload === 'plasma' || payload === 'acid') {
+      if (payload === 'gravity' || payload === 'magnetic' || payload === 'plasma' || payload === 'acid' || payload === 'horizon') {
         this.handlers.field(shot, payload, shot.hostile);
       } else if (payload === 'hydra' && !shot.secondary) {
         const angle = Math.atan2(shot.vy, shot.vx);
@@ -155,6 +168,12 @@ export class Projectiles {
     if (!shot.flight) return;
     if (shot.flight === 'return' && !shot.returning && shot.left <= 180) this.beginReturn(shot);
     const angle = Math.atan2(shot.vy, shot.vx);
+    if (shot.flight === 'zigzag' && shot.turnAt !== undefined && shot.left <= shot.turnAt) {
+      this.turn(shot, angle + (shot.bend ?? -.53));
+      shot.bend = (shot.bend ?? -.53) < 0 ? 1.06 : -1.06;
+      shot.turnAt -= 53;
+      return;
+    }
     let goal: Point | undefined = shot.returning ? player : undefined;
     if (shot.flight === 'homing') {
       let range = 155;
@@ -179,6 +198,46 @@ export class Projectiles {
     shot.sprite.setRotation(next);
   }
 
+  private turn(shot: Projectile, angle: number, scale = 1) {
+    const speed = Math.hypot(shot.vx, shot.vy) * scale;
+    shot.vx = Math.cos(angle) * speed;
+    shot.vy = Math.sin(angle) * speed;
+    shot.sprite.setRotation(angle);
+  }
+
+  private phaseThrough(metro: Metro, x: number, y: number) {
+    let cover = false;
+    for (const ox of [-1, 1]) for (const oy of [-1, 1]) {
+      const tile = metro.tiles[Math.floor((y + oy) / TILE)]?.[Math.floor((x + ox) / TILE)] ?? Tile.Void;
+      if (tile === Tile.Block) cover = true;
+      else if (solid(tile)) return false;
+    }
+    return cover;
+  }
+
+  slowNear(point: Point) {
+    for (const shot of this.flying) {
+      if (shot.hostile && Math.hypot(shot.x - point.x, shot.y - point.y) < 91) {
+        const speed = Math.hypot(shot.vx, shot.vy);
+        if (speed > 76) this.turn(shot, Math.atan2(shot.vy, shot.vx), Math.max(.56, 76 / speed));
+      }
+    }
+  }
+
+  reflectNear(point: Point, radius: number) {
+    const near = [...this.flying].filter(shot => shot.hostile && Math.hypot(shot.x - point.x, shot.y - point.y) < radius)
+      .sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y));
+    for (const shot of near.slice(0, 4)) {
+      this.turn(shot, Math.atan2(shot.y - point.y, shot.x - point.x), 1.3);
+      shot.hostile = false;
+      shot.gang = undefined;
+      shot.payload = undefined;
+      shot.left = Math.min(205, shot.left);
+      shot.hit.length = 0;
+      shot.sprite.setTexture('effects', 'beam-dart').setTint(0xaaefff).setDepth(14);
+    }
+  }
+
   private beginReturn(shot: Projectile) {
     shot.returning = true;
     shot.left = Math.max(180, shot.left);
@@ -187,6 +246,7 @@ export class Projectiles {
   }
 
   update(metro: Metro, player: Point, targets: readonly Target[], dt: number) {
+    const lure = this.handlers.lure();
     for (const shot of this.flying) {
       const px = shot.x - player.x, py = shot.y - player.y;
       const playerGap = px * px + py * py;
@@ -207,7 +267,10 @@ export class Projectiles {
           this.remove(shot);
           break;
         }
-        if (blocked(metro, nextX, nextY, 1)) {
+        const terrain = blocked(metro, nextX, nextY, 1);
+        const phase = terrain && (shot.phase ?? 0) > 0 && this.phaseThrough(metro, nextX, nextY);
+        if (phase) shot.phase = Math.max(0, shot.phase! - speed * stepTime);
+        if (terrain && !phase) {
           this.handlers.impact(shot.x, shot.y, shot.tint);
           if (shot.bounce <= 0) {
             if (shot.flight === 'return' && !shot.returning) this.beginReturn(shot);
@@ -219,12 +282,17 @@ export class Projectiles {
           if (wallX || !wallY) shot.vx *= -1;
           if (wallY || !wallX) shot.vy *= -1;
           shot.bounce--;
+          if (shot.flight === 'zigzag') shot.bend = -(shot.bend ?? -.53);
           shot.sprite.setRotation(Math.atan2(shot.vy, shot.vx));
           continue;
         }
         shot.x = nextX;
         shot.y = nextY;
         if (shot.hostile) {
+          if (lure && Math.hypot(shot.x - lure.x, shot.y - lure.y) < 11) {
+            this.remove(shot, false);
+            break;
+          }
           const dx = shot.x - player.x, dy = shot.y - player.y;
           const radius = 7 + shot.radius;
           if (dx * dx + dy * dy <= radius * radius) {
@@ -240,6 +308,15 @@ export class Projectiles {
           if (dx * dx + dy * dy > radius * radius || shot.hit.includes(target.id)) continue;
           this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload, shot.secondary, shot.hostile, shot.biotic);
           shot.hit.push(target.id);
+          if (shot.payload === 'recursive' && !shot.secondary) {
+            const next = targets.find(other => other.hp > 0 && !shot.hit.includes(other.id) &&
+              Math.hypot(other.x - shot.x, other.y - shot.y) < 164 && canSee(metro, shot, other));
+            if (next) {
+              const angle = Math.atan2(next.y - shot.y, next.x - shot.x);
+              this.spawn(shot, { angle, speed: 467, range: 170, damage: Math.ceil(shot.damage * .62),
+                tint: 0xe7a1ff, flight: 'homing', secondary: 'echo' })?.hit.push(...shot.hit);
+            }
+          }
           if (shot.pierce > 0) shot.pierce--;
           else if (shot.flight === 'return' && !shot.returning) {
             this.beginReturn(shot);
@@ -277,6 +354,8 @@ interface CombatEvents {
   reload: { gun: Gun };
 }
 
+type DelayedShot = { at: number; origin: Point; spec: ShotSpec };
+
 interface Drone { slot: number; next: number; shots: number; damage: number }
 
 export interface CombatCheckpoint {
@@ -290,6 +369,12 @@ export interface CombatCheckpoint {
   siphonAt?: number;
   regenAt?: number;
   scarAt?: number;
+  mutedUntil?: number;
+  counterAt?: number;
+  echoCharged?: boolean;
+  digitalHits?: number;
+  delayed?: DelayedShot[];
+  lure?: Point & { until: number };
   drones?: Drone[];
 }
 
@@ -303,6 +388,12 @@ export class Combat {
   private siphonAt = 0;
   private regenAt = 0;
   private scarAt = 0;
+  private counterAt = 0;
+  private mutedUntil = 0;
+  private digitalHits = 0;
+  private echoCharged = false;
+  private readonly delayed: DelayedShot[] = [];
+  private hologram?: Point & { until: number };
   private readonly drones: Drone[] = [];
   private readonly listeners: { [K in keyof CombatEvents]: Array<(event: CombatEvents[K]) => void> } = {
     shot: [], hit: [], kill: [], dash: [], damage: [], reload: []
@@ -317,11 +408,14 @@ export class Combat {
     heal: (amount: number) => void;
     damaged: () => boolean;
     position: () => Point;
+    blink: (direction: number) => void;
+    slowShots: (origin: Point) => void;
+    redirectShots: (origin: Point, radius: number) => void;
     infect: (target: Target) => void;
     gravity: (origin: Point) => void;
     field: (origin: Point, type: 'plasma' | 'magnetic' | 'acid') => void;
     trace: (origin: Point, angle: number, range: number) => Point;
-    beam: (start: Point, end: Point, color: number, heavy: boolean) => void;
+    beam: (start: Point, end: Point, color: number, heavy: boolean, damage: number) => void;
     corrode: (target: Target) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
     arc: (from: Point, to: Point) => void;
@@ -329,6 +423,21 @@ export class Combat {
     visible: (from: Point, to: Point) => boolean;
   }) {
     this.on('shot', ({ origin, spec, serial, gun }) => {
+      if (gun === 'echoGun' || (this.techOnline && this.echoCharged)) {
+        this.echoCharged = false;
+        if (this.delayed.length < 4) {
+          const payload = spec.payload === 'recursive' || spec.payload === 'hydra' ? undefined : spec.payload;
+          this.delayed.push({ at: this.time + .24, origin: { ...origin }, spec: {
+            ...spec, payload, damage: Math.ceil(spec.damage * .72), secondary: 'echo', tint: 0xc3ebff
+          } });
+        }
+      }
+      if (!this.techOnline) return;
+      if (this.has('tailcall') && serial % 3 === 0 &&
+          ['prism', 'rail', 'cutter', 'disintegrator'].includes(gun)) {
+        this.hooks.launch(origin, { angle: spec.angle - .24, speed: 424, range: 160, damage: 24,
+          flight: 'homing', tint: 0xd5a7ff, secondary: 'echo' });
+      }
       if (this.cyber.tier && this.has('kilovolt') && serial % 4 === 0 &&
           (gun === 'forge' || gun === 'rail' || gun === 'overloader')) {
         this.hooks.launch(origin, { ...spec, angle: spec.angle - .13, range: 170, damage: 22,
@@ -348,6 +457,8 @@ export class Combat {
     this.on('hit', ({ target, source }) => {
       const mods = this.cyber.modifiers;
       const direct = source === 'shot' || source === 'melee' || source === 'beam' || source === 'biotic' || source === 'bone';
+      if (this.techOnline && this.has('deadPort') && direct && ++this.digitalHits % 5 === 0) this.silence(target, 1.65);
+      if ((source === 'gravity' || source === 'magnetic') && this.has('lensCoil')) target.slowUntil = Math.max(target.slowUntil, this.time + 1.8);
       const feeding = (source === 'biotic' || source === 'bone') && this.has('feeder') ? 2 : 0;
       const healing = (direct || source === 'dash' ? mods.hitHealing : 0) + feeding;
       if (healing && this.time >= this.siphonAt) {
@@ -361,7 +472,7 @@ export class Combat {
       if (source === 'magnetic' && this.has('induction')) target.slowUntil = Math.max(target.slowUntil, this.time + 1.5);
       if (direct && this.has('frost')) target.slowUntil = this.time + 1.7;
       if (direct && mods.nanites && ++this.hitSerial % 4 === 0) this.hooks.infect(target);
-      const chain = (direct ? mods.chain : 0) + (source === 'dash' && this.has('arcBoots') ? 1 : 0) +
+      const chain = (direct && this.techOnline ? mods.chain : 0) + (source === 'dash' && this.has('arcBoots') ? 1 : 0) +
         ((source === 'melee' || source === 'bone') && this.has('ionFangs') ? 2 : 0) +
         (source === 'magnetic' && this.has('induction') ? 1 : 0);
       if (!chain) return;
@@ -374,6 +485,8 @@ export class Combat {
       }
     });
     this.on('kill', ({ target, source, infected }) => {
+      if ((target.silencedUntil ?? 0) > this.time && this.has('cacheArmor')) this.repairArmor(5);
+      if (this.cyber.tier && this.has('paradox')) this.changeHeat(-8);
       if (infected && this.has('bloodMesh')) this.hooks.heal(5);
       if (infected && this.has('broodSkin')) this.deployDrones(1, 2);
       if ((source === 'acid' || source === 'infection') && this.has('mycoArmor')) this.repairArmor(5);
@@ -389,12 +502,22 @@ export class Combat {
     });
     this.on('damage', ({ amount }) => {
       this.regenAt = this.time + 5;
+      if (this.techOnline && this.has('counterProcess') && this.time >= this.counterAt) {
+        this.counterAt = this.time + 3;
+        const origin = this.hooks.position();
+        this.hooks.burst(origin, 67, 0xb9aafa, 'emp');
+        for (const target of this.hooks.targets()) {
+          if (target.hp > 0 && Math.hypot(origin.x - target.x, origin.y - target.y) < 67 && this.hooks.visible(origin, target)) this.silence(target, 1.7);
+        }
+      }
       if (amount >= 16 && this.has('scarTissue') && this.time >= this.scarAt) {
         this.scarAt = this.time + 4;
         this.repairArmor(5);
       }
     });
     this.on('reload', () => {
+      if (this.techOnline && this.has('delayCartridge')) this.echoCharged = true;
+      if (this.techOnline && this.has('gravSeed')) this.hooks.gravity(this.hooks.position());
       if (this.has('shedMembrane') && this.temperature >= 24) {
         this.changeHeat(-20);
         this.hooks.field(this.hooks.position(), 'acid');
@@ -427,6 +550,27 @@ export class Combat {
   get profile() { return this.cyber; }
   get heat() { return this.temperature; }
   get armor() { return this.plating; }
+  get techOnline() { return this.time >= this.mutedUntil; }
+  get lure() { return this.hologram && this.hologram.until > this.time ? this.hologram : undefined; }
+
+  clearLure() { this.hologram = undefined; }
+
+  damp(seconds: number) {
+    if (this.has('quietKernel')) return false;
+    const fresh = this.techOnline;
+    this.mutedUntil = Math.max(this.mutedUntil, this.time + seconds);
+    return fresh;
+  }
+
+  silence(target: Target, duration = 2.3) {
+    target.silencedUntil = Math.max(target.silencedUntil ?? 0, this.time + duration + (this.has('deadPort') ? .65 : 0));
+  }
+
+  onCapture() {
+    if (!this.has('watchdog')) return false;
+    this.repairArmor(8);
+    return true;
+  }
   changeHeat(amount: number) { this.temperature = Phaser.Math.Clamp(this.temperature + amount, 0, 100); }
   absorb(amount: number) {
     const blocked = Math.min(amount, this.plating);
@@ -460,6 +604,11 @@ export class Combat {
 
   startDash(origin: Point, angle: number) {
     this.rammed.clear();
+    if (this.techOnline) {
+      if (this.has('mirrorGhost')) this.hologram = { ...origin, until: this.time + 1.5 };
+      if (this.has('slowClock')) this.hooks.slowShots(origin);
+      if (this.has('skipFrame')) this.hooks.blink(angle);
+    }
     if (this.has('rootStep')) this.hooks.field(origin, 'acid');
     if (this.has('heatValve')) {
       if (this.temperature >= 18) this.hooks.field(origin, 'plasma');
@@ -484,6 +633,12 @@ export class Combat {
   }
 
   tickSupport(player: Point, dt: number) {
+    for (let i = this.delayed.length - 1; i >= 0; i--) {
+      const shot = this.delayed[i];
+      if (shot.at > this.time) continue;
+      this.delayed.splice(i, 1);
+      if (Math.hypot(shot.origin.x - player.x, shot.origin.y - player.y) < 180) this.hooks.launch(shot.origin, shot.spec);
+    }
     this.temperature = Math.max(0, this.temperature - (11 + this.cyber.modifiers.cooling) * dt);
     if (this.has('regenVein') && this.time >= Math.max(5, this.regenAt) && this.hooks.damaged()) {
       this.regenAt = this.time + 1;
@@ -508,7 +663,10 @@ export class Combat {
     return {
       implants: [...this.installed], serial: this.serial, rammed: [...this.rammed],
       calibrated: this.calibrated, heat: this.temperature, armor: this.plating, hitSerial: this.hitSerial,
-      siphonAt: this.siphonAt, regenAt: this.regenAt, scarAt: this.scarAt, drones: this.drones.map(drone => ({ ...drone }))
+      siphonAt: this.siphonAt, regenAt: this.regenAt, scarAt: this.scarAt, drones: this.drones.map(drone => ({ ...drone })),
+      mutedUntil: this.mutedUntil, counterAt: this.counterAt, digitalHits: this.digitalHits,
+      echoCharged: this.echoCharged, delayed: this.delayed.map(shot => ({ at: shot.at, origin: { ...shot.origin }, spec: { ...shot.spec } })),
+      lure: this.lure && { ...this.lure }
     };
   }
 
@@ -523,6 +681,12 @@ export class Combat {
     this.siphonAt = saved.siphonAt ?? 0;
     this.regenAt = saved.regenAt ?? 0;
     this.scarAt = saved.scarAt ?? 0;
+    this.mutedUntil = saved.mutedUntil ?? 0;
+    this.counterAt = saved.counterAt ?? 0;
+    this.digitalHits = saved.digitalHits ?? 0;
+    this.echoCharged = saved.echoCharged ?? false;
+    this.delayed.push(...(saved.delayed ?? []));
+    this.hologram = saved.lure;
     this.drones.push(...(saved.drones ?? []).map(drone => ({ ...drone })));
     this.cyber = cyberProfile(this.installed, this.calibrated);
   }
@@ -572,9 +736,16 @@ export class Combat {
       range: def.range, tint: def.tint,
       bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
       flight: 'flight' in def ? def.flight : undefined,
+      phase: 'phase' in def ? def.phase : undefined,
       large: gun.id === 'forge' || gun.id === 'magnetar' || gun.id === 'overloader' || gun.id === 'rift' || gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined, biotic: livingArms(gun.id)
     };
+    if (this.techOnline && this.has('phaseSights') && (this.serial + 1) % 3 === 0) spec.phase = Math.max(spec.phase ?? 0, 26);
+    if (gun.id === 'protocol' && this.techOnline) {
+      if (this.cyber.tier) { spec.phase = Math.max(spec.phase ?? 0, 28); spec.tint = 0xdeaeff; }
+      else if (this.cyber.modifiers.fieldPull || this.cyber.modifiers.fields || this.has('gravSeed')) spec.payload = 'magnetic';
+      else if (this.cyber.modifiers.chain || this.has('deadPort')) spec.payload = 'silence';
+    }
     if (gun.id === 'symbiont') {
       const count = [...this.installed].filter(id => implants[id].family === 'Бионика').length;
       spec.damage += Math.min(20, count * 4);
@@ -590,9 +761,9 @@ export class Combat {
       }
       if (tier === 3) this.hooks.launch(origin, { ...spec, angle: angle + .14, damage: Math.floor(spec.damage * .62), secondary: 'echo' });
     }
-    const beam = gun.id === 'rail' || gun.id === 'cutter';
+    const beam = gun.id === 'rail' || gun.id === 'cutter' || gun.id === 'disintegrator';
     if (beam) {
-      const heavy = gun.id === 'rail';
+      const heavy = gun.id !== 'cutter';
       if (!heavy) this.changeHeat(2.4);
       const end = this.hooks.trace(origin, angle, spec.range);
       const dx = Math.cos(angle), dy = Math.sin(angle);
@@ -606,9 +777,12 @@ export class Combat {
       const hit = seen.slice(0, pierced + 1);
       const last = hit[hit.length - 1];
       const tip = last && hit.length === pierced + 1 && last.along < reach && !heavy ? last.target : end;
-      this.hooks.beam(origin, tip, def.tint, heavy);
-      for (const { target } of hit) this.hooks.damage(target, spec.damage, heavy ? 'shot' : 'beam');
-      if (heavy && hit.length) {
+      this.hooks.beam(origin, tip, def.tint, heavy, spec.damage);
+      for (const { target } of hit) {
+        if (gun.id === 'disintegrator') target.weakenedUntil = Math.max(target.weakenedUntil ?? 0, this.time + 2.4);
+        this.hooks.damage(target, spec.damage, gun.id === 'rail' ? 'shot' : 'beam');
+      }
+      if (gun.id === 'rail' && hit.length) {
         const from = hit[0].target;
         const extended = this.has('lanceCoil');
         const neighbor = this.hooks.targets().filter(other => other !== from && other.hp > 0 &&
@@ -662,6 +836,7 @@ export class Combat {
     const boosted = this.has('overdrive');
     const radius = experimental ? 120 : boosted ? 105 : 72;
     this.hooks.burst(origin, radius, 0x00e5ff, 'emp');
+    if (this.techOnline && this.has('returnPacket')) this.hooks.redirectShots(origin, radius);
     this.area(origin, radius, (experimental ? 96 : boosted ? 64 : 32) + mods.abilityDamage, 'ability');
     if (mods.fields) this.hooks.gravity(origin);
     if (this.cyber.tier && this.has('furnace')) {

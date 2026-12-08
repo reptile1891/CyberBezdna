@@ -1,3 +1,4 @@
+import { dataPlans } from './data/necropolis-rooms';
 import type { BiomeId } from './biomes';
 import { rotPlans } from './data/rot-rooms';
 import { ironPlans } from './data/iron-rooms';
@@ -109,6 +110,8 @@ function roomDistances(links: Map<number, number[]>, start: number) {
 
 export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
   const slums = biome === 'slums';
+  const data = biome === 'data';
+  if (data) seed = (seed ^ 0x924df03c) >>> 0;
   const rot = biome === 'rot';
   if (rot) seed = (seed ^ 0x7d4079a1) >>> 0;
   const iron = biome === 'iron';
@@ -147,7 +150,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
   cells.get(parent)!.push(secretCell);
   distances.set(secretCell, distances.get(parent)! + 1);
 
-  const templates = shuffle((rot ? rotPlans : iron ? ironPlans : slums ? slumPlans : plans).map((_, index) => index), random);
+  const templates = shuffle((data ? dataPlans : rot ? rotPlans : iron ? ironPlans : slums ? slumPlans : plans).map((_, index) => index), random);
   let combatIndex = 0;
   const rooms = [...cells].map(([cell, neighbors]): Room => {
     const gx = cell % GRID;
@@ -155,14 +158,14 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
     const kind = cell === start ? 'entry' : cell === bossCell ? 'boss' : cell === secretCell ? 'secret' : 'combat';
     const style = kind === 'combat' ? templates[combatIndex++] : kind === 'boss' ? 0 : kind === 'secret' ? 7 : 6;
     const plan = plans[style % plans.length];
-    const street = rot ? rotPlans[style] : iron ? ironPlans[style] : slums ? slumPlans[style] : undefined;
+    const street = data ? dataPlans[style] : rot ? rotPlans[style] : iron ? ironPlans[style] : slums ? slumPlans[style] : undefined;
     const room: Room = {
       id: cell, gx, gy, x: 1 + gx * SECTOR_W + Math.floor(SECTOR_W / 2),
       y: 1 + gy * SECTOR_H + Math.floor(SECTOR_H / 2),
       width: kind === 'boss' ? 21 : street?.w ?? plan.w, height: kind === 'boss' ? 15 : street?.h ?? plan.h,
-      name: kind === 'entry' ? (rot ? 'Карантинный спуск' : iron ? 'Грузовой спуск' : slums ? 'Затопленный спуск' : 'Шлюз экспедиции') :
-        kind === 'boss' ? (rot ? 'Ложе MATRIARCH-07' : iron ? 'Ядро ARCHITECT-01' : slums ? 'Операционная Мясника' : 'Пост WARDEN-09') :
-        kind === 'secret' ? (rot ? 'Мёртвый холодильник' : iron ? 'Запас реактора' : slums ? 'Запечатанный тайник' : 'Архив Смотрителя') : street?.name ?? plan.name,
+      name: kind === 'entry' ? (data ? 'Порт нижнего спуска' : rot ? 'Карантинный спуск' : iron ? 'Грузовой спуск' : slums ? 'Затопленный спуск' : 'Шлюз экспедиции') :
+        kind === 'boss' ? (data ? 'Платформа ХОРА' : rot ? 'Ложе MATRIARCH-07' : iron ? 'Ядро ARCHITECT-01' : slums ? 'Операционная Мясника' : 'Пост WARDEN-09') :
+        kind === 'secret' ? (data ? 'Цифровой склеп' : rot ? 'Мёртвый холодильник' : iron ? 'Запас реактора' : slums ? 'Запечатанный тайник' : 'Архив Смотрителя') : street?.name ?? plan.name,
       kind, style, distance: distances.get(cell)!, neighbors, spawns: [],
       cleared: kind === 'entry' || kind === 'secret', discovered: kind === 'entry'
     };
@@ -176,7 +179,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
           const variant = tileNoise();
           tiles[room.y + dy][room.x + dx] = Math.abs(dx) === halfW - 1 ? Tile.Cable :
             iron && (Math.abs(dy) === 2 || Math.abs(dy) === halfH - 1) ? Tile.Stripe :
-            rot && variant < .08 ? Tile.Cable : variant < 0.13 ? Tile.Plate : variant < 0.19 ? Tile.Grate : Tile.Panel;
+            (rot || data) && variant < (data ? .19 : .08) ? Tile.Cable : variant < 0.13 ? Tile.Plate : variant < 0.19 ? Tile.Grate : Tile.Panel;
           continue;
         }
         const axis = plan.floor === Tile.TrackY || plan.floor === Tile.Cable ? dx : dy;
@@ -200,7 +203,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
       }
     }
     const positions = [[-4, -3], [0, -4], [4, -3], [-4, 3], [0, 4], [4, 3], [-5, 0], [5, 0]];
-    if (rot || iron || slums) positions.push([-6, 1], [6, -1], [1, -5], [-1, 5], [-2, 4], [2, -4]);
+    if (data || rot || iron || slums) positions.push([-6, 1], [6, -1], [1, -5], [-1, 5], [-2, 4], [2, -4]);
     room.spawns = shuffle(positions.filter(([dx, dy]) => !solid(tiles[room.y + dy][room.x + dx])), random)
       .map(([dx, dy]) => center({ x: room.x + dx, y: room.y + dy }));
     return room;

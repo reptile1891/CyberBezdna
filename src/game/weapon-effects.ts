@@ -11,7 +11,7 @@ interface Infection {
   spores?: boolean;
 }
 
-interface Well extends Point { left: number; radius?: number; damage?: number; pull?: number; magnetic?: boolean }
+interface Well extends Point { left: number; radius?: number; damage?: number; pull?: number; magnetic?: boolean; horizon?: boolean }
 interface Plasma extends Point { left: number; nextTick: number; acid?: boolean; seeded?: boolean }
 
 export interface WeaponEffectsCheckpoint {
@@ -95,14 +95,15 @@ export class WeaponEffects {
   }
 
   field(point: Point, payload: FieldPayload) {
-    if (payload === 'gravity' || payload === 'magnetic') {
+    if (payload === 'gravity' || payload === 'magnetic' || payload === 'horizon') {
       if (this.wells.length >= MAX_WELLS) return;
       const mods = this.hooks.modifiers();
       const magnetic = payload === 'magnetic';
-      const duration = magnetic ? .68 : WELL_DURATION;
-      const radius = (magnetic ? 59 : WELL_RADIUS) + mods.fieldRadius;
-      this.wells.push({ x: point.x, y: point.y, left: duration, radius, magnetic,
-        damage: (magnetic ? 13 : 25) + mods.fieldDamage, pull: (magnetic ? 1.75 : 1) + mods.fieldPull / 100 });
+      const horizon = payload === 'horizon';
+      const duration = magnetic ? .68 : horizon ? .52 : WELL_DURATION;
+      const radius = (magnetic ? 59 : horizon ? 53 : WELL_RADIUS) + mods.fieldRadius;
+      this.wells.push({ x: point.x, y: point.y, left: duration, radius, magnetic, horizon,
+        damage: (magnetic ? 13 : horizon ? 44 : 25) + mods.fieldDamage, pull: (magnetic ? 1.75 : horizon ? 2.6 : 1) + mods.fieldPull / 100 });
       this.hooks.field(point, radius, duration, payload);
     } else {
       if (this.plasma.length >= MAX_PLASMA) return;
@@ -175,7 +176,7 @@ export class WeaponEffects {
     for (const item of saved.infections) this.infections.set(item.enemyId, { ...item });
     for (const item of saved.wells) {
       this.wells.push({ ...item });
-      this.hooks.field(item, item.radius ?? WELL_RADIUS, item.left, item.magnetic ? 'magnetic' : 'gravity');
+      this.hooks.field(item, item.radius ?? WELL_RADIUS, item.left, item.horizon ? 'horizon' : item.magnetic ? 'magnetic' : 'gravity');
     }
     for (const item of saved.plasma ?? []) {
       this.plasma.push({ ...item });

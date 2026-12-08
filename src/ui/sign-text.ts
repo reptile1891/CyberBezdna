@@ -23,7 +23,12 @@ const russian = {
   'rot-sign-quarantine': 'КАРАНТИН',
   'rot-sign-nest': 'СИГНАЛ 07',
   'rot-sign-flood': 'НАСОС НЕИСПРАВЕН',
-  'rot-sign-core': 'ЛОЖЕ МАТЕРИ'
+  'rot-sign-core': 'ЛОЖЕ МАТЕРИ',
+  'data-sign-server': 'ВЫЧИСЛИТЕЛЬНЫЙ ЗАЛ',
+  'data-sign-archive': 'АРХИВ ЛИЧНОСТЕЙ',
+  'data-sign-coolant': 'ОХЛАЖДЕНИЕ',
+  'data-sign-link': 'УЗЕЛ СВЯЗИ',
+  'data-sign-chorus': 'ПЛАТФОРМА ХОРА'
 } as const;
 
 export type SignId = keyof typeof russian;

@@ -99,7 +99,30 @@
     "implant-softShell": {"frame": {"x": 1, "y": 376, "w": 15, "h": 15}},
     "implant-boneLatch": {"frame": {"x": 18, "y": 376, "w": 15, "h": 15}},
     "implant-adrenalSac": {"frame": {"x": 35, "y": 376, "w": 15, "h": 15}},
-    "implant-shedMembrane": {"frame": {"x": 52, "y": 376, "w": 15, "h": 15}}
+    "implant-shedMembrane": {"frame": {"x": 52, "y": 376, "w": 15, "h": 15}},
+    "phaser": {"frame": {"x": 1, "y": 403, "w": 44, "h": 24}},
+    "zero": {"frame": {"x": 48, "y": 403, "w": 44, "h": 24}},
+    "recursion": {"frame": {"x": 95, "y": 403, "w": 44, "h": 24}},
+    "glitchGun": {"frame": {"x": 142, "y": 403, "w": 44, "h": 24}},
+    "horizon": {"frame": {"x": 1, "y": 428, "w": 44, "h": 24}},
+    "echoGun": {"frame": {"x": 48, "y": 428, "w": 44, "h": 24}},
+    "disintegrator": {"frame": {"x": 95, "y": 428, "w": 44, "h": 24}},
+    "protocol": {"frame": {"x": 142, "y": 428, "w": 44, "h": 24}},
+    "implant-skipFrame": {"frame": {"x": 1, "y": 454, "w": 15, "h": 15}},
+    "implant-mirrorGhost": {"frame": {"x": 18, "y": 454, "w": 15, "h": 15}},
+    "implant-delayCartridge": {"frame": {"x": 35, "y": 454, "w": 15, "h": 15}},
+    "implant-slowClock": {"frame": {"x": 52, "y": 454, "w": 15, "h": 15}},
+    "implant-returnPacket": {"frame": {"x": 69, "y": 454, "w": 15, "h": 15}},
+    "implant-gravSeed": {"frame": {"x": 86, "y": 454, "w": 15, "h": 15}},
+    "implant-deadPort": {"frame": {"x": 103, "y": 454, "w": 15, "h": 15}},
+    "implant-cacheArmor": {"frame": {"x": 120, "y": 454, "w": 15, "h": 15}},
+    "implant-phaseSights": {"frame": {"x": 137, "y": 454, "w": 15, "h": 15}},
+    "implant-tailcall": {"frame": {"x": 154, "y": 454, "w": 15, "h": 15}},
+    "implant-paradox": {"frame": {"x": 171, "y": 454, "w": 15, "h": 15}},
+    "implant-counterProcess": {"frame": {"x": 1, "y": 470, "w": 15, "h": 15}},
+    "implant-quietKernel": {"frame": {"x": 18, "y": 470, "w": 15, "h": 15}},
+    "implant-watchdog": {"frame": {"x": 35, "y": 470, "w": 15, "h": 15}},
+    "implant-lensCoil": {"frame": {"x": 52, "y": 470, "w": 15, "h": 15}}
   },
-  "meta": {"size": {"w": 190, "h": 400}}
+  "meta": {"size": {"w": 190, "h": 495}}
 }

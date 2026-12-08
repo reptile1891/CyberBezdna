@@ -1,3 +1,4 @@
+import { dataWeapons, dataImplants } from './data/necropolis-gear';
 import { rotWeapons, rotImplants } from './data/rot-gear';
 import type { BiomeId } from './biomes';
 import { ironWeapons, ironImplants } from './data/iron-gear';
@@ -37,10 +38,10 @@ function pick<T>(items: readonly T[], random: () => number) {
 
 export function makeStock(seed: number, roomId: number, rotation: number, previousWeapon?: WeaponId, biome: BiomeId = 'metro'): MerchantOffer[] {
   const random = randomFrom(seed ^ Math.imul(roomId + 1, 0x6da7155d) ^ Math.imul(rotation + 1, 0x7d46821));
-  const local = (id: string, iron: object, slums: object, rot: object) => biome === 'rot' ? Object.hasOwn(rot, id) : biome === 'iron' ? Object.hasOwn(iron, id) :
-    biome === 'slums' ? Object.hasOwn(slums, id) : !Object.hasOwn(iron, id) && !Object.hasOwn(slums, id) && !Object.hasOwn(rot, id);
-  const weapon = pick(arms.filter(id => id !== previousWeapon && local(id, ironWeapons, slumWeapons, rotWeapons)), random);
-  const implant = pick(implantIds.filter(id => local(id, ironImplants, slumImplants, rotImplants)), random);
+  const local = (id: string, iron: object, slums: object, rot: object, data: object) => biome === 'data' ? Object.hasOwn(data, id) : biome === 'rot' ? Object.hasOwn(rot, id) : biome === 'iron' ? Object.hasOwn(iron, id) :
+    biome === 'slums' ? Object.hasOwn(slums, id) : !Object.hasOwn(iron, id) && !Object.hasOwn(slums, id) && !Object.hasOwn(rot, id) && !Object.hasOwn(data, id);
+  const weapon = pick(arms.filter(id => id !== previousWeapon && local(id, ironWeapons, slumWeapons, rotWeapons, dataWeapons)), random);
+  const implant = pick(implantIds.filter(id => local(id, ironImplants, slumImplants, rotImplants, dataImplants)), random);
   const item: ConsumableId = random() < 0.5 ? 'medkit' : 'jammer';
   return [
     { kind: 'weapon', id: weapon, price: 34 + Math.floor(random() * 12), sold: false },

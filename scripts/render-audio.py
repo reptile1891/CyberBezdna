@@ -240,6 +240,42 @@ def render_fx():
     add('matriarch-brood', .79, combine((0,.78,tone(.47,126,262,.22,'fm')), (.17,.74,clicks(5,.091,600))),.38,3)
     add('matriarch-phase', .92, combine((0,.90,tone(.71,331,59,.25,'fm')), (.14,.74,report(.70,66,.57,559))),.52,3)
     add('matriarch-break', .97, combine((0,.94,report(.76,60,.75,455)), (.18,.82,grain(.87,280,6300,.37)), (.40,.80,tone(.85,163,40,.35,'drive'))),.62,3)
+    def signal(seconds, start, end, shape):
+        return combine((0,.78,tone(seconds,start,end,seconds*.38,shape,.013)),
+                       (.012,.56,grain(seconds*.72,415,6300,seconds*.23)),
+                       (.061,.25,clicks(3,seconds*.14,start+225)))
+    add('gun-phaser', 0.69, signal(0.24, 743, 259, 'fm'), 0.13, 2)
+    add('gun-zero', 0.67, signal(0.22, 308, 148, 'square'), 0.14, 2)
+    add('gun-recursion', 0.75, signal(0.26, 520, 1014, 'fm'), 0.15, 2)
+    add('gun-glitchGun', 0.74, signal(0.28, 1158, 194, 'metal'), 0.14, 2)
+    add('gun-horizon', 0.87, signal(0.56, 87, 27, 'drive'), 0.21, 3)
+    add('gun-echoGun', 0.69, signal(0.3, 424, 183, 'triangle'), 0.13, 2)
+    add('gun-disintegrator', 0.89, signal(0.46, 1490, 136, 'fm'), 0.21, 3)
+    add('gun-protocol', 0.77, signal(0.31, 553, 312, 'metal'), 0.15, 2)
+    add('data-capture', 0.56, signal(0.44, 437, 824, 'triangle'), 0.27, 2)
+    add('data-warning', 0.59, signal(0.39, 584, 381, 'triangle'), 0.45, 2)
+    add('data-laser', 0.77, signal(0.36, 728, 164, 'fm'), 0.22, 3)
+    add('data-field', 0.64, signal(0.42, 122, 208, 'square'), 0.25, 2)
+    add('data-barrier', 0.64, signal(0.28, 294, 713, 'metal'), 0.24, 2)
+    add('data-relay', 0.55, signal(0.47, 180, 472, 'fm'), 0.31, 1)
+    add('data-projection', 0.59, signal(0.38, 653, 242, 'fm'), 0.31, 1)
+    add('data-shot', 0.61, signal(0.19, 267, 125, 'drive'), 0.12, 1)
+    add('data-ghost', 0.64, signal(0.33, 917, 307, 'fm'), 0.21, 2)
+    add('data-phantom', 0.68, signal(0.28, 181, 64, 'drive'), 0.2, 2)
+    add('data-guard', 0.72, signal(0.28, 124, 58, 'metal'), 0.23, 2)
+    add('data-virus', 0.64, signal(0.35, 565, 806, 'square'), 0.25, 2)
+    add('data-jam', 0.71, signal(0.42, 393, 141, 'fm'), 0.3, 2)
+    add('data-gravity', 0.78, signal(0.51, 107, 39, 'drive'), 0.34, 2)
+    add('data-avatar', 0.76, signal(0.42, 785, 113, 'metal'), 0.25, 2)
+    add('data-voice', 0.65, signal(0.41, 294, 553, 'fm'), 0.27, 2)
+    add('chorus-entry', 0.87, signal(0.92, 177, 49, 'fm'), 0.56, 3)
+    add('chorus-beam', 0.9, signal(0.62, 1170, 114, 'fm'), 0.29, 3)
+    add('chorus-merge', 0.88, signal(0.69, 403, 59, 'metal'), 0.36, 3)
+    add('chorus-copy', 0.76, signal(0.54, 329, 658, 'triangle'), 0.32, 3)
+    add('chorus-pulse', 0.89, signal(0.61, 92, 42, 'drive'), 0.37, 3)
+    add('chorus-phase', 0.93, signal(0.76, 303, 85, 'fm'), 0.54, 3)
+    add('chorus-wind', 0.66, signal(0.68, 88, 341, 'fm'), 0.48, 2)
+    add('chorus-break', 0.97, signal(1.05, 570, 38, 'metal'), 0.66, 3)
     gutter = np.zeros(round(RATE * .076))
     bank = [gutter]
     index = {}
@@ -440,9 +476,53 @@ def render_rot():
         encode('music-rot-'+mood,.82*np.tanh(score*1.6),'96k')
 
 
+def render_data():
+    t = clock(12)
+    ambient = np.zeros((len(t), 2))
+    carrier = .015*np.sin(TAU*62*t)*(1+.31*np.sin(TAU*t/4)) + .007*np.sin(TAU*124*t)
+    ambient += carrier[:,None]
+    ambient += .007*np.column_stack((noise(t,240,2190), noise(t,290,2420)))
+    for i, at in enumerate([.24,2.06,4.23,6.52,8.20,10.31]):
+        side = .54 if i % 2 else -.54
+        place(ambient, at, clicks(5,.082,460+i*103), .073, side, [(.285,.33),(.58,.14)])
+        place(ambient, at+.28, tone(.74,726-42*i,326,.22,'fm',.026), .067, -side, [(.41,.19)])
+    encode('amb-data', .82*np.tanh(ambient*1.6), '72k')
+
+    chords = [(39,[51,54,58,65]),(43,[55,58,62,69]),(38,[50,54,57,65]),(41,[53,56,60,67]),
+              (39,[51,54,58,66]),(36,[48,52,55,62]),(38,[50,53,57,64]),(34,[46,50,53,61])]
+    pulse = combine((0,.83,tone(.27,101,43,.104,'drive')),(.016,.36,grain(.13,740,6710,.056)))
+    glitch = grain(.18,1760,7800,.048,.009)
+    for mood in ['explore','combat','boss']:
+        score = np.zeros((round(16*4*BEAT*RATE),2))
+        intensity = {'explore':.65,'combat':.95,'boss':1.16}[mood]
+        for bar in range(16):
+            root,notes = chords[bar//2]
+            at = bar*4*BEAT
+            if bar%2==0:
+                for voice,note in enumerate(notes):
+                    if mood=='boss' and voice==2: note+=1
+                    place(score,at-.25*BEAT+voice*.055,pad(note,(8.30+voice*.14)*BEAT,voice),
+                          .063*intensity, (voice-1.5)*.37,[(.75*BEAT,.25),(1.6*BEAT,.13)])
+            for q in ([0,2.75] if mood=='explore' else [0,.75,1.5,2.5,3.35]):
+                place(score,at+q*BEAT,pulse,.24*intensity)
+                place(score,at+q*BEAT,bass(root-12+(12 if q>3 else 0),.55,.56 if mood=='boss' else .18),.17*intensity)
+            notes_to_play = [(1.25,notes[2]+12),(2.75,notes[1]+12)] if bar%2==0 else [(2.25,notes[0]+12)]
+            for q,note in notes_to_play:
+                place(score,at+q*BEAT,tone(.74,midi(note),decay=.285,shape='fm',attack=.035),
+                      .10*intensity,-.48 if bar%2 else .43,[(.75*BEAT,.32),(1.5*BEAT,.18)])
+            if mood!='explore':
+                for q in [1.01,2.10,3.03,3.78]:
+                    place(score,at+q*BEAT,glitch,.12*intensity,.35 if q<2 else -.35)
+            if mood=='boss':
+                for q in [0,2]:
+                    place(score,at+q*BEAT,tone(.84,midi(root+6),midi(root),.34,'metal',.039),.10,(-1+q)*.25)
+        encode('music-data-'+mood,.82*np.tanh(score*1.6),'96k')
+
+
 if __name__ == '__main__':
     render_fx()
     for zone in ['safe','tunnel','platform','danger','foundry']:
         encode('amb-'+zone,ambience(zone),'72k')
     render_music()
     render_rot()
+    render_data()

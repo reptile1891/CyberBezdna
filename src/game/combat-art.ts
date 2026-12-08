@@ -25,5 +25,13 @@ export const shotArt = {
   neuro: { flash: 'flash-pulse', scale: .85, recoil: 2, kick: .0016, sparks: 4, color: 0x76fcdd },
   bone: { flash: 'flash-cone', scale: 1.6, recoil: 5, kick: .004, sparks: 6, color: 0xff9fce },
   hydra: { flash: 'flash-pulse', scale: 1.10, recoil: 3.3, kick: .0022, sparks: 5, color: 0xa4a3ff },
+  phaser: { flash: 'flash-pulse', scale: .98, recoil: 2.4, kick: .0018, sparks: 4, color: 0xafb0ff },
+  zero: { flash: 'flash-cross', scale: .74, recoil: 1.7, kick: .0013, sparks: 4, color: 0xa2efff },
+  recursion: { flash: 'flash-cone', scale: .84, recoil: 2.2, kick: .0015, sparks: 5, color: 0xc787ff },
+  glitchGun: { flash: 'flash-cross', scale: 1.03, recoil: 2.6, kick: .0017, sparks: 5, color: 0xa6c8ff },
+  horizon: { flash: 'flash-plasma', scale: 1.23, recoil: 4, kick: .003, sparks: 6, color: 0xd9a5ff },
+  echoGun: { flash: 'flash-cross', scale: .78, recoil: 2, kick: .0015, sparks: 4, color: 0xd7faff },
+  disintegrator: { flash: 'flash-pulse', scale: 1.48, recoil: 4.1, kick: .0031, sparks: 6, color: 0xeacaff },
+  protocol: { flash: 'flash-pulse', scale: .89, recoil: 2.1, kick: .0017, sparks: 4, color: 0x9fe5ff },
   thermite: { flash: 'flash-plasma', scale: 0.88, recoil: 3, kick: 0.0020, sparks: 6, color: 0xffae76 }
 } satisfies Record<WeaponId, { flash: string; scale: number; recoil: number; kick: number; sparks: number; color: number }>;

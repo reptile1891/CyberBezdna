@@ -35,6 +35,14 @@ import rotPropFrames from '../art/rot/props.json';
 import rotMotion from '../art/rot/motion.png';
 import rotMotionFrames from '../art/rot/motion.json';
 
+import dataTiles from '../art/data/tiles.png';
+import dataActors from '../art/data/actors.png';
+import dataActorFrames from '../art/data/actors.json';
+import dataProps from '../art/data/props.png';
+import dataPropFrames from '../art/data/props.json';
+import dataMotion from '../art/data/motion.png';
+import dataMotionFrames from '../art/data/motion.json';
+
 export function preloadArt(scene: Phaser.Scene) {
   scene.load.image('iron-tiles', ironTiles);
   scene.load.atlas('iron-actors', ironActors, ironActorFrames);
@@ -44,6 +52,10 @@ export function preloadArt(scene: Phaser.Scene) {
   scene.load.atlas('rot-actors', rotActors, rotActorFrames);
   scene.load.atlas('rot-props', rotProps, rotPropFrames);
   scene.load.atlas('rot-motion', rotMotion, rotMotionFrames);
+  scene.load.image('data-tiles', dataTiles);
+  scene.load.atlas('data-actors', dataActors, dataActorFrames);
+  scene.load.atlas('data-props', dataProps, dataPropFrames);
+  scene.load.atlas('data-motion', dataMotion, dataMotionFrames);
   scene.load.image('metro-tiles', tiles);
   scene.load.image('slum-tiles', slumTiles);
   scene.load.atlas('slum-actors', slumActors, slumActorFrames);
@@ -57,7 +69,7 @@ export function preloadArt(scene: Phaser.Scene) {
 }
 
 export function usePixelFiltering(scene: Phaser.Scene) {
-  for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion', 'iron-tiles', 'iron-actors', 'iron-props', 'iron-motion', 'rot-tiles', 'rot-actors', 'rot-props', 'rot-motion']) {
+  for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion', 'iron-tiles', 'iron-actors', 'iron-props', 'iron-motion', 'rot-tiles', 'rot-actors', 'rot-props', 'rot-motion', 'data-tiles', 'data-actors', 'data-props', 'data-motion']) {
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
 }

@@ -57,6 +57,9 @@ const effects: Partial<Record<ImplantId, { base?: Boost; overloaded?: Boost }>> 
   sporeNet: { base: { infectionSpread: 1, infectionReach: 22 } },
   greenCircuit: { overloaded: {} },
   adrenalSac: { overloaded: {} },
+  quietKernel: { base: { capacity: 10 } },
+  paradox: { overloaded: {} },
+  lensCoil: { overloaded: { fieldPull: 29 } },
   redline: { overloaded: { abilityDamage: 28, heatBonus: 8 } }
 };
 

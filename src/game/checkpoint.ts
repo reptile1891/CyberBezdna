@@ -1,3 +1,4 @@
+import type { NetworkCheckpoint } from './network-grid';
 import type { ColonyCheckpoint } from './colony';
 import { isBiome } from './biomes';
 import type { IndustryCheckpoint } from './industry';
@@ -62,6 +63,7 @@ export interface RunCheckpoint {
   security?: SecurityCheckpoint;
   industry?: IndustryCheckpoint;
   colony?: ColonyCheckpoint;
+  network?: NetworkCheckpoint;
   revealedTiles: number[];
   combat: CombatCheckpoint;
   force: ForceCheckpoint;
@@ -96,12 +98,13 @@ function isGun(value: unknown) {
 
 function isEnemy(value: unknown) {
   const e = asObject<EnemyCheckpoint>(value);
-  const maxPhase = e?.kind === 'butcher' || e?.kind === 'architect' || e?.kind === 'matriarch' ? 2 : 1;
+  const maxPhase = e?.kind === 'butcher' || e?.kind === 'architect' || e?.kind === 'matriarch' || e?.kind === 'chorus' ? 2 : 1;
   return !!e && position(e) && natural(e.id) && inCatalog(e.kind, enemies) &&
     (e.elite === undefined || typeof e.elite === 'boolean') &&
     ['idle', 'chase', 'windup', 'attack', 'recover', 'dead'].some(state => state === e.state) &&
     natural(e.phase) && e.phase <= maxPhase && natural(e.attackPhase) && e.attackPhase <= maxPhase &&
-    (e.weakenedUntil === undefined || finite(e.weakenedUntil)) &&
+    [e.weakenedUntil, e.silencedUntil, e.boostUntil, e.expiresAt].every(value => value === undefined || finite(value)) &&
+    (e.split === undefined || typeof e.split === 'boolean') &&
     (e.attackHit === undefined || typeof e.attackHit === 'boolean') &&
     natural(e.attack) && e.attack <= 2 && position(e.laserEnd) &&
     [e.hp, e.radius, e.until, e.angle, e.lockAt, e.flashUntil, e.slowUntil, e.knockX, e.knockY].every(finite);
@@ -111,9 +114,10 @@ function isProjectile(value: unknown) {
   const p = asObject<ProjectileCheckpoint>(value);
   return !!p && position(p) && list(p.hit, 32, natural) && typeof p.hostile === 'boolean' &&
     (p.radius === 2 || p.radius === 4) && finite(p.left) && p.left > 0 &&
-    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma' || p.payload === 'corrosion' || p.payload === 'magnetic' || p.payload === 'acid' || p.payload === 'neuro' || p.payload === 'spore' || p.payload === 'hydra') &&
+    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma' || p.payload === 'corrosion' || p.payload === 'magnetic' || p.payload === 'acid' || p.payload === 'neuro' || p.payload === 'spore' || p.payload === 'hydra' || p.payload === 'horizon' || p.payload === 'recursive' || p.payload === 'silence') &&
     (p.gang === undefined || p.gang === 'thorns' || p.gang === 'frame') &&
-    (p.flight === undefined || p.flight === 'return' || p.flight === 'homing') &&
+    (p.flight === undefined || p.flight === 'return' || p.flight === 'homing' || p.flight === 'zigzag') &&
+    [p.phase, p.bend, p.turnAt].every(value => value === undefined || finite(value)) &&
     (p.biotic === undefined || typeof p.biotic === 'boolean') &&
     (p.returning === undefined || typeof p.returning === 'boolean') &&
     (p.secondary === undefined || p.secondary === 'echo' || p.secondary === 'support') &&
@@ -206,6 +210,10 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
             cloud.warning <= 1.5 && finite(cloud.tick) && cloud.tick >= 0 && cloud.tick <= 1.5;
         })) return null;
   }
+  if (c.network !== undefined) {
+    const net = asObject<NetworkCheckpoint>(c.network);
+    if (c.biome !== 'data' || !net || !list(net.captured, 16, roomId) || !finite(net.arenaUntil) || net.arenaUntil < 0) return null;
+  }
   if (c.events !== undefined && (!list(c.events, EVENTS_PER_DIVE, isExpeditionEvent) ||
       new Set(c.events.map(site => site.roomId)).size !== c.events.length ||
       new Set(c.events.map(site => site.id)).size !== c.events.length)) return null;
@@ -236,7 +244,17 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (combat.heat !== undefined && (!finite(combat.heat) || combat.heat < 0 || combat.heat > 100)) return null;
   if (combat.armor !== undefined && (!natural(combat.armor) || combat.armor > 24)) return null;
   if (combat.hitSerial !== undefined && !natural(combat.hitSerial)) return null;
-  if (![combat.siphonAt, combat.regenAt, combat.scarAt].every(value => value === undefined || finite(value) && value >= 0)) return null;
+  if (![combat.siphonAt, combat.regenAt, combat.scarAt, combat.mutedUntil, combat.counterAt].every(value => value === undefined || finite(value) && value >= 0)) return null;
+  if (combat.digitalHits !== undefined && !natural(combat.digitalHits)) return null;
+  if (combat.echoCharged !== undefined && typeof combat.echoCharged !== 'boolean') return null;
+  if (combat.lure !== undefined && (!position(combat.lure) || !finite(combat.lure.until))) return null;
+  if (combat.delayed !== undefined && !list(combat.delayed, 4, item => {
+    const shot = asObject<NonNullable<CombatCheckpoint['delayed']>[number]>(item);
+    const spec = shot?.spec;
+    return !!shot && finite(shot.at) && position(shot.origin) && !!spec && typeof spec === 'object' &&
+      [spec.angle, spec.speed, spec.range, spec.damage, spec.tint].every(finite) && spec.speed > 0 && spec.range > 0 &&
+      spec.secondary === 'echo' && spec.hostile !== true;
+  })) return null;
   if (combat.drones !== undefined && !list(combat.drones, 2, item => {
     const drone = asObject<NonNullable<CombatCheckpoint['drones']>[number]>(item);
     return !!drone && (drone.slot === 0 || drone.slot === 1) && natural(drone.shots) && drone.shots > 0 &&

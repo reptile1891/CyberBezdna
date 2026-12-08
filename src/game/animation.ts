@@ -1,11 +1,12 @@
 import type Phaser from 'phaser';
 import atlas from '../art/metro/motion.json';
+import dataAtlas from '../art/data/motion.json';
 import rotAtlas from '../art/rot/motion.json';
 import ironAtlas from '../art/iron/motion.json';
 import slumAtlas from '../art/slums/motion.json';
 
 const clips: Record<string, { atlas: string; frames: string[] }> = {};
-for (const [texture, layout] of [['motion', atlas], ['slum-motion', slumAtlas], ['iron-motion', ironAtlas], ['rot-motion', rotAtlas]] as const) {
+for (const [texture, layout] of [['motion', atlas], ['slum-motion', slumAtlas], ['iron-motion', ironAtlas], ['rot-motion', rotAtlas], ['data-motion', dataAtlas]] as const) {
   for (const name of Object.keys(layout.frames)) {
     const slash = name.lastIndexOf('/');
     const clip = name.slice(0, slash);
