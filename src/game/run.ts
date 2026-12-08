@@ -13,11 +13,13 @@ import { blocked, canSee, move } from './motion';
 import { Scenery } from './scenery';
 import { center, generateMetro, inRoom, randomFrom } from './world';
 import type { Metro, Point, Room } from './world';
-import type { RunOutcome, RunView, View } from '../ui/view';
+import type { RunView, View } from '../ui/view';
+import type { RunCheckpoint, RunOutcome } from './checkpoint';
 import type { MobileDisplay } from '../ui/mobile';
 
 interface RunOptions {
   seed: number;
+  checkpoint?: RunCheckpoint;
   view: View;
   controls: Controls;
   audio: Audio;
@@ -36,11 +38,13 @@ interface Loot extends Point {
 const DASH_TIME = 0.20;
 const DASH_COOLDOWN = 1.30;
 const MAX_HEALTH = 100;
+const SAVE_INTERVAL = 8;
 const DISTANCE = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const ready = (time: number, when: number, cooldown: number) =>
   Math.round(100 * Phaser.Math.Clamp(1 - (when - time) / cooldown, 0, 1));
 
 export class Run extends Phaser.Scene implements RunView {
+  expeditionId = '';
   metro!: Metro;
   player!: Point;
   paused = false;
@@ -52,6 +56,7 @@ export class Run extends Phaser.Scene implements RunView {
   private sceneReady = false;
   private room!: Room;
   private nextHud = 0;
+  private nextSave = 0;
   private random!: () => number;
   private pilot!: Phaser.GameObjects.Image;
   private aimMark!: Phaser.GameObjects.Graphics;
@@ -81,6 +86,8 @@ export class Run extends Phaser.Scene implements RunView {
 
   init(options: RunOptions) {
     this.options = options;
+    this.expeditionId = options.checkpoint?.id ?? crypto.randomUUID?.() ??
+      (Date.now().toString(36) + '-' + options.seed.toString(36) + '-' + Math.random().toString(36).slice(2));
     this.metro = generateMetro(options.seed);
     this.random = randomFrom(options.seed ^ 0x889f3553);
     this.room = this.metro.entry;
@@ -98,6 +105,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.aim = 0;
     this.dashAt = 0;
     this.dashEnd = 0;
+    this.dashDirection = 0;
     this.dashTrailAt = 0;
     this.abilityAt = 0;
     this.protectedUntil = 0;
@@ -140,8 +148,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.guns = [this.combat.makeGun('shard'), this.combat.makeGun(starter === 'standard' ? standardBackup : starter)];
     this.activeSlot = starter === 'standard' ? 0 : 1;
     this.populateLoot();
+    if (this.options.checkpoint) this.restore(this.options.checkpoint);
+    this.nextSave = this.elapsed + SAVE_INTERVAL;
     this.force.enter(this.room);
-    this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setDepth(13);
+    this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setRotation(this.aim).setDepth(13);
     this.aimMark = this.add.graphics().setDepth(16);
     const camera = this.cameras.main;
     camera.setZoom(1.72).setRoundPixels(true).setBackgroundColor('#090b14')
@@ -154,9 +164,65 @@ export class Run extends Phaser.Scene implements RunView {
       this.options.controls.enable(false);
     });
     this.options.controls.enable(true);
-    this.options.view.begin(this);
-    this.options.view.notice('Два реле доступа отмечены на карте.', 3300);
+    this.options.view.begin(this, !!this.options.checkpoint);
+    this.options.view.notice(this.options.checkpoint ? 'Экспедиция продолжена' :
+      'Два реле доступа отмечены на карте.', 3300);
     this.syncHud();
+  }
+
+  checkpoint(): RunCheckpoint | null {
+    if (!this.sceneReady || this.ended) return null;
+    return {
+      format: 1, id: this.expeditionId, seed: this.metro.seed, player: { ...this.player },
+      roomId: this.room.id, hp: this.hp, elapsed: this.elapsed, credits: this.credits, cores: this.cores,
+      kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, dashAt: this.dashAt, dashEnd: this.dashEnd,
+      dashDirection: this.dashDirection, protectedUntil: this.protectedUntil,
+      activeSlot: this.activeSlot === 1 ? 1 : 0, bossDown: this.bossDown, guns: this.guns.map(gun => ({ ...gun })),
+      rooms: this.metro.rooms.map(({ id, cleared, discovered, relay }) => ({ id, cleared, discovered, relay })),
+      lootUsed: this.loot.flatMap((item, index) => item.used ? [index] : []),
+      revealedTiles: this.scenery.revealedTiles(), combat: this.combat.checkpoint(),
+      force: this.force.checkpoint(), projectiles: this.projectiles.checkpoint()
+    };
+  }
+
+  private restore(saved: RunCheckpoint) {
+    this.elapsed = saved.elapsed;
+    this.hp = saved.hp;
+    this.credits = saved.credits;
+    this.cores = saved.cores;
+    this.kills = saved.kills;
+    this.aim = saved.aim;
+    this.abilityAt = saved.abilityAt;
+    this.dashAt = saved.dashAt;
+    this.dashEnd = saved.dashEnd;
+    this.dashDirection = saved.dashDirection;
+    this.protectedUntil = saved.protectedUntil;
+    this.bossDown = saved.bossDown;
+    this.activeSlot = saved.activeSlot;
+    this.guns = saved.guns.map(gun => ({ ...gun }));
+    for (const progress of saved.rooms) {
+      const room = this.metro.rooms.find(candidate => candidate.id === progress.id);
+      if (!room) continue;
+      room.discovered = progress.discovered;
+      room.cleared = progress.cleared;
+      if (room.relay && progress.relay) room.relay = progress.relay;
+      if (room.discovered) this.scenery.reveal(room);
+    }
+    for (const index of saved.lootUsed) {
+      const item = this.loot[index];
+      if (!item) continue;
+      item.used = true;
+      if (item.kind === 'gate') this.scenery.openGate();
+      if (item.kind === 'relay') item.sprite.setFrame('relay-online');
+    }
+    this.scenery.restoreTiles(saved.revealedTiles);
+    this.room = this.metro.rooms.find(room => room.id === saved.roomId) ?? this.metro.entry;
+    this.player = blocked(this.metro, saved.player.x, saved.player.y, 7) ? center(this.room) : { ...saved.player };
+    this.combat.restore(saved.combat);
+    this.combat.setTime(this.elapsed);
+    this.force.restore(saved.force);
+    this.projectiles.restore(saved.projectiles);
+    this.refreshLoot();
   }
 
   private populateLoot() {
@@ -277,12 +343,15 @@ export class Run extends Phaser.Scene implements RunView {
     } else if (loot.kind === 'tech') {
       const available = implantIds.filter(id => !this.combat.has(id));
       const options: ImplantId[] = [];
+      const offer = randomFrom(this.metro.seed ^ Math.imul(loot.room.id + 1, 0x5cae2847));
       while (options.length < 3 && available.length) {
-        options.push(available.splice(Math.floor(this.random() * available.length), 1)[0]);
+        options.push(available.splice(Math.floor(offer() * available.length), 1)[0]);
       }
-      loot.used = true;
       this.options.view.chooseImplant(options, id => {
+        loot.used = true;
         this.combat.add(id);
+        this.refreshLoot();
+        this.options.view.saveActive();
         this.options.view.notice(implants[id].name + ' установлен');
         this.options.audio.play('reward');
       });
@@ -290,6 +359,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.refreshLoot();
     this.locateInteraction();
     this.syncHud();
+    if (loot.used) this.options.view.saveActive();
   }
 
   private enterRoom() {
@@ -351,6 +421,7 @@ export class Run extends Phaser.Scene implements RunView {
   setPaused(paused: boolean) {
     this.paused = paused;
     this.options.controls.reset();
+    if (paused) this.options.view.saveActive();
   }
 
   get implants() { return this.combat.augments; }
@@ -488,6 +559,10 @@ export class Run extends Phaser.Scene implements RunView {
       }
     }
     this.drawReticle();
+    if (this.elapsed >= this.nextSave) {
+      this.nextSave = this.elapsed + SAVE_INTERVAL;
+      this.options.view.saveActive();
+    }
     if (this.elapsed >= this.nextHud) {
       this.nextHud = this.elapsed + 0.067;
       this.syncHud();

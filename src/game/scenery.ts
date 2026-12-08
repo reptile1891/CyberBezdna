@@ -78,6 +78,18 @@ export class Scenery {
     }
   }
 
+  revealedTiles() {
+    const known: number[] = [];
+    this.layer.forEachTile(tile => {
+      if (tile.alpha === 1 && tile.index !== Tile.Void) known.push(tile.y * MAP_W + tile.x);
+    });
+    return known;
+  }
+
+  restoreTiles(known: number[]) {
+    for (const index of known) this.revealTile(index % MAP_W, Math.floor(index / MAP_W));
+  }
+
   quality(light: boolean) {
     if (light === this.lightMode) return;
     this.lightMode = light;

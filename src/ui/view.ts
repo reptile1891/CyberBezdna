@@ -2,10 +2,11 @@ import { version } from '../../package.json';
 import { implants, isUnlockableStarter, starterCosts, weapons } from '../game/catalog';
 import type { ImplantId, Starter, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
-import { loadSettings, loadStats, saveSettings, selectStarter, updateStats } from './storage';
+import { HISTORY_LIMIT, loadSettings, loadStats, saveSettings, selectStarter, updateStats } from './storage';
 import { drawMap } from './map';
 import { text } from './ru';
 import type { Metro, Point } from '../game/world';
+import type { RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
 
 export interface Hud {
   hp: number; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
@@ -13,10 +14,11 @@ export interface Hud {
   objective: string; interaction: string; boss: number; bossAttack: string; debug: string;
 }
 
-export type RunOutcome = 'victory' | 'evacuation' | 'death';
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'result';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'result';
 
 export interface RunView {
+  expeditionId: string;
+  checkpoint: () => RunCheckpoint | null;
   metro: Metro;
   player: Point;
   paused: boolean;
@@ -39,12 +41,16 @@ const button = (label: string, id: string, className = '') => '<button class="bt
 const timeString = (seconds: number) =>
   String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 
+const outcomeTitle = {
+  victory: 'Победа', evacuation: 'Эвакуация', death: 'Гибель', abandoned: 'Прерван'
+} as const;
+const dateFormat = new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'short' });
+
 export class View {
   readonly settings = loadSettings();
   readonly stats = loadStats();
   run?: RunView;
   panel?: Panel;
-  private cumulativeSaved = false;
   private lastHUD?: Hud;
   private shownMessage = '';
   private messageTimer?: number;
@@ -55,7 +61,7 @@ export class View {
   private hud: HTMLElement;
   private mini: HTMLCanvasElement;
   private fields: Record<string, HTMLElement>;
-  private launch = (_seed?: number) => {};
+  private launch = (_seed?: number, _checkpoint?: RunCheckpoint) => {};
   private leave = () => {};
   private safeSeed?: number;
 
@@ -74,9 +80,11 @@ export class View {
             <h1 class="wordmark" aria-label="NEON DIVE"><span>NEON</span><em>DIVE<span class="title-dot">.</span></em></h1>
             <p class="menu-description">Под городом остались работающие машины.<br>И сигнал, который знает, кто ты.</p>
             <div class="menu-actions">
+              <button class="btn primary" data-action="continue" hidden disabled><span>Продолжить экспедицию</span>${arrow}</button>
               <button class="btn primary" data-action="start" disabled><span>${text.start}</span>${arrow}</button>
               <div class="menu-secondary">
                 ${button('Убежище', 'shelter', 'quiet')}
+                ${button('Журнал', 'history', 'quiet')}
                 <button class="btn quiet" data-action="controls"><span class="keyboard-icon">⌨</span>${text.controls}</button>
               </div>
             </div>
@@ -144,7 +152,7 @@ export class View {
     this.fillStats();
   }
 
-  bind(launch: (seed?: number) => void, leave: () => void, command: (command: Command) => void) {
+  bind(launch: (seed?: number, checkpoint?: RunCheckpoint) => void, leave: () => void, command: (command: Command) => void) {
     this.launch = launch;
     this.leave = leave;
     this.root.addEventListener('click', event => {
@@ -152,13 +160,29 @@ export class View {
       if (!element) return;
       if (element.dataset.command) { command(element.dataset.command as Command); return; }
       switch (element.dataset.action) {
-        case 'start': {
-          const seed = this.safeSeed;
-          this.safeSeed = undefined;
-          this.launch(seed);
+        case 'start':
+          this.refreshProfile();
+          if (this.stats.activeRun) this.show('replace-run');
+          else this.startNew();
           break;
-        }
-        case 'restart': this.launch(); break;
+        case 'replace':
+          if (this.panel === 'replace-run') this.startNew();
+          break;
+        case 'continue':
+          this.refreshProfile();
+          if (this.stats.activeRun) this.launch(undefined, this.stats.activeRun);
+          break;
+        case 'history':
+          this.refreshProfile();
+          this.show('history');
+          break;
+        case 'restart':
+          this.refreshProfile();
+          if (this.stats.activeRun) {
+            this.leave();
+            this.show('replace-run');
+          } else this.launch();
+          break;
         case 'menu': this.leave(); break;
         case 'shelter':
           if (this.run) this.leave();
@@ -196,31 +220,71 @@ export class View {
     });
   }
 
-  ready() { this.root.querySelector<HTMLButtonElement>('[data-action="start"]')!.disabled = false; }
+  ready() {
+    for (const id of ['start', 'continue']) {
+      this.menu.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!.disabled = false;
+    }
+  }
+
+  private startNew() {
+    const seed = this.safeSeed;
+    this.safeSeed = undefined;
+    this.launch(seed);
+  }
+
+  private refreshProfile() {
+    Object.assign(this.stats, loadStats(this.stats));
+    this.fillStats();
+  }
 
   private fillStats() {
     for (const key of ['runs', 'wins', 'evacuations', 'cores'] as const) {
       this.menu.querySelector('[data-stat="' + key + '"]')!.textContent = String(this.stats[key]).padStart(2, '0');
     }
+    const hasSave = !!this.stats.activeRun;
+    const start = this.menu.querySelector<HTMLElement>('[data-action="start"]')!;
+    this.menu.querySelector<HTMLElement>('[data-action="continue"]')!.hidden = !hasSave;
+    start.classList.toggle('primary', !hasSave);
+    start.classList.toggle('start-secondary', hasSave);
+    start.querySelector('span')!.textContent = hasSave ? 'Начать новую экспедицию' : text.start;
   }
 
-  begin(run: RunView) {
+  begin(run: RunView, resumed: boolean) {
     this.run = run;
-    this.cumulativeSaved = false;
     this.result = false;
     this.lastHUD = undefined;
     this.settingsFromPause = false;
     this.menu.hidden = true;
     this.hud.hidden = false;
     this.root.parentElement!.classList.add('in-run');
-    updateStats(this.stats, latest => latest.runs++);
+    if (!resumed) {
+      const current = run.checkpoint();
+      updateStats(this.stats, latest => {
+        if (latest.activeRun) {
+          const { id, seed, elapsed, kills } = latest.activeRun;
+          latest.kills += kills;
+          const abandoned: RunRecord = { id, seed, elapsed, kills, secured: 0, outcome: 'abandoned', finishedAt: Date.now() };
+          latest.history = [abandoned, ...latest.history].slice(0, HISTORY_LIMIT);
+        }
+        latest.runs++;
+        latest.activeRun = current;
+      });
+    }
     this.hidePanel();
     this.clearNotice();
     this.updateMap();
   }
 
+  saveActive() {
+    const current = this.run?.checkpoint();
+    if (!current) return;
+    updateStats(this.stats, latest => {
+      if (latest.activeRun?.id === current.id) latest.activeRun = current;
+    });
+  }
+
   showMenu() {
-    this.record();
+    this.saveActive();
     this.hidePanel();
     this.clearNotice();
     this.run = undefined;
@@ -231,19 +295,26 @@ export class View {
     this.fillStats();
   }
 
-  private record(outcome?: RunOutcome) {
-    if (!this.run || this.cumulativeSaved) return 0;
-    this.cumulativeSaved = true;
-    const secured = outcome === 'victory' || outcome === 'evacuation' ? this.run.cores : 0;
-    const { kills, elapsed } = this.run;
+  private record(outcome: RunOutcome) {
+    const run = this.run;
+    if (!run) return 0;
+    let secured = 0;
     updateStats(this.stats, latest => {
+      if (latest.activeRun?.id !== run.expeditionId) return;
+      if (outcome === 'victory' || outcome === 'evacuation') secured = run.cores;
       latest.cores += secured;
-      latest.kills += kills;
+      latest.kills += run.kills;
       if (outcome === 'victory') {
         latest.wins++;
-        if (!latest.best || elapsed < latest.best) latest.best = elapsed;
+        if (!latest.best || run.elapsed < latest.best) latest.best = run.elapsed;
       }
       if (outcome === 'evacuation') latest.evacuations++;
+      const record: RunRecord = {
+        id: run.expeditionId, seed: run.metro.seed, elapsed: run.elapsed, kills: run.kills, secured,
+        outcome, finishedAt: Date.now()
+      };
+      latest.history = [record, ...latest.history].slice(0, HISTORY_LIMIT);
+      latest.activeRun = null;
     });
     return secured;
   }
@@ -392,6 +463,20 @@ export class View {
     const close = button(text.back, 'close', 'quiet');
     if (panel === 'shelter') {
       this.showShelter();
+    } else if (panel === 'history') {
+      const rows = this.stats.history.map(entry => `<li>
+        <div><strong>${outcomeTitle[entry.outcome]}</strong><small>${dateFormat.format(entry.finishedAt)}</small></div>
+        <span>${timeString(entry.elapsed)}</span><span>ЦЕЛИ <b>${entry.kills}</b></span>
+        <span>ЯДРА <b>${entry.secured}</b></span><small>SEED ${entry.seed}</small>
+      </li>`).join('');
+      this.open(panel, `<h2>Журнал экспедиций</h2>
+        ${rows ? '<ul class="run-history">' + rows + '</ul>' : '<p>Здесь появятся итоги завершённых экспедиций.</p>'}
+        ${close}`);
+    } else if (panel === 'replace-run') {
+      this.open(panel, `<h2>Начать новую экспедицию?</h2>
+        <p>Текущий забег завершится. Его оружие, импланты и ядра из сумки останутся в метро.</p>
+        <div class="dialog-actions">${button('Начать заново', 'replace', 'primary')}${close}</div>`);
+      this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     } else if (panel === 'pause') {
       this.open(panel, `<div class="dialog-kicker">${text.biome}</div><h2>Пауза</h2><div class="dialog-actions stack">
         ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);

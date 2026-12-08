@@ -37,7 +37,7 @@ export const game = new Phaser.Game({
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
   scene: [Boot, Run]
 });
-view.bind(seed => {
+view.bind((seed, checkpoint) => {
   if (view.run) {
     view.showMenu();
     game.scene.stop('run');
@@ -45,13 +45,16 @@ view.bind(seed => {
   audio.volume = view.settings.volume;
   audio.unlock();
   void mobile.enter();
-  game.scene.start('run', { seed: seed ?? newSeed(), view, controls, audio, mobile });
+  game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, view, controls, audio, mobile });
 }, () => {
   view.showMenu();
   game.scene.stop('run');
 }, command);
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && view.run && !view.panel) view.show('pause');
+  if (!document.hidden || !view.run) return;
+  if (view.panel) view.saveActive();
+  else view.show('pause');
 });
+window.addEventListener('pagehide', () => view.saveActive());
 app.addEventListener('contextmenu', event => event.preventDefault());

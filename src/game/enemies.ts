@@ -25,6 +25,12 @@ export interface Enemy extends Target {
   knockY: number;
 }
 
+export type EnemyCheckpoint = Omit<Enemy, 'room' | 'sprite'>;
+export interface ForceCheckpoint {
+  nextId: number;
+  sectors: { roomId: number; enemies: EnemyCheckpoint[] }[];
+}
+
 const TAU = Math.PI * 2;
 const lineup: EnemyId[] = ['cyborg', 'gunner', 'drone', 'sniper', 'guard', 'brute'];
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -100,6 +106,29 @@ export class EnemyForce {
       room.kind === 'boss' ? center(room) : room.spawns[i], room));
     this.sectors.set(room.id, sector);
     return sector;
+  }
+
+  checkpoint(): ForceCheckpoint {
+    const sectors = [...this.sectors].map(([roomId, enemies]) => ({
+      roomId, enemies: enemies.map(({ room: _room, sprite: _sprite, laserEnd, ...state }) =>
+        ({ ...state, laserEnd: { ...laserEnd } }))
+    }));
+    return { nextId: this.nextId, sectors };
+  }
+
+  restore(saved: ForceCheckpoint) {
+    for (const sector of saved.sectors) {
+      const room = this.metro.rooms.find(candidate => candidate.id === sector.roomId);
+      if (!room || this.sectors.has(room.id)) continue;
+      const restored = sector.enemies.map(state => {
+        const enemy = this.spawn(state.kind, state, room);
+        Object.assign(enemy, state, { laserEnd: { ...state.laserEnd } });
+        enemy.sprite.setVisible(false).setRotation(state.angle);
+        return enemy;
+      });
+      this.sectors.set(room.id, restored);
+    }
+    this.nextId = saved.nextId;
   }
 
   get boss() { return this.active.find(enemy => enemy.kind === 'warden' && enemy.hp > 0); }

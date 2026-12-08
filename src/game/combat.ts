@@ -41,6 +41,8 @@ interface Projectile extends Point {
   radius: number;
 }
 
+export type ProjectileCheckpoint = Omit<Projectile, 'sprite'>;
+
 interface ProjectileHandlers {
   hit: (target: Target, amount: number, x: number, y: number) => void;
   hurt: (amount: number) => void;
@@ -75,6 +77,22 @@ export class Projectiles {
     shot.radius = spec.large ? 4 : 2;
     shot.sprite.setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
       .setTint(spec.tint).setScale(spec.large ? 1.65 : spec.hostile ? 1.2 : 1);
+    return shot;
+  }
+
+  checkpoint(): ProjectileCheckpoint[] {
+    return this.pool.filter(shot => shot.left > 0).map(({ sprite: _sprite, hit, ...values }) =>
+      ({ ...values, hit: [...hit] }));
+  }
+
+  restore(projectiles: ProjectileCheckpoint[]) {
+    for (const shot of projectiles) {
+      this.spawn(shot, {
+        angle: Math.atan2(shot.vy, shot.vx), speed: Math.hypot(shot.vx, shot.vy), range: shot.left,
+        damage: shot.damage, pierce: shot.pierce, bounce: shot.bounce, tint: shot.tint,
+        hostile: shot.hostile, large: shot.radius === 4
+      })?.hit.push(...shot.hit);
+    }
   }
 
   private remove(shot: Projectile) {
@@ -145,6 +163,8 @@ interface CombatEvents {
   reload: { gun: Gun };
 }
 
+export interface CombatCheckpoint { implants: ImplantId[]; serial: number; rammed: number[] }
+
 export class Combat {
   readonly augments = new Set<ImplantId>();
   private readonly listeners: { [K in keyof CombatEvents]: Array<(event: CombatEvents[K]) => void> } = {
@@ -208,6 +228,16 @@ export class Combat {
   setTime(time: number) { this.time = time; }
   add(id: ImplantId) { this.augments.add(id); }
   startDash() { this.rammed.clear(); }
+  checkpoint(): CombatCheckpoint {
+    return { implants: [...this.augments], serial: this.serial, rammed: [...this.rammed] };
+  }
+
+  restore(saved: CombatCheckpoint) {
+    for (const implant of saved.implants) this.augments.add(implant);
+    this.serial = saved.serial;
+    for (const enemyId of saved.rammed) this.rammed.add(enemyId);
+  }
+
   get speed() { return this.has('surge') ? 134 : 114; }
   get abilityCooldown() { return this.has('overdrive') ? 5.5 : 8.5; }
   get load() { return [...this.augments].reduce((sum, id) => sum + implants[id].load, 0); }

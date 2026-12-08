@@ -1,0 +1,124 @@
+import { enemies, implants, weapons } from './catalog';
+import type { Gun, ProjectileCheckpoint, CombatCheckpoint } from './combat';
+import type { EnemyCheckpoint, ForceCheckpoint } from './enemies';
+import { MAP_H, MAP_W, TILE } from './world';
+import type { Point, Room } from './world';
+
+export type RunOutcome = 'victory' | 'evacuation' | 'death';
+export type RunRecord = {
+  id: string;
+  seed: number;
+  elapsed: number;
+  kills: number;
+  secured: number;
+  outcome: RunOutcome | 'abandoned';
+  finishedAt: number;
+};
+
+export interface RunCheckpoint {
+  format: 1;
+  id: string;
+  seed: number;
+  player: Point;
+  roomId: number;
+  hp: number;
+  elapsed: number;
+  credits: number;
+  cores: number;
+  kills: number;
+  aim: number;
+  abilityAt: number;
+  dashAt: number;
+  dashEnd: number;
+  dashDirection: number;
+  protectedUntil: number;
+  activeSlot: 0 | 1;
+  bossDown: boolean;
+  guns: Gun[];
+  rooms: Pick<Room, 'id' | 'cleared' | 'discovered' | 'relay'>[];
+  lootUsed: number[];
+  revealedTiles: number[];
+  combat: CombatCheckpoint;
+  force: ForceCheckpoint;
+  projectiles: ProjectileCheckpoint[];
+}
+
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const natural = (value: unknown): value is number => finite(value) && Number.isSafeInteger(value) && value >= 0;
+const roomId = (value: unknown) => natural(value) && value < 16;
+const seed = (value: unknown) => natural(value) && value <= 0xffffffff;
+const id = (value: unknown) => typeof value === 'string' && /^[a-z0-9-]{1,70}$/i.test(value);
+const inCatalog = (value: unknown, catalog: object) => typeof value === 'string' && Object.hasOwn(catalog, value);
+
+function list(value: unknown, max: number, valid: (item: unknown) => boolean) {
+  return Array.isArray(value) && value.length <= max && value.every(valid);
+}
+
+function asObject<T>(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Partial<T> : undefined;
+}
+
+function position(value: unknown) {
+  const p = asObject<Point>(value);
+  return !!p && finite(p.x) && finite(p.y) && p.x >= 0 && p.x < MAP_W * TILE && p.y >= 0 && p.y < MAP_H * TILE;
+}
+
+function isGun(value: unknown) {
+  const g = asObject<Gun>(value);
+  return !!g && inCatalog(g.id, weapons) && natural(g.rounds) && g.rounds <= 40 &&
+    [g.ready, g.reloadAt, g.heat].every(finite);
+}
+
+function isEnemy(value: unknown) {
+  const e = asObject<EnemyCheckpoint>(value);
+  return !!e && position(e) && natural(e.id) && inCatalog(e.kind, enemies) &&
+    ['idle', 'chase', 'windup', 'attack', 'recover', 'dead'].some(state => state === e.state) &&
+    (e.phase === 0 || e.phase === 1) && (e.attackPhase === 0 || e.attackPhase === 1) &&
+    natural(e.attack) && e.attack <= 2 && position(e.laserEnd) &&
+    [e.hp, e.radius, e.until, e.angle, e.lockAt, e.flashUntil, e.slowUntil, e.knockX, e.knockY].every(finite);
+}
+
+function isProjectile(value: unknown) {
+  const p = asObject<ProjectileCheckpoint>(value);
+  return !!p && position(p) && list(p.hit, 32, natural) && typeof p.hostile === 'boolean' &&
+    (p.radius === 2 || p.radius === 4) && finite(p.left) && p.left > 0 &&
+    [p.vx, p.vy, p.damage, p.pierce, p.bounce, p.tint].every(finite);
+}
+
+export function readCheckpoint(value: unknown): RunCheckpoint | null {
+  const c = asObject<RunCheckpoint>(value);
+  if (!c || c.format !== 1 || !id(c.id) || !seed(c.seed) || !roomId(c.roomId) || !position(c.player) ||
+      !finite(c.hp) || c.hp <= 0 || c.hp > 100 || !finite(c.elapsed) || c.elapsed < 0 ||
+      ![c.credits, c.cores, c.kills].every(natural) ||
+      ![c.aim, c.abilityAt, c.dashAt, c.dashEnd, c.dashDirection, c.protectedUntil].every(finite) ||
+      (c.activeSlot !== 0 && c.activeSlot !== 1) || typeof c.bossDown !== 'boolean') return null;
+
+  if (!list(c.guns, 2, isGun) || c.guns?.length !== 2 ||
+      !list(c.lootUsed, 64, item => natural(item) && item < 64) ||
+      !list(c.revealedTiles, MAP_W * MAP_H, item => natural(item) && item < MAP_W * MAP_H) ||
+      !list(c.projectiles, 164, isProjectile)) return null;
+
+  const combat = c.combat;
+  const force = c.force;
+  if (!combat || !natural(combat.serial) || !list(combat.rammed, 32, natural) ||
+      !list(combat.implants, Object.keys(implants).length, item => inCatalog(item, implants)) ||
+      !force || !natural(force.nextId) ||
+      !list(force.sectors, 16, item => {
+        const sector = asObject<ForceCheckpoint['sectors'][number]>(item);
+        return !!sector && roomId(sector.roomId) && list(sector.enemies, 32, isEnemy);
+      })) return null;
+
+  if (!list(c.rooms, 16, item => {
+    const room = asObject<RunCheckpoint['rooms'][number]>(item);
+    return !!room && roomId(room.id) && typeof room.discovered === 'boolean' && typeof room.cleared === 'boolean' &&
+      (room.relay === undefined || room.relay === 'offline' || room.relay === 'online');
+  })) return null;
+  return c as RunCheckpoint;
+}
+
+export function isRunRecord(value: unknown): value is RunRecord {
+  const r = asObject<RunRecord>(value);
+  return !!r && id(r.id) && seed(r.seed) && finite(r.elapsed) && r.elapsed >= 0 &&
+    natural(r.kills) && natural(r.secured) && natural(r.finishedAt) && r.finishedAt < 8640000000000000 &&
+    ['victory', 'evacuation', 'death', 'abandoned'].some(outcome => outcome === r.outcome);
+}
