@@ -135,7 +135,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.combat.on('reload', ({ gun }) => {
       if (gun === this.guns[this.activeSlot]) this.options.audio.play('reload', 1.5);
     });
-    this.guns = [this.combat.makeGun('shard'), this.combat.makeGun(this.random() > 0.5 ? 'grave' : 'nerve')];
+    const standardBackup = this.random() > 0.5 ? 'grave' : 'nerve';
+    const { starter } = this.options.view.stats;
+    this.guns = [this.combat.makeGun('shard'), this.combat.makeGun(starter === 'standard' ? standardBackup : starter)];
+    this.activeSlot = starter === 'standard' ? 0 : 1;
     this.populateLoot();
     this.force.enter(this.room);
     this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setDepth(13);

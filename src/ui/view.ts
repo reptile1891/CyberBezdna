@@ -1,8 +1,8 @@
 import { version } from '../../package.json';
-import { implants, weapons } from '../game/catalog';
-import type { ImplantId, WeaponId } from '../game/catalog';
+import { implants, isUnlockableStarter, starterCosts, weapons } from '../game/catalog';
+import type { ImplantId, Starter, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
-import { loadSettings, loadStats, saveSettings, saveStats } from './storage';
+import { loadSettings, loadStats, saveSettings, selectStarter, updateStats } from './storage';
 import { drawMap } from './map';
 import { text } from './ru';
 import type { Metro, Point } from '../game/world';
@@ -14,7 +14,7 @@ export interface Hud {
 }
 
 export type RunOutcome = 'victory' | 'evacuation' | 'death';
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'result';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'result';
 
 export interface RunView {
   metro: Metro;
@@ -75,7 +75,10 @@ export class View {
             <p class="menu-description">Под городом остались работающие машины.<br>И сигнал, который знает, кто ты.</p>
             <div class="menu-actions">
               <button class="btn primary" data-action="start" disabled><span>${text.start}</span>${arrow}</button>
-              <button class="btn quiet" data-action="controls"><span class="keyboard-icon">⌨</span>${text.controls}</button>
+              <div class="menu-secondary">
+                ${button('Убежище', 'shelter', 'quiet')}
+                <button class="btn quiet" data-action="controls"><span class="keyboard-icon">⌨</span>${text.controls}</button>
+              </div>
             </div>
           </div>
           <figure class="key-art">
@@ -157,13 +160,21 @@ export class View {
         }
         case 'restart': this.launch(); break;
         case 'menu': this.leave(); break;
+        case 'shelter':
+          if (this.run) this.leave();
+          this.show('shelter');
+          break;
         case 'settings': this.settingsFromPause = this.panel === 'pause'; this.show('settings'); break;
         case 'controls': this.settingsFromPause = this.panel === 'pause'; this.show('controls'); break;
         case 'close': this.close(); break;
         default: {
-          const choice = element.dataset.action?.split('/')[1] as WeaponId | undefined;
-          if (choice && choice in weapons) {
-            this.run?.equip(choice);
+          const [action, choice] = element.dataset.action?.split('/') ?? [];
+          if (action === 'starter' && this.panel === 'shelter' && (choice === 'standard' || isUnlockableStarter(choice))) {
+            selectStarter(this.stats, choice);
+            this.fillStats();
+            this.show('shelter');
+          } else if (action === 'equip' && choice && Object.hasOwn(weapons, choice)) {
+            this.run?.equip(choice as WeaponId);
             this.hidePanel();
           }
         }
@@ -202,8 +213,7 @@ export class View {
     this.menu.hidden = true;
     this.hud.hidden = false;
     this.root.parentElement!.classList.add('in-run');
-    this.stats.runs++;
-    saveStats(this.stats);
+    updateStats(this.stats, latest => latest.runs++);
     this.hidePanel();
     this.clearNotice();
     this.updateMap();
@@ -225,14 +235,16 @@ export class View {
     if (!this.run || this.cumulativeSaved) return 0;
     this.cumulativeSaved = true;
     const secured = outcome === 'victory' || outcome === 'evacuation' ? this.run.cores : 0;
-    this.stats.cores += secured;
-    this.stats.kills += this.run.kills;
-    if (outcome === 'victory') {
-      this.stats.wins++;
-      if (!this.stats.best || this.run.elapsed < this.stats.best) this.stats.best = this.run.elapsed;
-    }
-    if (outcome === 'evacuation') this.stats.evacuations++;
-    saveStats(this.stats);
+    const { kills, elapsed } = this.run;
+    updateStats(this.stats, latest => {
+      latest.cores += secured;
+      latest.kills += kills;
+      if (outcome === 'victory') {
+        latest.wins++;
+        if (!latest.best || elapsed < latest.best) latest.best = elapsed;
+      }
+      if (outcome === 'evacuation') latest.evacuations++;
+    });
     return secured;
   }
 
@@ -270,7 +282,9 @@ export class View {
         <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
       <p class="seed">SEED ${metro.seed}${outcome === 'victory' ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
-      <div class="dialog-actions">${button(text.restart + arrow, 'restart', 'primary')}${button(text.menu, 'menu', 'quiet')}</div>
+      <div class="dialog-actions">
+        ${button(text.restart + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
+      </div>
     `);
   }
 
@@ -347,9 +361,38 @@ export class View {
     }
   }
 
+  private showShelter() {
+    const choices: Starter[] = ['standard', ...Object.keys(starterCosts).filter(isUnlockableStarter)];
+    this.open('shelter', `
+      <div class="shelter-header">
+        <h2>Убежище</h2>
+        <div class="shelter-balance">ЯДРА ДАННЫХ <strong>${this.stats.cores}</strong></div>
+      </div>
+      <p>Выбери оружие для следующего спуска. «Осколок» входит в каждый комплект.</p>
+      <div class="starter-grid">${choices.map(id => {
+        const weapon = id === 'standard' ? undefined : weapons[id];
+        const unlocked = id === 'standard' || this.stats.unlockedStarters.includes(id);
+        const selected = this.stats.starter === id;
+        const price = id === 'standard' ? 0 : starterCosts[id];
+        const label = selected ? 'Выбрано' : unlocked ? 'Взять в забег' :
+          price === 4 ? 'Открыть за 4 ядра' : 'Открыть за ' + price + ' ядер';
+        return `<article class="starter-card ${selected ? 'selected' : ''}">
+          <small>${weapon?.type ?? 'Пистолет и запасной ствол'}</small>
+          <h3>${weapon?.name ?? 'Стандарт'}</h3>
+          <p>${weapon?.description ?? '«Осколок» и один случайный ствол — «Могильщик» или «Нерв».'}</p>
+          <button class="btn ${selected ? '' : 'primary'}" data-action="starter/${id}"
+            ${selected || (!unlocked && this.stats.cores < price) ? 'disabled' : ''}>${label}</button>
+        </article>`;
+      }).join('')}</div>
+      <div class="dialog-actions shelter-footer">${button(text.back, 'close', 'quiet')}</div>
+    `);
+  }
+
   show(panel: Panel) {
     const close = button(text.back, 'close', 'quiet');
-    if (panel === 'pause') {
+    if (panel === 'shelter') {
+      this.showShelter();
+    } else if (panel === 'pause') {
       this.open(panel, `<div class="dialog-kicker">${text.biome}</div><h2>Пауза</h2><div class="dialog-actions stack">
         ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);
     } else if (panel === 'settings') {
@@ -411,7 +454,7 @@ export class View {
     this.modal.querySelector('h2')!.id = 'dialog-title';
     this.modal.parentElement!.hidden = false;
     this.root.classList.add('panel-open');
-    this.modal.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    this.modal.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
   }
 
   private hidePanel() {

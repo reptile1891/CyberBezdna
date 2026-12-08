@@ -1,3 +1,6 @@
+import { isUnlockableStarter, starterCosts } from '../game/catalog';
+import type { Starter, UnlockableStarter } from '../game/catalog';
+
 export interface Settings { volume: number; shake: boolean; quality: 'full' | 'light'; debug: boolean }
 export interface Stats {
   runs: number;
@@ -6,10 +9,15 @@ export interface Stats {
   cores: number;
   kills: number;
   best: number;
+  starter: Starter;
+  unlockedStarters: UnlockableStarter[];
 }
 
 const settings: Settings = { volume: 0.45, shake: true, quality: 'full', debug: false };
-const stats: Stats = { runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0 };
+const initialStats: Stats = {
+  runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
+  starter: 'standard', unlockedStarters: []
+};
 
 function read<T extends object>(key: string, defaults: T): T {
   try {
@@ -38,6 +46,34 @@ export function loadSettings() {
   if (saved.quality !== 'light') saved.quality = 'full';
   return saved;
 }
-export const loadStats = () => read('stats', stats);
+export function loadStats(fallback = initialStats): Stats {
+  const saved = read('stats', fallback);
+  const unlockedStarters = Array.isArray(saved.unlockedStarters)
+    ? [...new Set(saved.unlockedStarters.filter(isUnlockableStarter))]
+    : [];
+  const starter = isUnlockableStarter(saved.starter) && unlockedStarters.includes(saved.starter)
+    ? saved.starter : 'standard';
+  const cores = Number.isFinite(saved.cores) ? Math.max(0, Math.floor(saved.cores)) : 0;
+  return { ...saved, cores, starter, unlockedStarters };
+}
+
 export const saveSettings = (value: Settings) => write('settings', value);
-export const saveStats = (value: Stats) => write('stats', value);
+
+export function updateStats(profile: Stats, change: (latest: Stats) => void) {
+  const latest = loadStats(profile);
+  change(latest);
+  write('stats', latest);
+  Object.assign(profile, latest);
+}
+
+export function selectStarter(profile: Stats, starter: Starter) {
+  updateStats(profile, latest => {
+    if (starter !== 'standard' && !latest.unlockedStarters.includes(starter)) {
+      const cost = starterCosts[starter];
+      if (latest.cores < cost) return;
+      latest.cores -= cost;
+      latest.unlockedStarters.push(starter);
+    }
+    latest.starter = starter;
+  });
+}

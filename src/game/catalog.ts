@@ -8,6 +8,14 @@ export const weapons = {
 export type WeaponId = keyof typeof weapons;
 export const weaponIds = Object.keys(weapons) as WeaponId[];
 
+export const starterCosts = { prism: 4, pulse: 6 } as const;
+export type UnlockableStarter = keyof typeof starterCosts;
+export type Starter = 'standard' | UnlockableStarter;
+
+export function isUnlockableStarter(value: unknown): value is UnlockableStarter {
+  return typeof value === 'string' && Object.hasOwn(starterCosts, value);
+}
+
 export const implants = {
   arc: { name: 'Дуга', family: 'Электроника', load: 14, color: '#00e5ff', text: 'Прямое попадание бьёт молнией по другой цели поблизости.' },
   echo: { name: 'Дуплекс', family: 'Кинетика', load: 12, color: '#ffb629', text: 'Каждый третий выстрел выпускает дополнительный снаряд.' },
