@@ -2,17 +2,17 @@ import Phaser from 'phaser';
 import { center, MAP_H, MAP_W, randomFrom, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { Facility } from './facilities';
+import { platformStyles, roomStyles } from './metro-decor';
+
+interface RoomLight {
+  sprite: Phaser.GameObjects.Image;
+  alpha: number;
+}
 
 const TILE_COLUMNS = 11;
-const ROOM_SIGNS = [
-  'sign-rail', 'sign-power', 'sign-rail', 'sign-power', 'sign-vent', 'sign-rail',
-  'sign-arrow', 'sign-power', 'sign-arrow', 'sign-vent', 'sign-vent', 'sign-arrow'
-];
-const ROOM_FIXTURES = [
-  'bench', 'duct', 'cabinet', 'duct', 'duct', 'bench',
-  'cabinet', 'duct', 'bench', 'cabinet', 'duct', 'cabinet'
-];
-const ROOM_MATERIAL = [0, 1, 0, 1, 1, 4, 4, 2, 3, 0, 1, 3];
+
+const styleFor = (room: Room) => room.kind !== 'combat' ? platformStyles[room.kind] :
+  room.safe ? platformStyles.safe : roomStyles[room.style];
 
 function tileVariant(seed: number, x: number, y: number) {
   const hash = Math.imul(x + 33, 73856093) ^ Math.imul(y + 17, 19349663) ^ seed;
@@ -39,7 +39,8 @@ function displayTile(metro: Metro, tile: Tile, x: number, y: number) {
 export class Scenery {
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
   private readonly decor = new Map<number, Phaser.GameObjects.Image[]>();
-  private readonly lights = new Map<number, Phaser.GameObjects.Image[]>();
+  private readonly lights = new Map<number, RoomLight[]>();
+  private nextGlow = 0;
   private lastX = -1;
   private lastY = -1;
   private lightMode = false;
@@ -49,12 +50,15 @@ export class Scenery {
     for (const room of metro.rooms) {
       const rx = Math.floor(room.width / 2);
       const ry = Math.floor(room.height / 2);
-      const material = room.kind === 'boss' || room.kind === 'secret' ? 2 : room.safe ? 1 : ROOM_MATERIAL[room.style];
+      const style = styleFor(room);
       for (let y = room.y - ry; y <= room.y + ry; y++) {
         for (let x = room.x - rx; x <= room.x + rx; x++) {
-          if (metro.tiles[y][x] === Tile.Panel) {
-            data[y][x] = 4 * TILE_COLUMNS + 4 * material + tileVariant(metro.seed, x, y);
-          }
+          const tile = metro.tiles[y][x];
+          if (tile !== Tile.Panel && tile !== Tile.Plate) continue;
+          const variant = tileVariant(metro.seed, x >> 1, y >> 1);
+          if (tile === Tile.Plate && (variant === 3 || Math.abs(room.x - x) === rx)) continue;
+          const quadrant = (x & 1) + 2 * (y & 1);
+          data[y][x] = 4 * TILE_COLUMNS + 8 * style.material + 4 * Number(variant === 3) + quadrant;
         }
       }
     }
@@ -64,34 +68,49 @@ export class Scenery {
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
     const random = randomFrom(metro.seed ^ 18);
     for (const room of metro.rooms) {
-      const roomColor = room.safe ? 0x85e9be : room.kind === 'boss' ? 0xff238c : room.kind === 'secret' ? 0x9655ff :
-        [0x00e5ff, 0xff238c, 0x9655ff, 0x518dff, 0xffb629][room.style % 5];
+      const style = styleFor(room);
       const origin = center(room);
       const halfWidth = Math.floor(room.width / 2);
       const halfHeight = Math.floor(room.height / 2);
       const businesses = facilities.filter(site => site.roomId === room.id);
-      const sign = room.kind === 'entry' ? 'sign-entry' : room.kind === 'boss' ? 'sign-warden' :
-        room.kind === 'secret' ? 'sign-archive' : businesses.length > 1 ? 'sign-safe' :
-        businesses[0]?.kind === 'merchant' ? 'sign-trade' : businesses[0]?.kind === 'clinic' ? 'sign-clinic' : ROOM_SIGNS[room.style];
+      const sign = businesses.length > 1 ? 'sign-safe' : businesses[0]?.kind === 'merchant' ? 'sign-trade' :
+        businesses[0]?.kind === 'clinic' ? 'sign-clinic' : style.sign;
       const place = (frame: string, dx: number, dy: number, depth = 1) =>
-        scene.add.image(origin.x + dx, origin.y + dy, 'props', frame).setDepth(depth).setVisible(false);
-      const items = [place(sign, -Math.min(72, halfWidth * 11), -(halfHeight + 0.75) * TILE, 2)];
-      const lights: Phaser.GameObjects.Image[] = [];
-      for (const side of [-1, 1]) {
-        const dx = side * (halfWidth - 1) * TILE;
-        const dy = -(halfHeight + 0.9) * TILE;
-        items.push(place('fixture', dx, dy, 2).setTint(roomColor));
-        lights.push(scene.add.image(origin.x + dx, origin.y + dy + 8, 'effects', 'light')
-          .setScale(1.35).setTint(roomColor).setBlendMode(Phaser.BlendModes.ADD).setDepth(2).setVisible(false));
-        items.push(place(ROOM_FIXTURES[room.style], side * (halfWidth - 1.15) * TILE, (halfHeight - 0.12) * TILE)
-          .setAlpha(0.82).setFlipX(side > 0));
+        scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), 'props', frame).setDepth(depth).setVisible(false);
+      const items: Phaser.GameObjects.Image[] = [];
+      const lights: RoomLight[] = [];
+      const glow = (dx: number, dy: number, tint: number, alpha: number) => {
+        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), 'effects', 'local-light')
+          .setTint(tint).setAlpha(alpha).setBlendMode(Phaser.BlendModes.ADD).setDepth(2).setVisible(false);
+        lights.push({ sprite, alpha });
+      };
+      const signX = -Math.min(56, halfWidth * 7);
+      const beamY = -(halfHeight + 0.8) * TILE;
+      items.push(place(sign, signX, beamY, 3));
+      glow(signX, beamY + 9, style.hue, 0.72);
+      for (const [i, side] of [-1, 1].entries()) {
+        const edgeX = side * (halfWidth - 1) * TILE;
+        items.push(place('fixture', edgeX, beamY, 3).setTint(style.hue));
+        glow(edgeX, beamY + 10, style.hue, 0.94);
+        const objectX = side * (halfWidth - 1.75) * TILE;
+        const upperY = -(halfHeight - 0.55) * TILE;
+        const lowerY = (halfHeight - 0.3) * TILE;
+        const [upper, upperLight] = style.northern[i];
+        const [lower, lowerLight] = style.southern[i];
+        items.push(place(upper, objectX, upperY, 3));
+        items.push(place(lower, objectX, lowerY, 3).setAlpha(0.94));
+        if (upperLight) glow(objectX, upperY + 7, upperLight, 0.77);
+        if (lowerLight) glow(objectX, lowerY + 5, lowerLight, 0.64);
+        items.push(place(style.mark, side * (halfWidth - 2) * TILE, side * TILE)
+          .setTint(style.hue).setRotation(side * Math.PI / 2));
+        items.push(place('oil', objectX - side * 8, side * (halfHeight - 2.2) * TILE)
+          .setFlipX(side > 0));
       }
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 6; i++) {
         const dx = Math.round((random() - 0.5) * (room.width - 3));
         const dy = Math.round((random() - 0.5) * (room.height - 2));
         if (metro.tiles[room.y + dy][room.x + dx] !== Tile.Panel) continue;
-        items.push(place('debris-' + (i % 5), dx * TILE, dy * TILE)
-          .setFlipX(i % 2 === 0));
+        items.push(place('debris-' + (i % 5), dx * TILE, dy * TILE).setFlipX(i % 2 === 0));
       }
       for (let y = -halfHeight; y <= halfHeight; y++) {
         for (let x = -halfWidth; x <= halfWidth; x++) {
@@ -128,7 +147,7 @@ export class Scenery {
       for (let x = room.x - rx; x <= room.x + rx; x++) this.revealTile(x, y);
     }
     for (const item of this.decor.get(room.id) ?? []) item.setVisible(true);
-    for (const light of this.lights.get(room.id) ?? []) light.setVisible(!this.lightMode);
+    for (const light of this.lights.get(room.id) ?? []) light.sprite.setVisible(!this.lightMode);
   }
 
   revealedTiles() {
@@ -147,7 +166,18 @@ export class Scenery {
     if (light === this.lightMode) return;
     this.lightMode = light;
     for (const room of this.metro.rooms) {
-      for (const item of this.lights.get(room.id) ?? []) item.setVisible(!light && room.discovered);
+      for (const item of this.lights.get(room.id) ?? []) item.sprite.setVisible(!light && room.discovered);
+    }
+  }
+
+  glow(room: Room, elapsed: number, strength: number) {
+    if (this.lightMode || elapsed < this.nextGlow) return;
+    this.nextGlow = elapsed + 0.12;
+    const lamps = this.lights.get(room.id);
+    if (!lamps) return;
+    const pulse = Math.sin(elapsed * 4 + room.id) * 0.12;
+    for (const [i, lamp] of lamps.entries()) {
+      lamp.sprite.setAlpha(lamp.alpha * (i % 2 ? 1 + pulse * strength : 1));
     }
   }
 

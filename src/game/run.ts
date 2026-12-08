@@ -4,6 +4,7 @@ import { classicWeapons, clinicCosts, consumables, enemies, implantIds, implants
 import type { EnemyId, ClinicImplantId, ConsumableId, ImplantId, Pouch, SupplyService, WeaponId } from './catalog';
 import { Combat, Projectiles } from './combat';
 import type { DamageSource, Gun, Target } from './combat';
+import { shotArt } from './combat-art';
 import type { Controls } from './controls';
 import { EnemyForce } from './enemies';
 import type { Enemy } from './enemies';
@@ -68,7 +69,10 @@ export class Run extends Phaser.Scene implements RunView {
   private nextSave = 0;
   private random!: () => number;
   private pilot!: Phaser.GameObjects.Image;
+  private pilotShadow!: Phaser.GameObjects.Image;
   private heldWeapon!: Phaser.GameObjects.Image;
+  private lootMarker!: Phaser.GameObjects.Image;
+  private recoil = 0;
   private aimMark!: Phaser.GameObjects.Graphics;
   private scenery!: Scenery;
   private projectiles!: Projectiles;
@@ -141,6 +145,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.pouch = { medkit: 0, jammer: 0 };
     this.activeSlot = 0;
     this.aim = 0;
+    this.recoil = 0;
     this.dashAt = 0;
     this.dashDuration = 1.3;
     this.dashEnd = 0;
@@ -160,9 +165,12 @@ export class Run extends Phaser.Scene implements RunView {
     this.scenery = new Scenery(this, this.metro, this.facilities);
     this.scenery.reveal(this.room);
     this.fx = new Effects(this);
+    this.fx.level = this.options.view.settings.effects;
+    this.fx.light = this.options.view.settings.quality === 'light';
+    this.scenery.quality(this.fx.light);
     this.security = !this.options.checkpoint || this.options.checkpoint.security
       ? new Security((points, duration) => {
-        for (const point of points) this.fx.field(point, 0xffb629, 23, duration);
+        for (const point of points) this.fx.field(point, 0xffb629, 23, duration, true);
         this.options.view.notice('Подкрепление приближается', 1800);
       }) : undefined;
     this.projectiles = new Projectiles(this, {
@@ -171,7 +179,7 @@ export class Run extends Phaser.Scene implements RunView {
         this.damage(target, amount, secondary === 'support' ? 'support' : 'shot', { x, y });
       },
       hurt: amount => this.hurt(amount),
-      impact: (x, y, tint) => this.fx.burst({ x, y }, tint, 3, 37),
+      impact: (x, y, tint) => this.fx.impact({ x, y }, tint),
       field: (point, payload) => this.weaponEffects.field(point, payload)
     });
     this.force = new EnemyForce(this, this.metro, {
@@ -179,7 +187,11 @@ export class Run extends Phaser.Scene implements RunView {
       hurt: amount => this.hurt(amount),
       infected: enemyId => this.weaponEffects.hasInfection(enemyId),
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
-      beam: (a, b, tint) => this.fx.beam(a, b, tint, 0.25, 4)
+      muzzle: (point, angle, heavy) => this.fx.muzzle(point, angle, 'flash-cone', 0xffae80, heavy ? 0.9 : 0.52, heavy ? 5 : 2),
+      beam: (a, b, tint) => {
+        this.fx.beam(a, b, tint, 0.21, 5, true);
+        this.fx.beam(a, b, 0xffd0db, 0.17, 2, true);
+      }
     });
     this.combat = new Combat({
       targets: () => this.force.active,
@@ -191,7 +203,7 @@ export class Run extends Phaser.Scene implements RunView {
         const point = spec.secondary === 'support' && blocked(this.metro, origin.x, origin.y, 1) ? this.player : origin;
         this.projectiles.spawn(point, spec);
       },
-      arc: (from, to) => { this.fx.beam(from, to, 0x00e5ff, 0.18, 2); this.fx.burst(to, 0x00e5ff, 5); },
+      arc: (from, to) => this.fx.arc(from, to),
       burst: (point, radius, tint) => { this.fx.ring(point, tint, radius); this.fx.burst(point, tint, 14, radius * 2); },
       visible: (a, b) => canSee(this.metro, a, b)
     });
@@ -232,15 +244,17 @@ export class Run extends Phaser.Scene implements RunView {
     this.nextSave = this.elapsed + SAVE_INTERVAL;
     this.force.enter(this.room);
     this.drawTrains();
+    this.pilotShadow = this.add.image(this.player.x, this.player.y + 4, 'effects', 'ground-shadow').setDepth(7);
     this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setRotation(this.aim).setDepth(13);
     this.heldWeapon = this.add.image(this.player.x, this.player.y, 'gear', this.guns[this.activeSlot].id)
       .setOrigin(0.68, 0.53).setScale(0.42).setDepth(13);
-    this.aimMark = this.add.graphics().setDepth(16);
+    this.lootMarker = this.add.image(0, 0, 'effects', 'charge').setDepth(7).setTint(0x86ebff).setVisible(false);
+    this.aimMark = this.add.graphics().setDepth(18);
     this.droneSprites = Array.from({ length: 2 }, () => this.add.image(0, 0, 'actors', 'drone')
       .setScale(0.65).setTint(0x79ffdb).setDepth(12).setVisible(false));
     const camera = this.cameras.main;
-    camera.setZoom(1.72).setRoundPixels(true).setBackgroundColor('#090b14')
-      .setBounds(0, 0, Scenery.width, Scenery.height).startFollow(this.pilot, true, 0.16, 0.16);
+    camera.setRoundPixels(true).setBackgroundColor('#090b14')
+      .setBounds(0, 0, Scenery.width, Scenery.height).startFollow(this.player, true, 0.16, 0.16);
     camera.centerOn(this.player.x, this.player.y);
     this.sceneReady = true;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -728,9 +742,19 @@ export class Run extends Phaser.Scene implements RunView {
     const enemy = target as Enemy;
     const hit = this.force.damage(enemy, amount, this.elapsed, knock);
     if (!hit) return;
-    this.fx.burst(enemy, enemy.hp <= 0 ? 0xff5988 : enemies[enemy.kind].tint, enemy.hp <= 0 ? 12 : 4);
+    if (enemy.hp > 0) {
+      const direction = knock ? Math.atan2(knock.y, knock.x) : undefined;
+      const contact = direction === undefined ? enemy : {
+        x: enemy.x + Math.cos(direction) * enemy.radius * 0.72,
+        y: enemy.y + Math.sin(direction) * enemy.radius * 0.72
+      };
+      if (source !== 'infection' && source !== 'plasma') this.fx.impact(contact, enemies[enemy.kind].tint, direction);
+    }
     this.options.audio.play('hit', enemy.hp <= 0 ? 0.74 : 1);
     if (enemy.hp <= 0) {
+      const heavy = enemy.kind === 'warden' || enemy.kind === 'brute';
+      this.fx.wreck(enemy, enemy.angle, enemy.sprite.frame.name, enemies[enemy.kind].tint, heavy);
+      if (heavy) this.shake(100, enemy.kind === 'warden' ? 0.006 : 0.0035);
       this.kills++;
       this.credits += enemy.kind === 'warden' ? 85 : enemy.kind === 'brute' ? 15 : 8;
       if (this.room.kind === 'combat') this.security?.add(enemy.elite ? 6 : 2.4);
@@ -761,9 +785,14 @@ export class Run extends Phaser.Scene implements RunView {
     this.protectedUntil = this.elapsed + 0.50;
     this.fx.burst(this.player, 0xff394d, 10, 87);
     this.options.audio.play('hurt');
-    if (this.options.view.settings.shake) this.cameras.main.shake(95, 0.005);
+    this.shake(95, 0.005);
     this.combat.emit('damage', { amount });
     if (this.hp === 0) this.finish('death');
+  }
+
+  private shake(duration: number, amount: number) {
+    if (!this.options.view.settings.shake) return;
+    this.cameras.main.shake(duration, amount * (0.65 + this.fx.strength * 0.35), amount >= 0.005);
   }
 
   private finish(outcome: RunOutcome) {
@@ -854,9 +883,15 @@ export class Run extends Phaser.Scene implements RunView {
       }
     }
 
-    const bob = magnitude > 0.12 && this.elapsed >= this.dashEnd ? Math.round(Math.sin(this.elapsed * 28)) : 0;
-    this.pilot.setPosition(this.player.x, this.player.y + bob).setRotation(this.aim);
-    this.pilot.setAlpha(this.elapsed < this.protectedUntil && Math.floor(this.elapsed * 25) % 2 ? 0.52 : 1);
+    const step = magnitude > 0.12 && this.elapsed >= this.dashEnd && Math.floor(this.elapsed * 14) % 2 !== 0;
+    const frame = step ? 'pilot-step' : 'pilot';
+    if (this.pilot.frame.name !== frame) this.pilot.setFrame(frame);
+    this.pilotShadow.setPosition(Math.round(this.player.x), Math.round(this.player.y + 4));
+    this.pilot.setPosition(Math.round(this.player.x), Math.round(this.player.y) - Number(step)).setRotation(this.aim);
+    const protect = this.protectedUntil - this.elapsed;
+    if (protect > 0.42) this.pilot.setTintFill(0xffabb9);
+    else this.pilot.clearTint();
+    this.pilot.setAlpha(protect > 0 ? 0.82 : 1);
   }
 
   private shoot(dt: number) {
@@ -866,6 +901,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (controls.take('swap')) this.activeSlot = 1 - this.activeSlot;
     for (const gun of this.guns) this.combat.tickGun(gun, dt);
     const gun = this.guns[this.activeSlot];
+    const art = shotArt[gun.id];
     if ((controls.take('reload') || gun.rounds === 0) && this.combat.reload(gun)) {
       audio.play('reload');
     }
@@ -874,17 +910,21 @@ export class Run extends Phaser.Scene implements RunView {
       const muzzle = { x: this.player.x + Math.cos(this.aim) * 14, y: this.player.y + Math.sin(this.aim) * 14 };
       const origin = blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
       if (this.combat.fire(gun, origin, this.aim)) {
-        this.fx.burst(muzzle, weapons[gun.id].tint, 5, 85);
+        this.recoil = art.recoil;
+        this.fx.muzzle(origin, this.aim, art.flash, art.color, art.scale, art.sparks);
         audio.play('shot', gun.id === 'collapse' ? 0.51 : gun.id === 'grave' ? 0.7 :
           gun.id === 'prism' ? 2 : gun.id === 'nerve' ? 1.32 : 1);
-        if (this.options.view.settings.shake && gun.id === 'grave') this.cameras.main.shake(64, 0.0022);
+        this.shake(58, art.kick);
       }
     }
     if (this.heldWeapon.frame.name !== gun.id) this.heldWeapon.setFrame(gun.id);
+    this.recoil = Math.max(0, this.recoil - dt * 30);
+    const reach = 9 - this.recoil;
+    const reloadTilt = gun.reloadAt ? 0.26 * Math.sin(Math.min(1, (gun.reloadAt - this.elapsed) / 0.21) * Math.PI / 2) : 0;
     this.heldWeapon.setPosition(
-      this.pilot.x + Math.cos(this.aim) * 9 - Math.sin(this.aim) * 3,
-      this.pilot.y + Math.sin(this.aim) * 9 + Math.cos(this.aim) * 3
-    ).setRotation(this.aim).setAlpha(this.pilot.alpha);
+      Math.round(this.pilot.x + Math.cos(this.aim) * reach - Math.sin(this.aim) * 3),
+      Math.round(this.pilot.y + Math.sin(this.aim) * reach + Math.cos(this.aim) * 3)
+    ).setRotation(this.aim + reloadTilt).setAlpha(this.pilot.alpha);
     if (controls.take('ability') && this.elapsed >= this.abilityAt) {
       this.abilityDuration = this.combat.ability(this.player);
       this.abilityAt = this.elapsed + this.abilityDuration;
@@ -898,12 +938,18 @@ export class Run extends Phaser.Scene implements RunView {
     this.elapsed += dt;
     this.combat.setTime(this.elapsed);
     this.options.audio.volume = this.options.view.settings.volume;
+    this.fx.level = this.options.view.settings.effects;
     this.fx.light = this.options.view.settings.quality === 'light';
     this.scenery.quality(this.fx.light);
     this.aim = this.aiming();
     this.movePilot(dt);
     this.enterRoom();
+    this.scenery.glow(this.room, this.elapsed, this.fx.strength);
     this.locateInteraction();
+    const nearby = this.nearby;
+    this.lootMarker.setVisible(!!nearby && nearby.sprite.alpha > 0.5);
+    if (nearby && this.lootMarker.visible) this.lootMarker.setPosition(nearby.x, nearby.y + nearby.sprite.height * 0.42)
+      .setAlpha(0.7 + Math.sin(this.elapsed * 5) * 0.13);
     if (this.options.controls.take('interact')) this.interact();
     if (this.paused || this.ended) return;
     if (this.options.controls.take('medkit')) this.useConsumable('medkit');

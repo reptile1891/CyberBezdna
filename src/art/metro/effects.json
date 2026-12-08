@@ -4,7 +4,18 @@
     "slug": {"frame": {"x": 8, "y": 1, "w": 9, "h": 3}},
     "orb": {"frame": {"x": 19, "y": 1, "w": 9, "h": 9}},
     "ripple": {"frame": {"x": 30, "y": 1, "w": 48, "h": 48}},
-    "light": {"frame": {"x": 1, "y": 51, "w": 48, "h": 48}}
+    "light": {"frame": {"x": 80, "y": 1, "w": 48, "h": 48}},
+    "local-light": {"frame": {"x": 1, "y": 51, "w": 64, "h": 42}},
+    "hostile": {"frame": {"x": 67, "y": 51, "w": 13, "h": 7}},
+    "hotbolt": {"frame": {"x": 82, "y": 51, "w": 23, "h": 11}},
+    "beam-dart": {"frame": {"x": 107, "y": 51, "w": 19, "h": 5}},
+    "flash-cross": {"frame": {"x": 128, "y": 51, "w": 19, "h": 15}},
+    "flash-cone": {"frame": {"x": 149, "y": 51, "w": 24, "h": 17}},
+    "flash-pulse": {"frame": {"x": 1, "y": 95, "w": 25, "h": 13}},
+    "flash-plasma": {"frame": {"x": 28, "y": 95, "w": 22, "h": 19}},
+    "fragment": {"frame": {"x": 52, "y": 95, "w": 7, "h": 6}},
+    "ground-shadow": {"frame": {"x": 61, "y": 95, "w": 27, "h": 17}},
+    "charge": {"frame": {"x": 90, "y": 95, "w": 15, "h": 11}}
   },
-  "meta": {"size": {"w": 118, "h": 100}}
+  "meta": {"size": {"w": 194, "h": 115}}
 }

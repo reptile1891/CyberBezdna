@@ -249,6 +249,8 @@ export class View {
         this.modal.querySelector('output')!.textContent = input.value + '%';
       } else if (input.name === 'shake' && input instanceof HTMLInputElement) {
         this.settings.shake = input.checked;
+      } else if (input.name === 'effects') {
+        this.settings.effects = input.value === 'full' || input.value === 'reduced' ? input.value : 'balanced';
       } else if (input.name === 'quality') {
         this.settings.quality = input.value === 'light' ? 'light' : 'full';
       } else if (input.name === 'debug' && input instanceof HTMLInputElement) {
@@ -656,10 +658,11 @@ export class View {
       this.open(panel, `<div class="dialog-kicker">${text.biome}</div><h2>Пауза</h2><div class="dialog-actions stack">
         ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);
     } else if (panel === 'settings') {
-      const { volume, shake, quality, debug } = this.settings;
+      const { volume, shake, effects, quality, debug } = this.settings;
       this.open(panel, `<h2>${text.settings}</h2>
         <div class="settings-grid"><label>Громкость<output>${Math.round(volume * 100)}%</output><input name="volume" type="range" min="0" max="100" value="${Math.round(volume * 100)}"></label>
         <label>Тряска камеры<input name="shake" type="checkbox" ${shake ? 'checked' : ''}></label>
+        <label>Интенсивность эффектов<select name="effects"><option value="reduced" ${effects === 'reduced' ? 'selected' : ''}>Низкая</option><option value="balanced" ${effects === 'balanced' ? 'selected' : ''}>Обычная</option><option value="full" ${effects === 'full' ? 'selected' : ''}>Высокая</option></select></label>
         <label>Графика<select name="quality"><option value="full" ${quality === 'full' ? 'selected' : ''}>Полная</option><option value="light" ${quality === 'light' ? 'selected' : ''}>Облегчённая</option></select></label>
         <label>Диагностика<input name="debug" type="checkbox" ${debug ? 'checked' : ''}></label></div>${close}`);
     } else if (panel === 'controls') {

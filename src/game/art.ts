@@ -1,4 +1,4 @@
-import type Phaser from 'phaser';
+import Phaser from 'phaser';
 import tiles from '../art/metro/tiles.png';
 import actors from '../art/metro/actors.png';
 import actorFrames from '../art/metro/actors.json';
@@ -15,6 +15,12 @@ export function preloadArt(scene: Phaser.Scene) {
   scene.load.atlas('props', props, propFrames);
   scene.load.atlas('gear', gear, gearFrames);
   scene.load.atlas('effects', effects, effectFrames);
+}
+
+export function usePixelFiltering(scene: Phaser.Scene) {
+  for (const key of ['metro-tiles', 'actors', 'props', 'gear', 'effects']) {
+    scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+  }
 }
 
 export { gear as gearImage, gearFrames };

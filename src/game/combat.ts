@@ -89,9 +89,11 @@ export class Projectiles {
     shot.radius = spec.large ? 4 : 2;
     shot.payload = spec.payload;
     shot.secondary = spec.secondary;
-    shot.sprite.setTexture('effects', shot.payload && shot.payload !== 'infection' ? 'orb' : 'slug')
+    const frame = spec.hostile ? 'hostile' : shot.payload === 'plasma' ? 'hotbolt' : shot.payload === 'gravity' ? 'orb' :
+      spec.large ? 'beam-dart' : 'slug';
+    shot.sprite.setTexture('effects', frame).setDepth(spec.hostile ? 17 : 14)
       .setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
-      .setTint(spec.tint).setScale(spec.large ? 1.65 : spec.hostile ? 1.2 : 1);
+      .setTint(spec.hostile ? 0xffffff : spec.tint).setScale(spec.hostile && spec.large ? 1.25 : 1);
     return shot;
   }
 

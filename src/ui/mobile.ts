@@ -1,12 +1,11 @@
-const GAME_HEIGHT = 450;
-const DEFAULT_WIDTH = 800;
+const WORLD_HEIGHT = 248;
 
 export class MobileDisplay {
   private readonly phone = matchMedia('(pointer: coarse)');
   private portraitGame = false;
-  private gameWidth = DEFAULT_WIDTH;
 
-  constructor(private readonly app: HTMLElement, resize: (width: number, height: number) => void, resetInput: () => void) {
+  constructor(private readonly app: HTMLElement, canvas: HTMLCanvasElement,
+    resize: (width: number, height: number) => void, resetInput: () => void) {
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = app;
       if (!width || !height) return;
@@ -15,16 +14,29 @@ export class MobileDisplay {
       this.portraitGame = portrait;
       app.classList.toggle('rotate-required', portrait);
 
-      const gameWidth = this.phone.matches && !portrait
-        ? Math.min(1280, Math.round(width * GAME_HEIGHT / height))
-        : DEFAULT_WIDTH;
-      if (gameWidth === this.gameWidth) return;
-      this.gameWidth = gameWidth;
-      resize(gameWidth, GAME_HEIGHT);
+      const dpr = devicePixelRatio || 1;
+      const pixelScale = Math.max(1, Math.round(height * dpr / WORLD_HEIGHT));
+      const gameWidth = Math.max(1, Math.floor(width * dpr / pixelScale));
+      const gameHeight = Math.max(1, Math.floor(height * dpr / pixelScale));
+      if (canvas.width !== gameWidth || canvas.height !== gameHeight) resize(gameWidth, gameHeight);
+      const displayWidth = gameWidth * pixelScale;
+      const displayHeight = gameHeight * pixelScale;
+      canvas.style.width = displayWidth / dpr + 'px';
+      canvas.style.height = displayHeight / dpr + 'px';
+      canvas.style.left = Math.floor((width * dpr - displayWidth) / 2) / dpr + 'px';
+      canvas.style.top = Math.floor((height * dpr - displayHeight) / 2) / dpr + 'px';
     };
 
     new ResizeObserver(fit).observe(app);
     this.phone.addEventListener('change', fit);
+    let density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    const refreshDensity = () => {
+      density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+      density.addEventListener('change', refreshDensity, { once: true });
+      fit();
+    };
+    density.addEventListener('change', refreshDensity, { once: true });
+    fit();
   }
 
   get waitingForLandscape() { return this.portraitGame; }
