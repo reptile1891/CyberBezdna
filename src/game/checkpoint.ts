@@ -108,7 +108,8 @@ function isEnemy(value: unknown) {
     (e.elite === undefined || typeof e.elite === 'boolean') &&
     ['idle', 'chase', 'windup', 'attack', 'recover', 'dead'].some(state => state === e.state) &&
     natural(e.phase) && e.phase <= maxPhase && natural(e.attackPhase) && e.attackPhase <= maxPhase &&
-    [e.weakenedUntil, e.silencedUntil, e.boostUntil, e.expiresAt].every(value => value === undefined || finite(value)) &&
+    [e.weakenedUntil, e.silencedUntil, e.boostUntil, e.expiresAt, e.trackUntil].every(value => value === undefined || finite(value)) &&
+    (e.lastContact === undefined || position(e.lastContact)) &&
     (e.split === undefined || typeof e.split === 'boolean') &&
     (e.attackHit === undefined || typeof e.attackHit === 'boolean') &&
     natural(e.attack) && e.attack <= (e.kind === 'zeroCore' ? 3 : 2) && position(e.laserEnd) &&

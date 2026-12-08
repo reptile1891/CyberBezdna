@@ -11,7 +11,7 @@ import type { EnemyId } from './catalog';
 import type { ShotSpec, Target } from './combat';
 import type { Sound } from './audio';
 import { blocked, canSee, FlowField, move } from './motion';
-import { center, inRoom, TILE } from './world';
+import { center, inRoom, MAP_W, TILE } from './world';
 import type { Metro, Point, Room } from './world';
 
 type State = 'idle' | 'chase' | 'windup' | 'attack' | 'recover' | 'dead';
@@ -29,6 +29,8 @@ export interface Enemy extends Target {
   attackHit?: boolean;
   split?: boolean;
   expiresAt?: number;
+  lastContact?: Point;
+  trackUntil?: number;
   angle: number;
   lockAt: number;
   attackPhase: number;
@@ -103,8 +105,8 @@ export class EnemyForce {
   private nextId = 0;
   private time = 0;
   private nextSight = 0;
-  private readonly offscreen = new Set<Enemy>();
-  private readonly visibleNeighbors = new Set<Enemy>();
+  private readonly awakeUntil = new Map<Enemy, number>();
+  private readonly glimpsed = new WeakMap<Enemy, number>();
   private sector?: Room;
 
   constructor(private readonly scene: Phaser.Scene, private readonly metro: Metro, private readonly hooks: {
@@ -133,68 +135,57 @@ export class EnemyForce {
 
   enter(room: Room) {
     if (this.sector === room) return;
-    if (this.sector) {
-      for (const enemy of this.active) {
-        if (enemy.hp > 0) {
-          this.offscreen.add(enemy);
-          animate(enemy.sprite, enemy.kind + '-idle', 0, false, this.metroPilot);
-          enemy.sprite.clearTint();
-        } else enemy.sprite.setAlpha(0).setVisible(false);
-        enemy.visual.strikeAt = -Infinity;
-        enemy.visual.phaseAt = -Infinity;
-        enemy.visual.deathAt = undefined;
-        if (enemy.hp > 0) enemy.state = 'idle';
+    if (!this.sector) {
+      // Initial residents exist before the first frame, even when their sector is asleep.
+      for (const candidate of this.metro.rooms) {
+        if (!this.sectors.has(candidate.id)) this.populate(candidate);
       }
     }
-    const sector = this.sectors.get(room.id) ?? this.populate(room);
     this.sector = room;
-    this.active.length = 0;
-    this.active.push(...sector);
-    for (const enemy of this.active) {
-      this.offscreen.delete(enemy);
-      enemy.sprite.setVisible(enemy.hp > 0);
-    }
     this.nextSight = 0;
-    this.ground.clear();
-    this.tell.clear();
-    this.bars.clear();
   }
 
-  drawPresence(player: Point, time: number, dt: number, glimpse: (point: Point) => void) {
-    const room = this.sector;
-    if (!room) return;
-    if (time >= this.nextSight) {
-      this.nextSight = time + .125;
-      this.visibleNeighbors.clear();
-      for (const id of room.neighbors) {
-        const neighbor = this.metro.rooms.find(candidate => candidate.id === id);
-        if (!neighbor || neighbor.safe || neighbor.kind === 'secret' || !inRoom(neighbor, player.x, player.y, 7)) continue;
-        const existing = this.sectors.get(id);
-        const here = center(neighbor);
-        const inSight = (point: Point, range: number) => distance(player, point) < range && canSee(this.metro, player, point);
-        if (!existing && !inSight(here, 150) && !neighbor.spawns.some(point => inSight(point, 123))) continue;
-        const sector = existing ?? this.populate(neighbor);
-        for (const enemy of sector) {
-          if (enemy.hp <= 0 || !inSight(enemy, neighbor.discovered ? 205 : 145)) continue;
-          this.offscreen.add(enemy);
-          this.visibleNeighbors.add(enemy);
-          if (!neighbor.discovered) glimpse(enemy);
+  private onScreen(enemy: Enemy, margin = 0) {
+    const camera = this.scene.cameras.main;
+    const pad = enemy.radius + margin;
+    return Math.abs(enemy.x - camera.midPoint.x) <= camera.displayWidth / 2 + pad &&
+      Math.abs(enemy.y - camera.midPoint.y) <= camera.displayHeight / 2 + pad;
+  }
+
+  prepare(player: Point, time: number) {
+    if (time < this.nextSight) return;
+    this.nextSight = time + .1;
+    this.removeDestroyedDrones(time);
+    this.active.length = 0;
+    for (const sector of this.sectors.values()) for (const enemy of sector) {
+      const dying = enemy.hp <= 0 && time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy);
+      if (enemy.hp > 0 && (enemy.room === this.sector && distance(enemy, player) < 300 || this.onScreen(enemy, 56) ||
+          distance(enemy, player) < 225 && (enemy.trackUntil ?? 0) > time)) {
+        this.awakeUntil.set(enemy, time + .75);
+      }
+      if (dying || enemy.hp > 0 && (this.awakeUntil.get(enemy) ?? 0) >= time) this.active.push(enemy);
+      else {
+        if (enemy.sprite.visible) enemy.sprite.setVisible(false);
+        this.awakeUntil.delete(enemy);
+      }
+    }
+  }
+
+  drawPresence(player: Point, time: number, glimpse: (point: Point) => void) {
+    for (const enemy of this.active) {
+      const alive = enemy.hp > 0;
+      const dying = time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy);
+      const visible = (alive || dying) && this.onScreen(enemy) && canSee(this.metro, player, enemy);
+      enemy.sprite.setVisible(visible);
+      if (!visible) continue;
+      enemy.sprite.setAlpha(alive && (enemy.kind === 'dataClone' || this.phased(enemy, time)) ? .47 : 1);
+      if (!enemy.room.discovered) {
+        const key = Math.floor(enemy.x / TILE) + MAP_W * Math.floor(enemy.y / TILE);
+        if (key !== this.glimpsed.get(enemy)) {
+          glimpse(enemy);
+          this.glimpsed.set(enemy, key);
         }
       }
-    }
-    const change = dt * 5.2;
-    for (const enemy of this.active) {
-      if (enemy.state === 'dead') continue;
-      const alpha = enemy.kind === 'dataClone' || this.phased(enemy, time) ? .47 : 1;
-      if (enemy.sprite.alpha !== alpha || !enemy.sprite.visible) {
-        enemy.sprite.setVisible(true).setAlpha(enemy.sprite.alpha > alpha ? Math.max(alpha, enemy.sprite.alpha - change) : Math.min(alpha, enemy.sprite.alpha + change));
-      }
-    }
-    for (const enemy of this.offscreen) {
-      const shown = this.visibleNeighbors.has(enemy) && enemy.hp > 0;
-      const alpha = shown ? Math.min(.9, enemy.sprite.alpha + change) : Math.max(0, enemy.sprite.alpha - change);
-      enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y)).setAlpha(alpha).setVisible(alpha > 0);
-      if (!shown && alpha <= 0) this.offscreen.delete(enemy);
     }
   }
 
@@ -271,7 +262,7 @@ export class EnemyForce {
   checkpoint(): ForceCheckpoint {
     const sectors = [...this.sectors].map(([roomId, enemies]) => ({
       roomId, enemies: enemies.map(({ room: _room, sprite: _sprite, visual: _visual, laserEnd, ...state }) =>
-        ({ ...state, laserEnd: { ...laserEnd } }))
+        ({ ...state, laserEnd: { ...laserEnd }, lastContact: state.lastContact && { ...state.lastContact } }))
     }));
     return { nextId: this.nextId, sectors };
   }
@@ -292,8 +283,17 @@ export class EnemyForce {
     this.nextId = saved.nextId;
   }
 
-  get boss() { return this.active.find(enemy => enemy.kind === biomes[this.metro.biome].boss && enemy.hp > 0); }
-  get alive() { return this.active.reduce((count, enemy) => count + Number(enemy.hp > 0), 0); }
+  get boss() { return this.residents.find(enemy => enemy.kind === biomes[this.metro.biome].boss && enemy.hp > 0); }
+  private get residents() { return this.sector ? this.sectors.get(this.sector.id)! : []; }
+  private countResidents(room: Room) {
+    return (this.sectors.get(room.id) ?? []).reduce((count, enemy) => count + Number(enemy.hp > 0), 0);
+  }
+  get alive() { return this.sector ? this.countResidents(this.sector) : 0; }
+  hasLiving(ids: readonly number[]) {
+    for (const sector of this.sectors.values()) if (sector.some(enemy => enemy.hp > 0 && ids.includes(enemy.id))) return true;
+    return false;
+  }
+  get liveCount() { return this.active.reduce((count, enemy) => count + Number(enemy.hp > 0), 0); }
 
   damage(enemy: Enemy, amount: number, time: number, knock?: Point) {
     if (enemy.hp <= 0) return 0;
@@ -362,7 +362,7 @@ export class EnemyForce {
   private harm(target: Point, amount: number, source: Enemy) {
     amount = this.attackDamage(source, amount);
     if ('kind' in target) this.hooks.rivalHit(target as Enemy, amount);
-    else if (target !== this.hooks.lure()) this.hooks.hurt(amount);
+    else if (target !== this.hooks.lure() && !this.sector?.safe) this.hooks.hurt(amount);
   }
 
   private opponent(enemy: Enemy, player: Point): Point {
@@ -407,7 +407,7 @@ export class EnemyForce {
   }
 
   private manufacture(source: Enemy, kind: 'ironMite' | 'ironSentry', count: number) {
-    let remaining = Math.min(count, 7 - this.alive, 3 - this.active.filter(other =>
+    let remaining = Math.min(count, 7 - this.countResidents(source.room), 3 - this.active.filter(other =>
       other.hp > 0 && (other.kind === 'ironMite' || other.kind === 'ironSentry')).length);
     let made = false;
     for (const [dx, dy] of dronePorts) {
@@ -424,9 +424,8 @@ export class EnemyForce {
     return made;
   }
 
-  releaseLarva(at: Point) {
-    const room = this.sector;
-    if (!room || room.safe || this.alive >= 8 ||
+  releaseLarva(at: Point, room = this.sector) {
+    if (!room || room.safe || this.countResidents(room) >= 8 ||
         this.active.filter(other => other.kind === 'rotMite' && other.hp > 0).length >= 3) return false;
     for (const [dx, dy] of [[0, 0], ...dronePorts]) {
       const point = { x: at.x + dx, y: at.y + dy };
@@ -472,7 +471,7 @@ export class EnemyForce {
         break;
       case 'incubator':
         this.hooks.sound('rot-hatch');
-        if (!this.releaseLarva(enemy)) this.fire(enemy, angle, def.damage, 209, false, 'neuro');
+        if (!this.releaseLarva(enemy, enemy.room)) this.fire(enemy, angle, def.damage, 209, false, 'neuro');
         break;
       case 'regenerator':
         this.hooks.sound('rot-mend');
@@ -510,16 +509,15 @@ export class EnemyForce {
         } else {
           this.hooks.sound(attackPhase ? 'matriarch-brood' : 'rot-spit');
           if (attackPhase) {
-            for (const [dx, dy] of dronePorts.slice(0, 2)) this.releaseLarva({ x: enemy.x + dx, y: enemy.y + dy });
+            for (const [dx, dy] of dronePorts.slice(0, 2)) this.releaseLarva({ x: enemy.x + dx, y: enemy.y + dy }, enemy.room);
           }
           for (const offset of bossFan(attackPhase)) this.fire(enemy, angle + offset, def.damage - 6, 223, true, 'neuro');
         }
     }
   }
 
-  projectCopy(at: Point, kind: 'dataClone' | 'chorusVoice' | 'zeroSegment' = 'dataClone', pattern = 0) {
-    const room = this.sector;
-    if (!room || room.safe || this.alive >= 8 ||
+  projectCopy(at: Point, kind: 'dataClone' | 'chorusVoice' | 'zeroSegment' = 'dataClone', pattern = 0, room = this.sector) {
+    if (!room || room.safe || this.countResidents(room) >= 8 ||
         this.active.filter(other => other.kind === kind && other.hp > 0).length >= (kind === 'zeroSegment' ? 3 : 2)) return false;
     for (const [dx, dy] of [[0, 0], ...dronePorts]) {
       const point = { x: at.x + dx, y: at.y + dy };
@@ -653,7 +651,7 @@ export class EnemyForce {
         break;
       case 'projector':
         this.hooks.sound('data-projection');
-        if (!this.projectCopy(enemy)) shot(0);
+        if (!this.projectCopy(enemy, 'dataClone', 0, enemy.room)) shot(0);
         break;
       case 'interceptor':
         this.hooks.sound('data-jam');
@@ -695,7 +693,7 @@ export class EnemyForce {
           this.laser(enemy, target, def.damage, 14);
         } else if (attack === 1) {
           this.hooks.sound(attackPhase ? 'chorus-merge' : 'chorus-copy');
-          if (attackPhase === 0) this.projectCopy(enemy);
+          if (attackPhase === 0) this.projectCopy(enemy, 'dataClone', 0, enemy.room);
           for (const offset of attackPhase === 2 ? [-.86, -.63, -.42, -.21, 0, .21, .42, .63, .86] : [-.62, -.31, 0, .31, .62]) {
             shot(offset, def.damage - 8, 'silence');
           }
@@ -836,7 +834,7 @@ export class EnemyForce {
         const point = { x: enemy.x + Math.cos(angle) * 22, y: enemy.y + Math.sin(angle) * 22 };
         this.hooks.sound('terminal', 0.85);
         if (!this.active.some(other => other.kind === 'turret' && other.hp > 0) &&
-            this.alive < 8 && !blocked(this.metro, point.x, point.y, 8)) {
+            this.countResidents(enemy.room) < 8 && !blocked(this.metro, point.x, point.y, 8)) {
           const turret = this.spawn('turret', point, enemy.room);
           this.active.push(turret);
           this.sectors.get(enemy.room.id)!.push(turret);
@@ -885,7 +883,7 @@ export class EnemyForce {
           this.laser(enemy, player, enemy.attackPhase ? 30 : 24, 11);
         } else if (enemy.attack === 2) {
           this.hooks.sound('warden-drones');
-          for (let port = 0; port < 2 + enemy.attackPhase && this.alive < 7; port++) {
+          for (let port = 0; port < 2 + enemy.attackPhase && this.countResidents(enemy.room) < 7; port++) {
             if (!this.canDeployDrone(enemy, port)) continue;
             const [dx, dy] = dronePorts[port];
             const drone = this.spawn('drone', { x: enemy.x + dx, y: enemy.y + dy }, enemy.room);
@@ -908,7 +906,6 @@ export class EnemyForce {
     this.ground.clear();
     this.tell.clear();
     this.bars.clear();
-    if (this.sector && (this.sector.kind === 'boss' || this.metro.biome !== 'metro')) this.removeDestroyedDrones(this.sector, time);
     if (this.active.some(enemy => enemy.hp > 0 && enemy.radius <= 8 && enemies[enemy.kind].speed)) this.flow.update(this.metro, player, time);
     if (this.active.some(enemy => enemy.hp > 0 && enemy.radius > 8 && enemies[enemy.kind].speed)) this.heavyFlow.update(this.metro, player, time);
 
@@ -919,6 +916,7 @@ export class EnemyForce {
         if (enemy.sprite.visible) animate(enemy.sprite, enemy.kind + '-death', age / collapseTime(enemy), false, this.metroPilot);
         continue;
       }
+      const boss = enemy.kind === biomes[this.metro.biome].boss;
       if (enemy.kind === 'dataClone' && (time >= (enemy.expiresAt ?? time + 1) ||
           !this.active.some(other => other.kind !== 'dataClone' && other.hp > 0))) {
         this.damage(enemy, enemy.hp, time);
@@ -934,7 +932,19 @@ export class EnemyForce {
       const zero = Object.hasOwn(zeroEnemies, enemy.kind);
       const phase = enemy.kind === 'zeroCore' ? (ratio <= .23 ? 3 : ratio <= .48 && !this.active.some(unit => unit.kind === 'zeroSegment' && unit.hp > 0) ? 2 : ratio <= .74 ? 1 : 0) : (enemy.kind === 'butcher' || enemy.kind === 'architect' || enemy.kind === 'matriarch' || enemy.kind === 'chorus') ? (ratio < .32 ? 2 : ratio < .67 ? 1 : 0) :
         enemy.kind === 'warden' && ratio < .45 ? 1 : 0;
-      const seen = range < (enemy.kind === 'zeroCore' ? 365 : enemy.kind === 'matriarch' || enemy.kind === 'chorus' ? 340 : 268) && canSee(this.metro, enemy, target);
+      const playerVisible = this.onScreen(enemy) && canSee(this.metro, enemy, player);
+      const seen = target === player ? playerVisible && !this.sector?.safe : canSee(this.metro, enemy, target);
+      if (seen) {
+        if (target === player) {
+          const last = enemy.lastContact ??= { x: player.x, y: player.y };
+          last.x = player.x;
+          last.y = player.y;
+        }
+        enemy.trackUntil = time + 2.4;
+      } else if (target === player && (enemy.state === 'windup' || enemy.state === 'attack')) {
+        enemy.state = 'recover';
+        enemy.until = time + def.recovery;
+      }
       if (phase > enemy.phase) {
         this.hooks.sound(enemy.kind === 'zeroCore' ? 'zero-transition' : enemy.kind === 'chorus' ? 'chorus-phase' : enemy.kind === 'matriarch' ? 'matriarch-phase' : enemy.kind === 'architect' ? 'architect-surge' : 'warden-phase', enemy.kind === 'butcher' ? 0.73 : 1);
         this.hooks.ring(enemy, enemy.kind === 'matriarch' ? 0x9bfb75 : 0xff238c, 90);
@@ -948,13 +958,13 @@ export class EnemyForce {
             enemy.split = true;
             const ports = [[-64, 31], [64, 31], [0, -49]];
             for (const [pattern, [x, y]] of ports.entries()) {
-              this.projectCopy({ x: enemy.x + x, y: enemy.y + y }, 'zeroSegment', pattern);
+              this.projectCopy({ x: enemy.x + x, y: enemy.y + y }, 'zeroSegment', pattern, enemy.room);
             }
           }
         }
         if (enemy.kind === 'chorus' && phase === 1 && !enemy.split) {
           enemy.split = true;
-          for (const position of [-60, 60]) this.projectCopy({ x: enemy.x + position, y: enemy.y + 32 }, 'chorusVoice');
+          for (const position of [-60, 60]) this.projectCopy({ x: enemy.x + position, y: enemy.y + 32 }, 'chorusVoice', 0, enemy.room);
         }
         if (enemy.kind === 'chorus' && phase === 2) {
           for (const voice of this.active) if (voice.kind === 'chorusVoice' && voice.hp > 0) {
@@ -969,13 +979,14 @@ export class EnemyForce {
         enemy.knockX = Math.abs(enemy.knockX) < 2 ? 0 : enemy.knockX * friction;
         enemy.knockY = Math.abs(enemy.knockY) < 2 ? 0 : enemy.knockY * friction;
       }
-      if (enemy.state === 'idle' && (seen || range < 115)) enemy.state = 'chase';
+      if (enemy.state === 'idle' && seen && range < (boss ? 365 : 268)) enemy.state = 'chase';
       if (enemy.state === 'recover' && time >= enemy.until) enemy.state = 'chase';
+      if (enemy.state === 'chase' && !seen && time >= (enemy.trackUntil ?? 0)) enemy.state = 'idle';
       if (enemy.state === 'chase') {
         enemy.angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
         const breakerHit = enemy.kind === 'breaker' && range < 120 &&
           blocked(this.metro, enemy.x + Math.cos(enemy.angle) * 19, enemy.y + Math.sin(enemy.angle) * 19);
-        if ((range <= def.range && seen) || breakerHit) {
+        if (seen && range <= def.range || breakerHit && !this.sector?.safe && this.onScreen(enemy)) {
           if (zero) {
             enemy.laserEnd = { x: target.x, y: target.y };
             if (enemy.kind === 'reflection') enemy.attack = this.hooks.pilotAction() === 'dash' ? 1 : 0;
@@ -1005,7 +1016,8 @@ export class EnemyForce {
         } else {
           const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) *
             (enemy.kind === 'psycho' && ratio < .45 ? 1.28 : phase ? 1 + .25 * phase : enemy.elite ? 1.12 : 1);
-          if (speed) this.chase(enemy, target, seen, speed * dt);
+          const destination = seen ? target : enemy.lastContact;
+          if (speed && destination) this.chase(enemy, destination, seen, speed * dt, boss);
         }
       }
       if (enemy.state === 'windup') {
@@ -1025,7 +1037,7 @@ export class EnemyForce {
           if (enemy.kind === 'drone') enemy.attack = 0;
           enemy.visual.strikeAt = time;
           enemy.visual.strike = enemy.attack;
-        } else {
+        } else if (playerVisible) {
           this.drawWarning(enemy, time);
         }
       }
@@ -1046,7 +1058,8 @@ export class EnemyForce {
         }
       }
       this.separate(enemy, dt);
-      this.render(enemy, time);
+      this.render(enemy, time, playerVisible);
+      if (!playerVisible) continue;
       if (enemy.gang) this.bars.fillStyle(enemy.gang === 'thorns' ? 0xff63aa : 0xffc478, .88)
         .fillRect(enemy.x - 2, enemy.y - enemy.radius - 6, 4, 2);
       if (enemy.elite) this.bars.lineStyle(1, 0xffb629, 0.8).strokeCircle(enemy.x, enemy.y, enemy.radius + 3);
@@ -1058,7 +1071,7 @@ export class EnemyForce {
     }
   }
 
-  private chase(enemy: Enemy, target: Point, seen: boolean, step: number) {
+  private chase(enemy: Enemy, target: Point, seen: boolean, step: number, confined: boolean) {
     const direct = (point: Point) => {
       const length = distance(enemy, point);
       if (length < .25) return 0;
@@ -1067,10 +1080,8 @@ export class EnemyForce {
       move(this.metro, enemy, (point.x - x) * stride, (point.y - y) * stride, enemy.radius);
       return Math.hypot(enemy.x - x, enemy.y - y);
     };
-    if (!inRoom(enemy.room, enemy.x, enemy.y, 1.5)) {
-      direct(center(enemy.room));
-      return;
-    }
+    if (confined && !inRoom(enemy.room, target.x, target.y)) return;
+    if (!seen && !canSee(this.metro, enemy, target)) return;
     const flow = enemy.radius > 8 ? this.heavyFlow : this.flow;
     if (seen) {
       // A clear shot can pass along edges that a large chassis cannot clear.
@@ -1083,7 +1094,7 @@ export class EnemyForce {
     direct(center({ x: Math.floor(enemy.x / TILE), y: Math.floor(enemy.y / TILE) }));
   }
 
-  private render(enemy: Enemy, time: number) {
+  private render(enemy: Enemy, time: number, shadow: boolean) {
     const { kind, state, visual } = enemy;
     const flying = kind === 'drone' || kind === 'repair' || kind === 'ironMite';
     const boss = kind === biomes[this.metro.biome].boss;
@@ -1115,20 +1126,22 @@ export class EnemyForce {
     }
     animate(enemy.sprite, kind + '-' + clip, phase, loop, this.metroPilot);
     const rim = boss ? 18 : enemy.radius + 3;
-    this.ground.fillStyle(0x0a0d18, 0.64).fillEllipse(Math.round(enemy.x), Math.round(enemy.y + 4), rim * 2, rim);
+    if (shadow) this.ground.fillStyle(0x0a0d18, 0.64).fillEllipse(Math.round(enemy.x), Math.round(enemy.y + 4), rim * 2, rim);
     enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0)).setRotation(kind === 'zeroCore' || kind === 'matriarch' || kind === 'chorus' ? 0 : enemy.angle);
     if (enemy.flashUntil - time > 0.056) enemy.sprite.setTintFill(0xffd5dd);
     else enemy.sprite.setTint(this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff : this.hooks.infected(enemy.id) ? 0xaaffbc : 0xffffff);
   }
 
-  private removeDestroyedDrones(room: Room, time: number) {
-    const sector = this.sectors.get(room.id)!;
+  private removeDestroyedDrones(time: number) {
     for (let i = this.active.length - 1; i >= 0; i--) {
       const enemy = this.active[i];
+      if (this.metro.biome === 'metro' && enemy.room.kind !== 'boss') continue;
       if ((enemy.kind !== 'drone' && enemy.kind !== 'turret' && enemy.kind !== 'ironSentry' && enemy.kind !== 'ironMite' && enemy.kind !== 'rotMite' && enemy.kind !== 'dataClone' && enemy.kind !== 'chorusVoice' && enemy.kind !== 'zeroSegment') || enemy.state !== 'dead' || time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy)) continue;
       enemy.sprite.destroy();
       this.active.splice(i, 1);
+      const sector = this.sectors.get(enemy.room.id)!;
       sector.splice(sector.indexOf(enemy), 1);
+      this.awakeUntil.delete(enemy);
     }
   }
 
@@ -1272,7 +1285,7 @@ export class EnemyForce {
       tell.lineStyle(locked ? 2 : 1, color, locked ? alpha + 0.25 : alpha)
         .lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
     } else if (enemy.kind === 'warden' && enemy.attack === 2) {
-      let capacity = 7 - this.alive;
+      let capacity = 7 - this.countResidents(enemy.room);
       for (let port = 0; port < 2 + enemy.attackPhase && capacity > 0; port++) {
         if (!this.canDeployDrone(enemy, port)) continue;
         const [dx, dy] = dronePorts[port];
@@ -1294,16 +1307,6 @@ export class EnemyForce {
       const radius = enemy.kind === 'cyborg' ? 27 : enemy.kind === 'psycho' ? 39 : 36;
       tell.fillStyle(color, 0.12).fillCircle(enemy.x, enemy.y, radius);
       tell.lineStyle(1, color, alpha).strokeCircle(enemy.x, enemy.y, radius);
-    } else {
-      const radius = 45;
-      const spread = enemy.kind === 'bandit' ? 0.38 : enemy.kind === 'guard' || enemy.kind === 'merc' ? 0.3 : 0.13;
-      const a = enemy.angle;
-      const ax = enemy.x + Math.cos(a - spread) * radius;
-      const ay = enemy.y + Math.sin(a - spread) * radius;
-      const bx = enemy.x + Math.cos(a + spread) * radius;
-      const by = enemy.y + Math.sin(a + spread) * radius;
-      tell.fillStyle(color, 0.22).fillTriangle(enemy.x, enemy.y, ax, ay, bx, by);
-      tell.lineStyle(1, color, alpha).strokeTriangle(enemy.x, enemy.y, ax, ay, bx, by);
     }
   }
 }

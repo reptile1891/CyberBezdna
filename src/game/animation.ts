@@ -1,4 +1,4 @@
-import { metroPilotMotion } from './metro-pilot-art';
+import { metroPilotDiver, metroPilotMotion } from './metro-pilot-art';
 import zeroAtlas from '../art/zero/motion.json';
 import type Phaser from 'phaser';
 import atlas from '../art/metro/motion.json';
@@ -9,11 +9,11 @@ import slumAtlas from '../art/slums/motion.json';
 
 const clips: Record<string, { atlas: string; frames: string[] }> = {};
 const pilotClips: typeof clips = {};
-for (const [texture, layout] of [['motion', atlas], ['slum-motion', slumAtlas], ['iron-motion', ironAtlas], ['rot-motion', rotAtlas], ['data-motion', dataAtlas], ['zero-motion', zeroAtlas], ['metro-pilot-motion', metroPilotMotion]] as const) {
+for (const [texture, layout] of [['motion', atlas], ['slum-motion', slumAtlas], ['iron-motion', ironAtlas], ['rot-motion', rotAtlas], ['data-motion', dataAtlas], ['zero-motion', zeroAtlas], ['metro-pilot-motion', metroPilotMotion], ['metro-pilot-diver', metroPilotDiver]] as const) {
   for (const name of Object.keys(layout.frames)) {
     const slash = name.lastIndexOf('/');
     const clip = name.slice(0, slash);
-    const target = texture === 'metro-pilot-motion' ? pilotClips : clips;
+    const target = texture.startsWith('metro-pilot-') ? pilotClips : clips;
     (target[clip] ??= { atlas: texture, frames: [] }).frames[Number(name.slice(slash + 1))] = name;
   }
 }

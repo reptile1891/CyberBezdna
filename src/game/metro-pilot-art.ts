@@ -7,10 +7,18 @@ import motionFrames from '../art/metro-pilot/motion.json';
 import props from '../art/metro-pilot/props.png';
 import propFrames from '../art/metro-pilot/props.json';
 
+import architecture from '../art/metro-pilot/architecture.png';
+import architectureFrames from '../art/metro-pilot/architecture.json';
+import diver from '../art/metro-pilot/diver.png';
+import diverFrames from '../art/metro-pilot/diver.json';
+
 export const metroPilotMotion = motionFrames;
+export const metroPilotDiver = diverFrames;
 
 const sources = [
   ['metro-pilot-tiles', tiles],
+  ['metro-pilot-architecture', architecture, architectureFrames],
+  ['metro-pilot-diver', diver, diverFrames],
   ['metro-pilot-actors', actors, actorFrames],
   ['metro-pilot-motion', motion, motionFrames],
   ['metro-pilot-props', props, propFrames]

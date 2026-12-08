@@ -122,10 +122,12 @@ export class Effects {
 
   afterimage(point: Point, angle: number, scale: number) {
     const density = this.metroPilot ? .5 : 1;
-    const trail = this.add(point, 'pilot', 0x57dbf4, this.strength > 0.5 ? 0.18 : 0.11,
-      scale * density, scale * density, false, this.metroPilot ? 'metro-pilot-actors' : 'actors');
+    const facing = (Math.round(angle / (Math.PI / 4)) + 8) % 8;
+    const frame = this.metroPilot ? `diver-body-${facing}-dash/1` : 'pilot';
+    const trail = this.add(point, frame, 0x57dbf4, this.strength > 0.5 ? 0.18 : 0.11,
+      scale * density, scale * density, false, this.metroPilot ? 'metro-pilot-diver' : 'actors');
     if (trail) {
-      trail.sprite.setRotation(angle).setDepth(8);
+      trail.sprite.setRotation(this.metroPilot ? 0 : angle).setDepth(8);
       trail.opacity = 0.44 * this.strength;
     }
   }

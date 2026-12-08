@@ -20,11 +20,29 @@ export function move(metro: Metro, point: Point, dx: number, dy: number, radius:
 }
 
 export function canSee(metro: Metro, a: Point, b: Point) {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const steps = Math.ceil(Math.hypot(dx, dy) / 8);
-  for (let i = 1; i < steps; i++) {
-    if (blocked(metro, a.x + dx * i / steps, a.y + dy * i / steps)) return false;
+  let x = Math.floor(a.x / TILE), y = Math.floor(a.y / TILE);
+  const endX = Math.floor(b.x / TILE), endY = Math.floor(b.y / TILE);
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const sx = Math.sign(dx), sy = Math.sign(dy);
+  const strideX = TILE / Math.abs(dx), strideY = TILE / Math.abs(dy);
+  let edgeX = sx ? ((x + Number(sx > 0)) * TILE - a.x) / dx : Infinity;
+  let edgeY = sy ? ((y + Number(sy > 0)) * TILE - a.y) / dy : Infinity;
+  const wall = (col: number, row: number) => solid(metro.tiles[row]?.[col] ?? Tile.Void);
+  while (x !== endX || y !== endY) {
+    if (x !== endX && y !== endY && Math.abs(edgeX - edgeY) < 1e-8) {
+      if (wall(x + sx, y) && wall(x, y + sy)) return false;
+      x += sx;
+      y += sy;
+      edgeX += strideX;
+      edgeY += strideY;
+    } else if (y === endY || x !== endX && edgeX < edgeY) {
+      x += sx;
+      edgeX += strideX;
+    } else {
+      y += sy;
+      edgeY += strideY;
+    }
+    if (wall(x, y)) return false;
   }
   return true;
 }

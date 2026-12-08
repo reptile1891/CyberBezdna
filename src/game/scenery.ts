@@ -11,6 +11,7 @@ import { slumPlans } from './data/slum-rooms';
 import { platformStyles, roomStyles } from './metro-decor';
 import { animate, hasClip } from './animation';
 import { metroPilotRoom, metroPilotSurface } from './metro-pilot-decor';
+import type { MetroProp } from './metro-pilot-decor';
 import { signTexture } from './signs';
 import type { GameLanguage } from '../ui/sign-text';
 
@@ -117,7 +118,7 @@ export class Scenery {
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
   private readonly ironCover = new Map<number, Phaser.GameObjects.Image>();
   private readonly signs = new Map<number, Phaser.GameObjects.Image>();
-  private readonly decor = new Map<number, Phaser.GameObjects.Image[]>();
+  private readonly decor = new Map<number, MetroProp[]>();
   private readonly lights = new Map<number, RoomLight[]>();
   private readonly cycles = new Map<number, DecorMotion[]>();
   private readonly shutters: Phaser.GameObjects.Image[];
@@ -174,18 +175,11 @@ export class Scenery {
         room.kind === 'entry' ? 'sign-entry' : room.kind === 'boss' ? bossSign[metro.biome] :
         room.kind === 'secret' ? 'sign-archive' : style.sign;
       if (metroPilot) {
-        const { items, lights, signX, signY } = metroPilotRoom(scene, room, room.id === trainRoom);
+        const { items, lights, signX, signY, depot } = metroPilotRoom(scene, metro, room, room.id === trainRoom, businesses);
         const board = scene.add.image(origin.x + signX, origin.y + signY,
-          signTexture(scene, sign, metro.biome, style.hue, language, 2)).setDepth(3).setScale(.5).setVisible(false);
+          signTexture(scene, depot ? 'sign-depot' : sign, metro.biome, style.hue, language, 2)).setDepth(3).setScale(.5).setVisible(false);
         items.push(board);
         this.signs.set(room.id, board);
-        for (let y = -halfHeight; y <= halfHeight; y++) {
-          for (let x = -halfWidth; x <= halfWidth; x++) {
-            if (metro.tiles[room.y + y][room.x + x] !== Tile.Block) continue;
-            items.push(scene.add.image(origin.x + x * TILE, origin.y + y * TILE, 'metro-pilot-props', 'cover')
-              .setDepth(4).setScale(.5).setVisible(false));
-          }
-        }
         this.decor.set(room.id, items);
         this.lights.set(room.id, lights);
         continue;
@@ -277,11 +271,13 @@ export class Scenery {
     return true;
   }
 
-  glimpse(at: Point) {
-    const x = Math.floor(at.x / TILE);
-    const y = Math.floor(at.y / TILE);
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) this.revealTile(x + dx, y + dy);
+  glimpse(from: Point, at: Point) {
+    const dx = at.x - from.x, dy = at.y - from.y;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (TILE / 2)));
+    for (let step = 1; step <= steps; step++) {
+      const col = Math.floor((from.x + dx * step / steps) / TILE);
+      const row = Math.floor((from.y + dy * step / steps) / TILE);
+      this.revealTile(col, row);
     }
   }
 
