@@ -1,0 +1,13 @@
+{
+  "frames": {
+    "slum-board": {"frame": {"x": 168, "y": 1, "w": 51, "h": 37}},
+    "slum-cables": {"frame": {"x": 1, "y": 50, "w": 34, "h": 33}},
+    "slum-flat": {"frame": {"x": 1, "y": 1, "w": 53, "h": 47}},
+    "slum-heap": {"frame": {"x": 37, "y": 50, "w": 37, "h": 27}},
+    "slum-shop": {"frame": {"x": 56, "y": 1, "w": 54, "h": 44}},
+    "slum-stall": {"frame": {"x": 112, "y": 1, "w": 54, "h": 42}},
+    "slum-wall": {"frame": {"x": 124, "y": 50, "w": 27, "h": 19}},
+    "slum-water": {"frame": {"x": 76, "y": 50, "w": 46, "h": 25}}
+  },
+  "meta": {"size": {"w": 230, "h": 84}}
+}

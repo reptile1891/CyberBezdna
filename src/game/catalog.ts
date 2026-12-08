@@ -1,3 +1,5 @@
+import { slumWeapons, slumImplants, slumEnemies } from './data/slum-gear';
+
 export const weapons = {
   shard: { name: 'Осколок', type: 'Пистолет', description: 'Точный полуавтомат. Уверенный старт на любой дистанции.', damage: 24, magazine: 10, reload: 0.9, interval: 0.25, pellets: 1, spread: 0.025, speed: 570, range: 290, pierce: 0, bounce: 0, tint: 0x7ef6ff },
   grave: { name: 'Могильщик', type: 'Дробовик', description: 'Семь дробин веером. Сближайся для полного урона.', damage: 12, magazine: 5, reload: 1.12, interval: 0.58, pellets: 7, spread: 0.61, speed: 435, range: 148, pierce: 0, bounce: 0, tint: 0xffb629 },
@@ -6,7 +8,8 @@ export const weapons = {
   pulse: { name: 'Импульс', type: 'Винтовка', description: 'Пробивает строй противников одним выстрелом.', damage: 37, magazine: 6, reload: 1.12, interval: 0.44, pellets: 1, spread: 0, speed: 720, range: 420, pierce: 3, bounce: 0, tint: 0xb996ff },
   parasite: { name: 'Паразит', type: 'Заражающий карабин', description: 'Наносит урон с задержкой. При гибели заражённой цели заражение передаётся соседям.', damage: 15, magazine: 10, reload: 1.1, interval: 0.33, pellets: 1, spread: 0.035, speed: 510, range: 310, pierce: 0, bounce: 0, tint: 0x46ff91, payload: 'infection' },
   collapse: { name: 'Коллапс', type: 'Гравитационная пушка', description: 'В месте удара стягивает врагов и наносит урон при схлопывании.', damage: 22, magazine: 3, reload: 1.5, interval: 0.88, pellets: 1, spread: 0, speed: 244, range: 235, pierce: 0, bounce: 0, tint: 0xb495ff, payload: 'gravity' },
-  thermite: { name: 'Термит', type: 'Плазменный карабин', description: 'Снаряд оставляет на месте удара горячую зону. Враги внутри получают урон, пока плазма не рассеется.', damage: 14, magazine: 6, reload: 1.35, interval: 0.43, pellets: 1, spread: 0.028, speed: 450, range: 255, pierce: 0, bounce: 0, tint: 0xff934b, payload: 'plasma' }
+  thermite: { name: 'Термит', type: 'Плазменный карабин', description: 'Снаряд оставляет на месте удара горячую зону. Враги внутри получают урон, пока плазма не рассеется.', damage: 14, magazine: 6, reload: 1.35, interval: 0.43, pellets: 1, spread: 0.028, speed: 450, range: 255, pierce: 0, bounce: 0, tint: 0xff934b, payload: 'plasma' },
+  ...slumWeapons
 } as const;
 export type WeaponId = keyof typeof weapons;
 export const classicWeapons = ['shard', 'grave', 'nerve', 'prism', 'pulse'] as const satisfies readonly WeaponId[];
@@ -59,7 +62,8 @@ export const implants = {
   frame: { name: 'Титановая рама', family: 'Стабилизация', load: 8, color: '#a3dbf2', text: 'Повышает безопасный предел нагрузки на 18 единиц.' },
   coldBus: { name: 'Холодная шина', family: 'Стабилизация', load: 7, color: '#a3dbf2', text: 'Снимает по 3 единицы нагрузки с каждого импланта электроники, суммарно до 18.' },
   heatSink: { name: 'Теплоотвод', family: 'Стабилизация', load: 9, color: '#a3dbf2', text: 'Уменьшает нагрев от ЭМИ на 45% и ускоряет охлаждение.' },
-  redline: { name: 'Красная черта', family: 'Перегрузка', load: 23, color: '#ff8b79', text: 'При перегрузке ЭМИ наносит +28 урона и выделяет ещё 8 тепла до охлаждения.' }
+  redline: { name: 'Красная черта', family: 'Перегрузка', load: 23, color: '#ff8b79', text: 'При перегрузке ЭМИ наносит +28 урона и выделяет ещё 8 тепла до охлаждения.' },
+  ...slumImplants
 } as const;
 export type ImplantId = keyof typeof implants;
 export const clinicCosts = { reactor: 26, cascade: 24, phase: 22 } as const satisfies Partial<Record<ImplantId, number>>;
@@ -80,6 +84,7 @@ export const enemies = {
   drone: { name: 'Разведдрон', hp: 29, speed: 105, range: 83, windup: 0.34, recovery: 0.64, damage: 12, radius: 7, tint: 0x00e5ff },
   guard: { name: 'Щитоносец', hp: 95, speed: 44, range: 105, windup: 0.53, recovery: 1.18, damage: 12, radius: 9, tint: 0x9655ff },
   brute: { name: 'Тяжёлый робот', hp: 135, speed: 38, range: 129, windup: 0.72, recovery: 1.40, damage: 16, radius: 10, tint: 0xffb629 },
-  warden: { name: 'WARDEN-09', hp: 780, speed: 41, range: 174, windup: 0.75, recovery: 1.35, damage: 17, radius: 15, tint: 0xff238c }
+  warden: { name: 'WARDEN-09', hp: 780, speed: 41, range: 174, windup: 0.75, recovery: 1.35, damage: 17, radius: 15, tint: 0xff238c },
+  ...slumEnemies
 } as const;
 export type EnemyId = keyof typeof enemies;

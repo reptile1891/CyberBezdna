@@ -1,3 +1,5 @@
+import type { BiomeId } from './biomes';
+import { slumWeapons, slumImplants } from './data/slum-gear';
 import { clinicCosts, consumables, implantIds, weapons } from './catalog';
 import type { ClinicImplantId, ConsumableId, ImplantId, WeaponId } from './catalog';
 import { randomFrom } from './world';
@@ -31,10 +33,10 @@ function pick<T>(items: readonly T[], random: () => number) {
   return items[Math.floor(random() * items.length)];
 }
 
-export function makeStock(seed: number, roomId: number, rotation: number, previousWeapon?: WeaponId): MerchantOffer[] {
+export function makeStock(seed: number, roomId: number, rotation: number, previousWeapon?: WeaponId, biome: BiomeId = 'metro'): MerchantOffer[] {
   const random = randomFrom(seed ^ Math.imul(roomId + 1, 0x6da7155d) ^ Math.imul(rotation + 1, 0x7d46821));
-  const weapon = pick(arms.filter(id => id !== previousWeapon), random);
-  const implant = pick(implantIds, random);
+  const weapon = pick(arms.filter(id => id !== previousWeapon && (Object.hasOwn(slumWeapons, id) === (biome === 'slums'))), random);
+  const implant = pick(implantIds.filter(id => Object.hasOwn(slumImplants, id) === (biome === 'slums')), random);
   const item: ConsumableId = random() < 0.5 ? 'medkit' : 'jammer';
   return [
     { kind: 'weapon', id: weapon, price: 34 + Math.floor(random() * 12), sold: false },
@@ -66,7 +68,7 @@ export function planFacilities(metro: Metro): Facility[] {
 
   const first = pick(treatments, random);
   return [
-    { kind: 'merchant', roomId: merchant, rotation: 0, stock: makeStock(metro.seed, merchant, 0) },
+    { kind: 'merchant', roomId: merchant, rotation: 0, stock: makeStock(metro.seed, merchant, 0, undefined, metro.biome) },
     { kind: 'clinic', roomId: clinic, offers: [first, pick(treatments.filter(id => id !== first), random)] }
   ];
 }

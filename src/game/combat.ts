@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { implants, weapons } from './catalog';
 import type { ImplantId, WeaponId, WeaponPayload } from './catalog';
 import { cyberProfile } from './cybernetics';
-import { blocked } from './motion';
+import type { Gang } from './data/slum-gear';
+import { blocked, canSee } from './motion';
 import type { Metro, Point } from './world';
 
 export interface Gun { id: WeaponId; rounds: number; ready: number; reloadAt: number; heat: number }
@@ -12,9 +13,10 @@ export interface Target extends Point {
   hp: number;
   radius: number;
   slowUntil: number;
+  gang?: Gang;
 }
 
-export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity' | 'plasma' | 'support';
+export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability' | 'infection' | 'gravity' | 'plasma' | 'support' | 'melee' | 'rival';
 
 export interface ShotSpec {
   angle: number;
@@ -27,6 +29,9 @@ export interface ShotSpec {
   hostile?: boolean;
   large?: boolean;
   payload?: WeaponPayload;
+  flight?: 'homing' | 'return';
+  returning?: boolean;
+  gang?: Gang;
   secondary?: 'echo' | 'support';
 }
 
@@ -43,16 +48,19 @@ interface Projectile extends Point {
   hostile: boolean;
   radius: number;
   payload?: WeaponPayload;
+  flight?: 'homing' | 'return';
+  returning?: boolean;
+  gang?: Gang;
   secondary?: 'echo' | 'support';
 }
 
 export type ProjectileCheckpoint = Omit<Projectile, 'sprite'>;
 
 interface ProjectileHandlers {
-  hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary']) => void;
+  hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary'], rival?: boolean) => void;
   hurt: (amount: number) => void;
   impact: (x: number, y: number, tint: number) => void;
-  field: (point: Point, payload: Exclude<WeaponPayload, 'infection'>) => void;
+  field: (point: Point, payload: Exclude<WeaponPayload, 'infection' | 'corrosion'>) => void;
 }
 
 export class Projectiles {
@@ -88,8 +96,11 @@ export class Projectiles {
     shot.hostile = spec.hostile ?? false;
     shot.radius = spec.large ? 4 : 2;
     shot.payload = spec.payload;
+    shot.flight = spec.flight;
+    shot.returning = spec.returning;
+    shot.gang = spec.gang;
     shot.secondary = spec.secondary;
-    const frame = spec.hostile ? 'hostile' : shot.payload === 'plasma' ? 'hotbolt' : shot.payload === 'gravity' ? 'orb' :
+    const frame = spec.hostile ? 'hostile' : spec.flight === 'return' ? 'orb' : shot.payload === 'plasma' ? 'hotbolt' : shot.payload === 'gravity' ? 'orb' :
       spec.large ? 'beam-dart' : 'slug';
     shot.sprite.setTexture('effects', frame).setDepth(spec.hostile ? 17 : 14)
       .setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
@@ -107,7 +118,8 @@ export class Projectiles {
       this.spawn(shot, {
         angle: Math.atan2(shot.vy, shot.vx), speed: Math.hypot(shot.vx, shot.vy), range: shot.left,
         damage: shot.damage, pierce: shot.pierce, bounce: shot.bounce, tint: shot.tint,
-        hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, secondary: shot.secondary
+        hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, secondary: shot.secondary,
+        flight: shot.flight, returning: shot.returning, gang: shot.gang
       })?.hit.push(...shot.hit);
     }
   }
@@ -116,13 +128,47 @@ export class Projectiles {
     if (shot.left <= 0) return;
     shot.left = 0;
     shot.sprite.setVisible(false);
-    if (resolvePayload && shot.payload && shot.payload !== 'infection') this.handlers.field(shot, shot.payload);
+    if (resolvePayload && shot.payload && shot.payload !== 'infection' && shot.payload !== 'corrosion') this.handlers.field(shot, shot.payload);
+  }
+
+  private steer(shot: Projectile, metro: Metro, player: Point, targets: readonly Target[], dt: number) {
+    if (!shot.flight) return;
+    if (shot.flight === 'return' && !shot.returning && shot.left <= 180) {
+      shot.returning = true;
+      shot.hit.length = 0;
+      shot.pierce = Math.max(2, shot.pierce);
+    }
+    const angle = Math.atan2(shot.vy, shot.vx);
+    let goal: Point | undefined = shot.returning ? player : undefined;
+    if (shot.flight === 'homing') {
+      let range = 155;
+      for (const candidate of targets) {
+        if (candidate.hp <= 0 || shot.hit.includes(candidate.id)) continue;
+        const dx = candidate.x - shot.x;
+        const dy = candidate.y - shot.y;
+        const gap = Math.hypot(dx, dy);
+        if (gap >= range || Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(dy, dx) - angle)) > 1.03 ||
+            !canSee(metro, shot, candidate)) continue;
+        goal = candidate;
+        range = gap;
+      }
+    }
+    if (!goal) return;
+    const goalAngle = Math.atan2(goal.y - shot.y, goal.x - shot.x);
+    const turn = Phaser.Math.Angle.Wrap(goalAngle - angle);
+    const next = shot.returning ? goalAngle : angle + Phaser.Math.Clamp(turn, -dt * 8, dt * 8);
+    const speed = Math.hypot(shot.vx, shot.vy);
+    shot.vx = Math.cos(next) * speed;
+    shot.vy = Math.sin(next) * speed;
+    shot.sprite.setRotation(next);
   }
 
   update(metro: Metro, player: Point, targets: readonly Target[], dt: number) {
     for (const shot of this.pool) {
       if (shot.left <= 0) continue;
       if (Math.hypot(shot.x - player.x, shot.y - player.y) > 500) { this.remove(shot, false); continue; }
+      this.steer(shot, metro, player, targets, dt);
+      if (shot.returning && Math.hypot(shot.x - player.x, shot.y - player.y) < 11) { this.remove(shot, false); continue; }
       const travel = Math.min(shot.left, Math.hypot(shot.vx, shot.vy) * dt);
       const steps = Math.max(1, Math.ceil(travel / 5));
       let stepTime = dt / steps;
@@ -132,7 +178,11 @@ export class Projectiles {
         const nextY = shot.y + shot.vy * stepTime;
         if (blocked(metro, nextX, nextY, 1)) {
           this.handlers.impact(shot.x, shot.y, shot.tint);
-          if (shot.bounce <= 0) { this.remove(shot); break; }
+          if (shot.bounce <= 0) {
+            if (shot.flight === 'return' && !shot.returning) shot.left = Math.min(180, shot.left);
+            else this.remove(shot);
+            break;
+          }
           const wallX = blocked(metro, nextX, shot.y, 1);
           const wallY = blocked(metro, shot.x, nextY, 1);
           if (wallX || !wallY) shot.vx *= -1;
@@ -148,15 +198,16 @@ export class Projectiles {
             this.handlers.hurt(shot.damage);
             this.remove(shot);
           }
-          continue;
+          if (!shot.gang || shot.left <= 0) continue;
         }
         for (const target of targets) {
-          if (target.hp <= 0 || shot.hit.includes(target.id) ||
+          if ((shot.hostile && (!target.gang || target.gang === shot.gang)) || target.hp <= 0 || shot.hit.includes(target.id) ||
               Math.hypot(shot.x - target.x, shot.y - target.y) > target.radius + shot.radius) continue;
-          this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload, shot.secondary);
+          this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload, shot.secondary, shot.hostile);
           shot.hit.push(target.id);
-          if (shot.pierce <= 0) this.remove(shot);
-          else shot.pierce--;
+          if (shot.pierce > 0) shot.pierce--;
+          else if (shot.flight === 'return' && !shot.returning) shot.left = Math.min(180, shot.left);
+          else this.remove(shot);
           break;
         }
       }
@@ -222,6 +273,7 @@ export class Combat {
     heal: (amount: number) => void;
     infect: (target: Target) => void;
     gravity: (origin: Point) => void;
+    corrode: (target: Target) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
     arc: (from: Point, to: Point) => void;
     burst: (point: Point, radius: number, color: number, sound: 'explosion' | 'emp') => void;
@@ -234,17 +286,21 @@ export class Combat {
     });
     this.on('hit', ({ target, source }) => {
       const mods = this.cyber.modifiers;
-      if ((source === 'shot' || source === 'dash') && mods.hitHealing && this.time >= this.siphonAt) {
+      if ((source === 'shot' || source === 'melee' || source === 'dash') && mods.hitHealing && this.time >= this.siphonAt) {
         this.siphonAt = this.time + 1;
         this.hooks.heal(mods.hitHealing);
       }
-      if (source !== 'shot') return;
-      if (this.has('frost')) target.slowUntil = this.time + 1.7;
-      if (mods.nanites && ++this.hitSerial % 4 === 0) this.hooks.infect(target);
-      if (!mods.chain) return;
+      if (source === 'chain' && this.has('coolant')) this.temperature = Math.max(0, this.temperature - 3);
+      if (source === 'ability' && this.cyber.tier && this.has('glitch')) target.slowUntil = this.time + 3;
+      const direct = source === 'shot' || source === 'melee';
+      if (direct && this.has('frost')) target.slowUntil = this.time + 1.7;
+      if (direct && mods.nanites && ++this.hitSerial % 4 === 0) this.hooks.infect(target);
+      const chain = (direct ? mods.chain : 0) + (source === 'dash' && this.has('arcBoots') ? 1 : 0) +
+        (source === 'melee' && this.has('ionFangs') ? 2 : 0);
+      if (!chain) return;
       const targets = this.hooks.targets().filter(other => other !== target && other.hp > 0 &&
         Math.hypot(target.x - other.x, target.y - other.y) < 70 && this.hooks.visible(target, other));
-      for (const next of targets.slice(0, Math.min(3, mods.chain))) {
+      for (const next of targets.slice(0, Math.min(3, chain))) {
         if (next.hp <= 0) continue;
         this.hooks.arc(target, next);
         this.hooks.damage(next, 10 + mods.chainDamage, 'chain');
@@ -260,12 +316,13 @@ export class Combat {
     });
     this.on('dash', ({ from, to }) => {
       const { dashDamage, dashRange } = this.cyber.modifiers;
-      if (!dashDamage) return;
+      const impact = dashDamage + (this.has('arcBoots') ? 16 : 0);
+      if (!impact) return;
       for (const target of this.hooks.targets()) {
         if (target.hp <= 0 || this.rammed.has(target.id) ||
             Math.hypot(to.x - target.x, to.y - target.y) > target.radius + 12 + dashRange || !this.hooks.visible(from, target)) continue;
         this.rammed.add(target.id);
-        this.hooks.damage(target, dashDamage, 'dash');
+        this.hooks.damage(target, impact, 'dash');
       }
     });
   }
@@ -305,6 +362,7 @@ export class Combat {
 
   startDash(origin: Point, angle: number) {
     this.rammed.clear();
+    if (this.has('orbitStep')) this.hooks.gravity(origin);
     if (this.cyber.modifiers.dashShot) this.hooks.launch(origin, {
       angle, speed: 500, range: 235, damage: 24, tint: 0xc4a4ff, bounce: 1, secondary: 'support'
     });
@@ -326,7 +384,7 @@ export class Combat {
         Math.hypot(enemy.x - origin.x, enemy.y - origin.y) <= 165 && this.hooks.visible(origin, enemy));
       if (target) {
         const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
-        this.hooks.launch(origin, { angle, speed: 520, range: 198, damage: drone.damage, tint: 0x79ffdb, secondary: 'support' });
+        this.hooks.launch(origin, { angle, speed: 520, range: 198, damage: drone.damage, tint: 0x79ffdb, secondary: 'support', payload: this.has('coilShot') ? 'infection' : undefined });
       }
       drone.next += 0.68;
       if (--drone.shots === 0) this.drones.splice(i, 1);
@@ -397,10 +455,20 @@ export class Combat {
       angle, speed: def.speed, damage: this.has('cascade') ? Math.ceil(def.damage * 1.4) : def.damage,
       range: def.range, tint: def.tint,
       bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
-      large: gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
+      flight: 'flight' in def ? def.flight : undefined,
+      large: gun.id === 'rift' || gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined
     };
-    for (let i = 0; i < def.pellets; i++) {
+    if (gun.id === 'mono') {
+      const covered = this.hooks.targets().filter(target => target.hp > 0 && this.hooks.visible(origin, target) &&
+        Math.hypot(target.x - origin.x, target.y - origin.y) <= def.range + target.radius &&
+        Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(target.y - origin.y, target.x - origin.x) - angle)) <= 0.94);
+      for (const target of covered.slice(0, (spec.pierce ?? 0) + 1)) {
+        if (this.has('wire')) this.hooks.infect(target);
+        this.hooks.damage(target, spec.damage, 'melee');
+      }
+    }
+    for (let i = 0; i < (gun.id === 'mono' ? 0 : def.pellets); i++) {
       const offset = def.pellets > 1 ? i / (def.pellets - 1) - 0.5 : Math.random() - 0.5;
       const spread = def.spread + (gun.id === 'nerve' ? gun.heat * 0.36 : 0);
       this.hooks.launch(origin, { ...spec, angle: angle + offset * spread });
@@ -426,13 +494,24 @@ export class Combat {
     this.hooks.burst(origin, radius, 0x00e5ff, 'emp');
     this.area(origin, radius, (experimental ? 96 : boosted ? 64 : 32) + mods.abilityDamage, 'ability');
     if (mods.fields) this.hooks.gravity(origin);
-
-    let remaining = mods.drones;
-    for (let slot = 0; slot < 2 && remaining > 0; slot++) {
-      if (this.drones.some(drone => drone.slot === slot)) continue;
-      this.drones.push({ slot, next: this.time + 0.32, shots: 3 + mods.droneShots, damage: 12 + mods.droneDamage });
-      remaining--;
+    if (this.cyber.tier && this.has('furnace')) {
+      for (const target of this.hooks.targets()) {
+        if (target.hp > 0 && Math.hypot(target.x - origin.x, target.y - origin.y) <= radius && this.hooks.visible(origin, target)) {
+          this.hooks.corrode(target);
+        }
+      }
     }
+
+    this.deployDrones(mods.drones, 3 + mods.droneShots);
     return cooldown;
+  }
+
+  deployDrones(count: number, shots: number) {
+    const mods = this.cyber.modifiers;
+    for (let slot = 0; slot < 2 && count > 0; slot++) {
+      if (this.drones.some(drone => drone.slot === slot)) continue;
+      this.drones.push({ slot, next: this.time + 0.32, shots, damage: 12 + mods.droneDamage });
+      count--;
+    }
   }
 }

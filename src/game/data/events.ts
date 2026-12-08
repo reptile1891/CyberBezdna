@@ -1,3 +1,4 @@
+import { slumEvents } from './slum-events';
 import type { ConsumableId, EnemyId, ImplantId, WeaponId } from '../catalog';
 import type { RecordId } from './records';
 
@@ -37,7 +38,7 @@ export interface EventDefinition {
   choices: readonly EventChoice[];
 }
 
-export const eventDefinitions = {
+export const metroEvents = {
   'last-train': {
     title: 'Последний поезд',
     prompt: 'Табло ожило. К пустой станции подходит состав без номера.',
@@ -161,4 +162,5 @@ export const eventDefinitions = {
   }
 } as const satisfies Record<string, EventDefinition>;
 
+export const eventDefinitions = { ...metroEvents, ...slumEvents };
 export type EventId = keyof typeof eventDefinitions;

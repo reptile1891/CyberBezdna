@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { center, MAP_H, MAP_W, randomFrom, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { Facility } from './facilities';
+import type { PlatformStyle } from './metro-decor';
+import { slumPlans } from './data/slum-rooms';
 import { platformStyles, roomStyles } from './metro-decor';
 import { animate, hasClip } from './animation';
 
@@ -19,8 +21,20 @@ interface DecorMotion {
 
 const TILE_COLUMNS = 11;
 
-const styleFor = (room: Room) => room.kind !== 'combat' ? platformStyles[room.kind] :
-  room.safe ? platformStyles.safe : roomStyles[room.style];
+const slumStyles: Record<string, PlatformStyle> = {
+  street: { material: 2, hue: 0xff438e, sign: 'slum-board', northern: [['slum-shop', 0xff559e], ['slum-flat', 0xa184ff]],
+    southern: [['slum-wall'], ['slum-cables', 0xcd63fa]], mark: 'deck-arrow' },
+  market: { material: 4, hue: 0xff9467, sign: 'slum-board', northern: [['slum-stall', 0xffa05d], ['slum-shop', 0xff4489]],
+    southern: [['slum-wall'], ['slum-heap', 0xfa926c]], mark: 'deck-check' },
+  housing: { material: 5, hue: 0xac7bff, sign: 'slum-board', northern: [['slum-flat', 0xad72fa], ['slum-cables', 0xff5599]],
+    southern: [['slum-wall'], ['slum-heap']], mark: 'deck-x' },
+  industry: { material: 1, hue: 0xffb565, sign: 'slum-board', northern: [['slum-heap', 0xffa76d], ['slum-shop', 0xdb76fb]],
+    southern: [['slum-wall'], ['slum-cables', 0xc36bfd]], mark: 'deck-check' }
+};
+
+const styleFor = (metro: Metro, room: Room) => metro.biome === 'slums' ?
+  slumStyles[room.safe ? 'market' : slumPlans[room.style].style] :
+  room.kind !== 'combat' ? platformStyles[room.kind] : room.safe ? platformStyles.safe : roomStyles[room.style];
 
 function tileVariant(seed: number, x: number, y: number) {
   const hash = Math.imul(x + 33, 73856093) ^ Math.imul(y + 17, 19349663) ^ seed;
@@ -62,7 +76,7 @@ export class Scenery {
     for (const room of metro.rooms) {
       const rx = Math.floor(room.width / 2);
       const ry = Math.floor(room.height / 2);
-      const style = styleFor(room);
+      const style = styleFor(metro, room);
       for (let y = room.y - ry; y <= room.y + ry; y++) {
         for (let x = room.x - rx; x <= room.x + rx; x++) {
           const tile = metro.tiles[y][x];
@@ -75,7 +89,8 @@ export class Scenery {
       }
     }
     const map = scene.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const set = map.addTilesetImage('metro-tiles', 'metro-tiles', TILE, TILE, 0, 0, 0)!;
+    const texture = metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
+    const set = map.addTilesetImage(texture, texture, TILE, TILE, 0, 0, 0)!;
     this.layer = map.createLayer(0, set, 0, 0)!.setDepth(0);
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
     const horizontal = metro.gate[0]?.y === metro.gate[1]?.y;
@@ -86,7 +101,7 @@ export class Scenery {
     });
     const random = randomFrom(metro.seed ^ 18);
     for (const room of metro.rooms) {
-      const style = styleFor(room);
+      const style = styleFor(metro, room);
       const origin = center(room);
       const halfWidth = Math.floor(room.width / 2);
       const halfHeight = Math.floor(room.height / 2);
@@ -95,7 +110,7 @@ export class Scenery {
         businesses[0]?.kind === 'clinic' ? 'sign-clinic' : style.sign;
       const cycles: DecorMotion[] = [];
       const place = (frame: string, dx: number, dy: number, depth = 1) => {
-        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), 'props', frame)
+        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), frame.startsWith('slum-') ? 'slum-props' : 'props', frame)
           .setDepth(depth).setVisible(false);
         const clip = frame + '-loop';
         if (hasClip(clip)) cycles.push({ sprite, clip, rate: frame.startsWith('sign') ? 0.43 : 0.83, atmospheric: false });
@@ -132,11 +147,11 @@ export class Scenery {
         items.push(place(lower, objectX, lowerY, 3).setAlpha(0.94));
         if (upperLight) glow(objectX, upperY + 7, upperLight, 0.77);
         if (lowerLight) glow(objectX, lowerY + 5, lowerLight, 0.64);
-        if (upper === 'pressure-pipes' || upper === 'duct') device('steam-loop', objectX + 10, upperY - 1, 0.52, true);
-        if (lower === 'loose-cable' || lower === 'robot-wreck') device('cable-loop', objectX + 1, lowerY, 0.57, true);
+        if (upper === 'pressure-pipes' || upper === 'duct' || upper === 'slum-heap') device('steam-loop', objectX + 10, upperY - 1, 0.52, true);
+        if (lower === 'loose-cable' || lower === 'robot-wreck' || lower === 'slum-cables') device('cable-loop', objectX + 1, lowerY, 0.57, true);
         items.push(place(style.mark, side * (halfWidth - 2) * TILE, side * TILE)
           .setTint(style.hue).setRotation(side * Math.PI / 2));
-        items.push(place('oil', objectX - side * 8, side * (halfHeight - 2.2) * TILE)
+        items.push(place(metro.biome === 'slums' ? 'slum-water' : 'oil', objectX - side * 8, side * (halfHeight - 2.2) * TILE)
           .setFlipX(side > 0));
       }
       for (let i = 0; i < 6; i++) {
@@ -148,7 +163,7 @@ export class Scenery {
       for (let y = -halfHeight; y <= halfHeight; y++) {
         for (let x = -halfWidth; x <= halfWidth; x++) {
           if (metro.tiles[room.y + y][room.x + x] !== Tile.Block) continue;
-          items.push(place('duct', x * TILE, y * TILE).setScale(0.52).setAlpha(0.95));
+          items.push(place(metro.biome === 'slums' ? 'slum-wall' : 'duct', x * TILE, y * TILE).setScale(0.54).setAlpha(0.95));
         }
       }
       this.decor.set(room.id, items);

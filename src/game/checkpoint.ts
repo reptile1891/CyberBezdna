@@ -1,3 +1,4 @@
+import type { BiomeId } from './biomes';
 import { clinicCosts, consumables, enemies, implantIds, implants, weapons } from './catalog';
 import type { ImplantId, Pouch, WeaponId } from './catalog';
 import type { Gun, ProjectileCheckpoint, CombatCheckpoint } from './combat';
@@ -16,6 +17,7 @@ export type RunOutcome = 'victory' | 'evacuation' | 'death';
 export type RunRecord = {
   id: string;
   seed: number;
+  biome?: BiomeId;
   elapsed: number;
   kills: number;
   secured: number;
@@ -27,6 +29,7 @@ export interface RunCheckpoint {
   format: 1;
   id: string;
   seed: number;
+  biome?: BiomeId;
   player: Point;
   roomId: number;
   hp: number;
@@ -88,10 +91,12 @@ function isGun(value: unknown) {
 
 function isEnemy(value: unknown) {
   const e = asObject<EnemyCheckpoint>(value);
+  const maxPhase = e?.kind === 'butcher' ? 2 : 1;
   return !!e && position(e) && natural(e.id) && inCatalog(e.kind, enemies) &&
     (e.elite === undefined || typeof e.elite === 'boolean') &&
     ['idle', 'chase', 'windup', 'attack', 'recover', 'dead'].some(state => state === e.state) &&
-    (e.phase === 0 || e.phase === 1) && (e.attackPhase === 0 || e.attackPhase === 1) &&
+    natural(e.phase) && e.phase <= maxPhase && natural(e.attackPhase) && e.attackPhase <= maxPhase &&
+    (e.attackHit === undefined || typeof e.attackHit === 'boolean') &&
     natural(e.attack) && e.attack <= 2 && position(e.laserEnd) &&
     [e.hp, e.radius, e.until, e.angle, e.lockAt, e.flashUntil, e.slowUntil, e.knockX, e.knockY].every(finite);
 }
@@ -100,7 +105,10 @@ function isProjectile(value: unknown) {
   const p = asObject<ProjectileCheckpoint>(value);
   return !!p && position(p) && list(p.hit, 32, natural) && typeof p.hostile === 'boolean' &&
     (p.radius === 2 || p.radius === 4) && finite(p.left) && p.left > 0 &&
-    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma') &&
+    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma' || p.payload === 'corrosion') &&
+    (p.gang === undefined || p.gang === 'thorns' || p.gang === 'frame') &&
+    (p.flight === undefined || p.flight === 'return' || p.flight === 'homing') &&
+    (p.returning === undefined || typeof p.returning === 'boolean') &&
     (p.secondary === undefined || p.secondary === 'echo' || p.secondary === 'support') &&
     [p.vx, p.vy, p.damage, p.pierce, p.bounce, p.tint].every(finite);
 }
@@ -111,7 +119,8 @@ function isWeaponEffects(value: unknown) {
     const infection = asObject<WeaponEffectsCheckpoint['infections'][number]>(item);
     return !!infection && natural(infection.enemyId) && natural(infection.ticks) &&
       infection.ticks > 0 && infection.ticks <= 4 && finite(infection.delay) &&
-      infection.delay >= 0 && infection.delay <= 10 && typeof infection.spreads === 'boolean';
+      infection.delay >= 0 && infection.delay <= 10 && typeof infection.spreads === 'boolean' &&
+      (infection.acid === undefined || natural(infection.acid) && infection.acid <= 3);
   }) && list(effects.wells, MAX_WELLS, item => {
     const well = asObject<WeaponEffectsCheckpoint['wells'][number]>(item);
     return !!well && position(well) && finite(well.left) && well.left > 0 && well.left <= 10 &&
@@ -153,7 +162,7 @@ function isFacility(value: unknown) {
 
 export function readCheckpoint(value: unknown): RunCheckpoint | null {
   const c = asObject<RunCheckpoint>(value);
-  if (!c || c.format !== 1 || !id(c.id) || !seed(c.seed) || !roomId(c.roomId) || !position(c.player) ||
+  if (!c || c.format !== 1 || (c.biome !== undefined && c.biome !== 'metro' && c.biome !== 'slums') || !id(c.id) || !seed(c.seed) || !roomId(c.roomId) || !position(c.player) ||
       !finite(c.hp) || c.hp <= 0 || c.hp > 100 || !finite(c.elapsed) || c.elapsed < 0 ||
       ![c.credits, c.cores, c.kills].every(natural) ||
       ![c.aim, c.abilityAt, c.dashAt, c.dashEnd, c.dashDirection, c.protectedUntil].every(finite) ||
@@ -211,6 +220,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
 export function isRunRecord(value: unknown): value is RunRecord {
   const r = asObject<RunRecord>(value);
   return !!r && id(r.id) && seed(r.seed) && finite(r.elapsed) && r.elapsed >= 0 &&
+    (r.biome === undefined || r.biome === 'metro' || r.biome === 'slums') &&
     natural(r.kills) && natural(r.secured) && natural(r.finishedAt) && r.finishedAt < 8640000000000000 &&
     ['victory', 'evacuation', 'death', 'abandoned'].some(outcome => outcome === r.outcome);
 }

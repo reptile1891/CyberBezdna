@@ -11,8 +11,20 @@ import gearFrames from '../art/metro/gear.json';
 import effects from '../art/metro/effects.png';
 import effectFrames from '../art/metro/effects.json';
 
+import slumTiles from '../art/slums/tiles.png';
+import slumActors from '../art/slums/actors.png';
+import slumActorFrames from '../art/slums/actors.json';
+import slumProps from '../art/slums/props.png';
+import slumPropFrames from '../art/slums/props.json';
+import slumMotion from '../art/slums/motion.png';
+import slumMotionFrames from '../art/slums/motion.json';
+
 export function preloadArt(scene: Phaser.Scene) {
   scene.load.image('metro-tiles', tiles);
+  scene.load.image('slum-tiles', slumTiles);
+  scene.load.atlas('slum-actors', slumActors, slumActorFrames);
+  scene.load.atlas('slum-props', slumProps, slumPropFrames);
+  scene.load.atlas('slum-motion', slumMotion, slumMotionFrames);
   scene.load.atlas('actors', actors, actorFrames);
   scene.load.atlas('motion', motion, motionFrames);
   scene.load.atlas('props', props, propFrames);
@@ -21,7 +33,7 @@ export function preloadArt(scene: Phaser.Scene) {
 }
 
 export function usePixelFiltering(scene: Phaser.Scene) {
-  for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects']) {
+  for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion']) {
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
 }

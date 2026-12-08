@@ -8,5 +8,10 @@ export const shotArt = {
   pulse:    { flash: 'flash-pulse',  scale: 1.14, recoil: 3.8, kick: 0.0026, sparks: 5, color: 0xdcc8ff },
   parasite: { flash: 'flash-plasma', scale: 0.69, recoil: 1.8, kick: 0.0010, sparks: 4, color: 0xaaffcb },
   collapse: { flash: 'flash-plasma', scale: 1.17, recoil: 4.7, kick: 0.0035, sparks: 6, color: 0xd0a6ff },
+  mono: { flash: 'flash-cone', scale: 1.33, recoil: 1, kick: .002, sparks: 7, color: 0xff80d2 },
+  hornet: { flash: 'flash-cross', scale: .58, recoil: 1.4, kick: .001, sparks: 4, color: 0xffde86 },
+  rift: { flash: 'flash-pulse', scale: 1.43, recoil: 5.2, kick: .004, sparks: 8, color: 0xdb9aff },
+  corrosion: { flash: 'flash-plasma', scale: .83, recoil: 2, kick: .0015, sparks: 6, color: 0xb9ff61 },
+  boomer: { flash: 'flash-cross', scale: .92, recoil: 2.7, kick: .0015, sparks: 5, color: 0x6eedff },
   thermite: { flash: 'flash-plasma', scale: 0.88, recoil: 3, kick: 0.0020, sparks: 6, color: 0xffae76 }
 } satisfies Record<WeaponId, { flash: string; scale: number; recoil: number; kick: number; sparks: number; color: number }>;

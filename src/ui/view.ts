@@ -1,6 +1,7 @@
+import { biomes } from '../game/biomes';
 import type { Mix } from '../game/audio';
 import { version } from '../../package.json';
-import { consumables, implants, isUnlockableStarter, starterCosts, supplies, weapons } from '../game/catalog';
+import { consumables, enemies, implants, isUnlockableStarter, starterCosts, supplies, weapons } from '../game/catalog';
 import type { ClinicImplantId, ImplantId, Pouch, Starter, SupplyService, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
 import { HISTORY_LIMIT, loadSettings, loadStats, saveSettings, selectStarter, updateStats } from './storage';
@@ -22,13 +23,14 @@ import { gearIcon, gearStyle } from './gear-art';
 export interface Hud {
   hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
   dash: number; ability: number; cyber: CyberProfile; heat: number; credits: number; cores: number; room: string; progress: string;
-  objective: string; interaction: string; boss: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
+  objective: string; interaction: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
 export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'result';
 
 export interface RunView {
   expeditionId: string;
+  seed: number;
   checkpoint: () => RunCheckpoint | null;
   metro: Metro;
   player: Point;
@@ -128,7 +130,7 @@ export class View {
         <div class="hud-vitals">
           <div class="hud-kicker"><span class="status-pip"></span> БИОСИГНАЛ <strong data-field="health"></strong></div>
           <div class="meter"><i data-field="healthbar"></i></div>
-          <div class="hud-kicker depth">ГЛУБИНА <b>−01</b><span data-field="room"></span></div>
+          <div class="hud-kicker depth">ГЛУБИНА <b data-field="depth">−01</b><span data-field="room"></span></div>
         </div>
         <div class="hud-mission"><span class="hud-kicker">ЗАДАЧА</span><strong data-field="objective"></strong><small data-field="progress"></small>
           <div class="security-status" data-field="security" hidden>
@@ -146,7 +148,7 @@ export class View {
             <span data-field="load-band"></span><span class="heat" data-field="heat" hidden></span>
           </div>
         </div>
-        <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span>WARDEN-09</span><b>СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
+        <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
         <div class="hud-weapon">
           <button data-command="swap" aria-label="Сменить оружие"><span class="hud-loadout"><span class="gear-art" data-field="weapon-art" aria-hidden="true"></span><span data-field="weapon"></span></span><strong data-field="ammo"></strong><small data-field="reload"></small></button>
           <div class="hud-skills">
@@ -295,6 +297,10 @@ export class View {
 
   begin(run: RunView, resumed: boolean) {
     this.run = run;
+    const biome = biomes[run.metro.biome];
+    this.fields.depth.textContent = biome.depth;
+    this.fields['boss-name'].textContent = enemies[biome.boss].name;
+    this.fields['boss-title'].textContent = biome.boss === 'warden' ? 'СМОТРИТЕЛЬ' : 'ХИРУРГ';
     this.result = false;
     this.lastHUD = undefined;
     this.settingsFromPause = false;
@@ -307,7 +313,7 @@ export class View {
         if (latest.activeRun) {
           const { id, seed, elapsed, kills } = latest.activeRun;
           latest.kills += kills;
-          const abandoned: RunRecord = { id, seed, elapsed, kills, secured: 0, outcome: 'abandoned', finishedAt: Date.now() };
+          const abandoned: RunRecord = { id, seed, elapsed, kills, biome: latest.activeRun.biome, secured: 0, outcome: 'abandoned', finishedAt: Date.now() };
           latest.history = [abandoned, ...latest.history].slice(0, HISTORY_LIMIT);
         }
         latest.runs++;
@@ -356,13 +362,27 @@ export class View {
       }
       if (outcome === 'evacuation') latest.evacuations++;
       const record: RunRecord = {
-        id: run.expeditionId, seed: run.metro.seed, elapsed: run.elapsed, kills: run.kills, secured,
+        id: run.expeditionId, seed: run.seed, biome: run.metro.biome, elapsed: run.elapsed, kills: run.kills, secured,
         outcome, finishedAt: Date.now()
       };
       latest.history = [record, ...latest.history].slice(0, HISTORY_LIMIT);
       latest.activeRun = null;
     });
     return secured;
+  }
+
+  chooseDescent(next: string, evacuate: () => void, descend: () => void) {
+    if (!this.run || this.panel) return;
+    this.open('evacuation', `<div class="dialog-kicker">ШЛЮЗ ОТКРЫТ</div><h2>Маршрут экспедиции</h2>
+      <p>Эвакуация сохранит ядра данных. Спуск в «${next}» продолжит текущий забег со всем снаряжением.</p>
+      <div class="dialog-actions"><button class="btn primary" data-descend>Спуститься глубже</button>
+      <button class="btn" data-evacuate>Эвакуироваться</button>${button('Остаться', 'close', 'quiet')}</div>`);
+    const choose = (action: () => void) => {
+      for (const button of this.modal.querySelectorAll('button')) button.disabled = true;
+      action();
+    };
+    this.modal.querySelector('[data-descend]')!.addEventListener('click', () => choose(descend), { once: true });
+    this.modal.querySelector('[data-evacuate]')!.addEventListener('click', () => choose(evacuate), { once: true });
   }
 
   confirmEvacuation(evacuate: () => void) {
@@ -384,9 +404,9 @@ export class View {
     const run = this.run;
     this.result = true;
     const secured = this.record(outcome);
-    const { elapsed, credits, kills, cores, metro } = this.run;
+    const { elapsed, credits, kills, cores, seed } = this.run;
     const messages = {
-      victory: ['Выход найден', 'WARDEN-09 отключён. Ты вышел через шлюз Мёртвого метро.'],
+      victory: ['Выход найден', 'Охрана отключена. Экспедиция завершена через выходной шлюз.'],
       evacuation: ['Эвакуация завершена', 'Ты вернулся на поверхность через входной шлюз.'],
       death: ['Связь оборвалась', 'Твоё снаряжение осталось на глубине.']
     } as const;
@@ -399,7 +419,7 @@ export class View {
         <span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span>
         <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
-      <p class="seed">SEED ${metro.seed}${outcome === 'victory' ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
+      <p class="seed">SEED ${seed}${outcome === 'victory' ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
       <div class="dialog-actions">
         ${button(text.restart + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
       </div>
@@ -484,6 +504,7 @@ export class View {
       set('threat', Math.max(0, hud.threat) + '% · ' + threatNames[hud.threatLevel]);
       this.fields.threatbar.style.width = Math.max(0, hud.threat) + '%';
     }
+    if (old?.bossPhase !== hud.bossPhase) set('boss-title', hud.bossPhase ? 'ФАЗА ' + hud.bossPhase + ' / 3' : 'СМОТРИТЕЛЬ');
     set('bossAttack', hud.bossAttack);
     set('room', hud.room);
     set('progress', hud.progress);
@@ -653,7 +674,7 @@ export class View {
       const rows = this.stats.history.map(entry => `<li>
         <div><strong>${outcomeTitle[entry.outcome]}</strong><small>${dateFormat.format(entry.finishedAt)}</small></div>
         <span>${timeString(entry.elapsed)}</span><span>ЦЕЛИ <b>${entry.kills}</b></span>
-        <span>ЯДРА <b>${entry.secured}</b></span><small>SEED ${entry.seed}</small>
+        <span>ЯДРА <b>${entry.secured}</b></span><small>${biomes[entry.biome ?? 'metro'].depth} · SEED ${entry.seed}</small>
       </li>`).join('');
       this.open(panel, `<h2>Журнал экспедиций</h2>
         ${rows ? '<ul class="run-history">' + rows + '</ul>' : '<p>Здесь появятся итоги завершённых экспедиций.</p>'}
@@ -664,7 +685,7 @@ export class View {
         <div class="dialog-actions">${button('Начать заново', 'replace', 'primary')}${close}</div>`);
       this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     } else if (panel === 'pause') {
-      this.open(panel, `<div class="dialog-kicker">${text.biome}</div><h2>Пауза</h2><div class="dialog-actions stack">
+      this.open(panel, `<div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2><div class="dialog-actions stack">
         ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);
     } else if (panel === 'settings') {
       const { shake, effects, quality, debug } = this.settings;
@@ -683,11 +704,11 @@ export class View {
         `<div><kbd>${key}</kbd><span>${description}</span></div>`).join('')}</div>
         <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${close}`);
     } else if (panel === 'map' && this.run) {
-      this.open(panel, `<div class="dialog-kicker">ГЛУБИНА −01</div><h2>${text.biome}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
-        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ Смотритель</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span>■ Сервисный терминал</span>' : ''}
+      this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biomes[this.run.metro.biome].depth}</div><h2>${biomes[this.run.metro.biome].name}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
+        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ ${this.run.metro.biome === 'slums' ? 'Мясник' : 'Смотритель'}</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span>■ Сервисный терминал</span>' : ''}
           ${this.run.facilities.length ? '<span>■ Торговец</span><span>■ Клиника</span>' : ''}
           ${this.run.eventSites.length ? '<span class="event-legend">● Событие</span>' : ''}</div>
-        <div class="map-footer">${close}<small class="seed">SEED ${this.run.metro.seed}</small></div>`);
+        <div class="map-footer">${close}<small class="seed">SEED ${this.run.seed}</small></div>`);
       drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true, this.run.serviceRooms, this.run.facilities, this.run.eventSites);
     } else if (panel === 'inventory' && this.run) {
       this.open(panel, `<h2>Снаряжение</h2>${cyberSummary(this.run.cyber)}

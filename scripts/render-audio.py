@@ -178,6 +178,16 @@ def render_fx():
     add('ui', .29, combine((0,.52,tone(.051,547,729,.023,'fm')), (.014,.31,grain(.045,1150,4800,.019))),.05)
     add('ui-back', .29, combine((0,.48,tone(.075,535,336,.026,'fm')), (.017,.29,tone(.046,278,213,.020))),.05)
 
+    add('gun-mono', .78, combine((0,.63,grain(.22,850,5900,.075,.014)),(.026,.62,tone(.23,850,227,.083,'fm'))))
+    add('gun-hornet', .63, combine((0,.76,report(.10,289,.50,1970)),(.024,.23,tone(.11,890,1360,.04,'fm'))),.07)
+    add('gun-rift', .91, combine((0,.76,report(.42,95,.56,622)),(.035,.46,tone(.41,669,86,.148,'fm'))))
+    add('gun-corrosion', .69, combine((0,.55,grain(.32,320,4600,.14,.012)),(.028,.56,tone(.29,366,104,.09,'fm'))))
+    add('gun-boomer', .73, combine((0,.61,tone(.24,1070,346,.11,'metal')), (.057,.45,tone(.28,287,578,.12,'fm'))))
+    add('butcher', .82, combine((0,.73,tone(.79,63,113,.38,'drive',.13)),(.12,.52,grain(.74,500,3290,.29,.12)),
+        (.33,.49,report(.46,93,.42,590))),.49,3)
+    add('butcher-sweep', .85, combine((0,.81,report(.38,105,.51,640)),(.02,.7,grain(.45,300,4500,.23,.041))),.21,3)
+    add('butcher-tech', .84, combine((0,.69,tone(.54,468,120,.27,'fm')),(.17,.71,report(.45,91,.58,313))),.33,3)
+    add('slum-clash', .62, combine((0,.54,grain(.19,530,5300,.07)),(.021,.68,tone(.21,351,187,.067,'metal'))),.08)
     gutter = np.zeros(round(RATE * .076))
     bank = [gutter]
     index = {}

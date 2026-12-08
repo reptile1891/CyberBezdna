@@ -8,11 +8,12 @@ interface Infection {
   delay: number;
   ticks: number;
   spreads: boolean;
+  acid?: number;
 }
 
 interface Well extends Point { left: number; radius?: number; damage?: number; pull?: number }
 interface Plasma extends Point { left: number; nextTick: number }
-type FieldPayload = Exclude<WeaponPayload, 'infection'>;
+type FieldPayload = Exclude<WeaponPayload, 'infection' | 'corrosion'>;
 
 export interface WeaponEffectsCheckpoint {
   infections: Infection[];
@@ -43,6 +44,7 @@ export class WeaponEffects {
     field: (point: Point, radius: number, duration: number, payload: FieldPayload) => void;
     burst: (point: Point, radius: number) => void;
     spread: (from: Point, to: Point) => void;
+    acidSpread: () => boolean;
   }) {}
 
   hasInfection(enemyId: number) { return this.infections.has(enemyId); }
@@ -55,14 +57,21 @@ export class WeaponEffects {
       enemyId: target.id,
       delay: existing?.delay ?? INFECTION_TICK,
       ticks: spreads ? 4 : 2,
-      spreads
+      spreads, acid: existing?.acid
     });
   }
 
-  onKill(target: Target) {
+  corrode(target: Target) {
+    if (target.hp <= 0) return;
+    const existing = this.infections.get(target.id);
+    this.infections.set(target.id, { enemyId: target.id, delay: existing?.delay ?? 0.39, ticks: 4,
+      spreads: existing?.spreads ?? false, acid: Math.min(3, (existing?.acid ?? 0) + 1) });
+  }
+
+  onKill(target: Target, spread = true) {
     const infection = this.infections.get(target.id);
     this.infections.delete(target.id);
-    if (!infection?.spreads) return;
+    if (!spread || !infection || (!infection.spreads && !(infection.acid && this.hooks.acidSpread()))) return;
     const neighbors = this.hooks.targets().filter(other => other.hp > 0 && !this.hasInfection(other.id))
       .map(other => ({ other, distance: Math.hypot(other.x - target.x, other.y - target.y) }))
       .filter(({ distance }) => distance <= 65)
@@ -70,7 +79,12 @@ export class WeaponEffects {
     let remaining = Math.min(4, 2 + this.hooks.modifiers().infectionSpread);
     for (const { other } of neighbors) {
       if (!this.hooks.visible(target, other)) continue;
-      this.infect(other, false);
+      if (infection.spreads) this.infect(other, false);
+      else {
+        this.corrode(other);
+        this.hooks.spread(target, other);
+        break;
+      }
       this.hooks.spread(target, other);
       if (--remaining === 0) break;
     }
@@ -101,7 +115,7 @@ export class WeaponEffects {
       if (infection.delay > 0) continue;
       infection.ticks--;
       infection.delay += INFECTION_TICK;
-      this.hooks.damage(target, infectionDamage, 'infection');
+      this.hooks.damage(target, infection.acid ? 4 + 4 * infection.acid + (infection.spreads ? infectionDamage : 0) : infectionDamage, 'infection');
       if (infection.ticks <= 0) this.infections.delete(target.id);
     }
 
