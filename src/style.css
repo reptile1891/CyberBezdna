@@ -192,11 +192,13 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   text-shadow: 0 1px 3px #000, 0 0 8px #000;
   --edge: clamp(12px, 3vw, 38px);
   --top: max(14px, env(safe-area-inset-top));
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --right: max(var(--edge), env(safe-area-inset-right));
 }
 .hud-vitals, .hud-mission, .hud-nav, .hud-weapon, .boss-hud, .notification, .interact-prompt, .debug {
   position: absolute;
 }
-.hud-vitals { left: var(--edge); top: var(--top); width: clamp(140px, 21vw, 250px); }
+.hud-vitals { left: var(--left); top: var(--top); width: clamp(140px, 21vw, 250px); }
 .hud-kicker { color: #bac6d8; font-size: 10px; }
 .hud-kicker strong, .hud-kicker b { color: #f1f8ff; }
 .status-pip { display: inline-block; width: 7px; height: 7px; background: var(--cyan); vertical-align: 1px; margin-right: 3px; }
@@ -211,7 +213,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .hud-mission strong, .hud-mission small { display: block; }
 .hud-mission strong { font: 700 14px/1.2 system-ui, sans-serif; margin-top: 4px; }
 .hud-mission small { margin-top: 6px; color: #a9bacb; font-size: 9px; }
-.hud-nav { right: var(--edge); top: var(--top); width: 112px; }
+.hud-nav { right: var(--right); top: var(--top); width: 112px; }
 .nav-buttons { display: flex; gap: 3px; }
 .nav-buttons button { flex: 1; height: 28px; pointer-events: auto; font-size: 16px; }
 .hud-nav canvas { display: block; margin-top: 4px; border: 1px solid #344255; background: #0b101be0; width: 112px; height: 104px; }
@@ -220,7 +222,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .boss-hud { top: max(91px, 11vh); left: 50%; width: min(33vw, 340px); transform: translateX(-50%); }
 .boss-hud .hud-kicker { display: flex; justify-content: space-between; }
 .boss-hud .meter > i { background: var(--pink); box-shadow: 0 0 7px #ff238c80; }
-.hud-weapon { left: var(--edge); bottom: max(22px, env(safe-area-inset-bottom)); width: clamp(145px, 23vw, 243px); }
+.hud-weapon { left: var(--left); bottom: max(22px, env(safe-area-inset-bottom)); width: clamp(145px, 23vw, 243px); }
 .hud-weapon > button { position: relative; width: 100%; min-height: 41px; border: 1px solid #324257; background: #101827ed; padding: 6px 9px; display: flex; align-items: center; justify-content: space-between; gap: 4px; pointer-events: auto; }
 .hud-weapon > button strong { color: var(--cyan); font-size: 15px; white-space: nowrap; }
 .hud-weapon > button small { position: absolute; left: 4px; bottom: calc(100% + 5px); color: #ffb629; font-size: 9px; }
@@ -235,8 +237,24 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 }
 .interact-prompt { bottom: max(24px, 4vh); color: #9ef4ff; border-color: #367182; }
 .notification { bottom: max(76px, 12vh); }
-.debug { bottom: 5px; right: var(--edge); margin: 0; color: #b7ffc9; font-size: 10px; background: #05070cb9; }
+.debug { bottom: 5px; right: var(--right); margin: 0; color: #b7ffc9; font-size: 10px; background: #05070cb9; }
 .touch-controls, .rotate { display: none; }
+.in-run.rotate-required #ui:not(.panel-open) .rotate {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px;
+  pointer-events: auto;
+  touch-action: none;
+  background: #090b14ec;
+  color: #d3e2f5;
+  text-align: center;
+}
+.rotate span { color: var(--cyan); font-size: 40px; }
+.rotate small { color: #a8c1d9; }
 .touch .hud-weapon > button { min-height: 30px; }
 .touch .hud-weapon { bottom: auto; top: 65px; width: 145px; }
 .touch .hud-skills kbd { display: none; }
@@ -266,7 +284,7 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   pointer-events: none;
 }
 .touch-actions {
-  position: absolute; right: max(112px, 29vh, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+  position: absolute; right: calc(max(112px, 29vh) + env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
   display: grid; grid-template-columns: repeat(2, 43px); gap: 7px;
 }
 .touch-actions button {
@@ -392,12 +410,6 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   figcaption { padding: 9px 11px; font-size: 9px; }
   .stats-strip { gap: 8px; }
   .stats-strip b { padding-left: 2px; font-size: 11px; }
-  .touch .rotate {
-    display: grid; place-items: center; position: absolute; left: 16px; right: 16px; top: 20%;
-    gap: 4px; text-align: center; color: #a8c1d9; font-size: 12px; pointer-events: none;
-  }
-  .rotate span { font-size: 23px; color: var(--cyan); }
-  #app:not(.in-run) .rotate, .panel-open .rotate { display: none; }
   .touch .hud-nav { width: 85px; }
   .hud-mission { top: 110px; width: min(88%, 340px); }
   .boss-hud { top: 32%; width: min(66%, 320px); }

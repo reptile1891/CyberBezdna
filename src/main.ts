@@ -6,6 +6,7 @@ import type { Command } from './game/controls';
 import { Run } from './game/run';
 import { newSeed } from './game/world';
 import { View } from './ui/view';
+import { MobileDisplay } from './ui/mobile';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const view = new View(document.querySelector<HTMLElement>('#ui')!);
@@ -16,9 +17,13 @@ const command = (action: Command) => {
   else if (!view.panel) controls.queue(action);
 };
 const controls = new Controls(app, command);
+let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
-  create() { view.ready(); }
+  create() {
+    mobile = new MobileDisplay(app, (width, height) => this.scale.setGameSize(width, height), () => controls.reset());
+    view.ready();
+  }
 }
 export const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -39,7 +44,8 @@ view.bind(seed => {
   }
   audio.volume = view.settings.volume;
   audio.unlock();
-  game.scene.start('run', { seed: seed ?? newSeed(), view, controls, audio });
+  void mobile.enter();
+  game.scene.start('run', { seed: seed ?? newSeed(), view, controls, audio, mobile });
 }, () => {
   view.showMenu();
   game.scene.stop('run');

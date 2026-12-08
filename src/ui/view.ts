@@ -123,7 +123,7 @@ export class View {
         </div>
       </section>
       <section class="modal-layer" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title"></div></section>
-      <div class="rotate"><span>↻</span><strong>Поверни устройство</strong><small>Для экспедиции удобнее горизонтальный экран.</small></div>
+      <div class="rotate"><span>↻</span><strong>Поверни устройство</strong><small>Экспедиция продолжится в альбомном режиме.</small></div>
     `;
     this.menu = root.querySelector('#menu')!;
     this.hud = root.querySelector('#hud')!;

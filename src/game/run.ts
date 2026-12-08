@@ -14,8 +14,15 @@ import { Scenery } from './scenery';
 import { center, generateMetro, inRoom, randomFrom } from './world';
 import type { Metro, Point, Room } from './world';
 import type { RunView, View } from '../ui/view';
+import type { MobileDisplay } from '../ui/mobile';
 
-interface RunOptions { seed: number; view: View; controls: Controls; audio: Audio }
+interface RunOptions {
+  seed: number;
+  view: View;
+  controls: Controls;
+  audio: Audio;
+  mobile: MobileDisplay;
+}
 
 type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'exit';
 interface Loot extends Point {
@@ -411,7 +418,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   update(_time: number, delta: number) {
-    if (!this.sceneReady || this.paused || this.ended || document.hidden) return;
+    if (!this.sceneReady || this.paused || this.ended || document.hidden || this.options.mobile.waitingForLandscape) return;
     const dt = Math.min(delta / 1000, 0.033);
     this.elapsed += dt;
     this.combat.setTime(this.elapsed);
