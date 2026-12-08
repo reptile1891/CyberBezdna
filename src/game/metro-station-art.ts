@@ -79,6 +79,12 @@ export function stationDecor(scene: Phaser.Scene, metro: Metro, room: Room, lang
     art(frame, x, y, 1).setAlpha(frame === 'wet' ? .86 : 1);
   }
 
+  for (const x of [-rx + 2, rx - 2]) {
+    const y = Math.min(ry - 1, 5);
+    if (!solid(at(x, y))) cellArt('rubble', x, y, 1).setAlpha(.73);
+    if (!solid(at(x, -2))) cellArt('wet', x, -2.35, 1).setFlipX(x > 0).setAlpha(.54);
+  }
+  if (!solid(at(0, -4))) cellArt('grate', 0, -4, 1).setScale(.36).setTint(0x9ca5af);
   for (const [fixture, x, y, w, h] of plan.fixtures) {
     if (fixture === 'partition') {
       for (let dy = y; dy < y + h; dy++) {

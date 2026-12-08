@@ -2,6 +2,7 @@ const WORLD_HEIGHT = 248;
 const query = new URLSearchParams(location.search);
 
 export const metroPilotRequested = query.get('art') === 'metro';
+export const worldArtRequested = query.get('art') === 'world';
 
 export class MobileDisplay {
   private readonly phone = matchMedia('(pointer: coarse)');

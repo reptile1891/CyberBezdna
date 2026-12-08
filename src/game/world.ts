@@ -1,3 +1,4 @@
+import type { RoomArchitecture } from './architecture';
 import type { StationVariant } from './data/metro-station';
 import { zeroPlans } from './data/zero-rooms';
 import { dataPlans } from './data/necropolis-rooms';
@@ -32,6 +33,7 @@ export interface Room extends Point {
   cleared: boolean;
   safe?: boolean;
   station?: StationVariant;
+  architecture?: RoomArchitecture;
   relay?: 'offline' | 'online';
   discovered: boolean;
 }

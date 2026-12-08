@@ -7,7 +7,7 @@ import type { Command } from './game/controls';
 import { Run } from './game/run';
 import { newSeed } from './game/world';
 import { View } from './ui/view';
-import { MobileDisplay, metroPilotRequested } from './ui/mobile';
+import { MobileDisplay, metroPilotRequested, worldArtRequested } from './ui/mobile';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const view = new View(document.querySelector<HTMLElement>('#ui')!);
@@ -25,7 +25,7 @@ const controls = new Controls(app, command);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
-  preload() { preloadArt(this, metroPilotRequested || !!view.stats.activeRun?.station); }
+  preload() { preloadArt(this, metroPilotRequested || worldArtRequested || !!view.stats.activeRun?.station || !!view.stats.activeRun?.architecture); }
   create() {
     usePixelFiltering(this);
     mobile = new MobileDisplay(app, this.game.canvas, (width, height) => this.scale.resize(width, height), () => controls.reset());

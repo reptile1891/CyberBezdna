@@ -20,6 +20,8 @@ import type { Facility, MerchantOffer } from './facilities';
 import { EVENTS_PER_DIVE, isExpeditionEvent } from './expedition-events';
 import type { ExpeditionEvent } from './expedition-events';
 
+import { architecture, architectureFamilies } from './data/architecture';
+import type { ArchitecturePlacement } from './data/architecture';
 import { stationVariants } from './data/metro-station';
 import type { StationPlacement } from './data/metro-station';
 
@@ -42,6 +44,7 @@ export interface RunCheckpoint {
   seed: number;
   biome?: BiomeId;
   station?: StationPlacement;
+  architecture?: ArchitecturePlacement[];
   player: Point;
   roomId: number;
   hp: number;
@@ -195,6 +198,12 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
     const station = asObject<StationPlacement>(c.station);
     if (!station || c.biome !== 'metro' || !roomId(station.roomId) || !station.variant || !stationVariants.includes(station.variant)) return null;
   }
+
+  if (c.architecture !== undefined && (!list(c.architecture, 16, item => {
+    const room = asObject<ArchitecturePlacement>(item);
+    return !!room && roomId(room.roomId) && !!room.family && architectureFamilies.includes(room.family) &&
+      architecture[room.family].biome === (c.biome ?? 'metro') && (room.variant === 0 || room.variant === 1);
+  }) || new Set(c.architecture.map(room => room.roomId)).size !== c.architecture.length)) return null;
 
   if (![c.abilityDuration, c.dashDuration].every(value => value === undefined || finite(value) && value > 0 && value < 60)) return null;
   if (c.maxHp !== undefined && (!natural(c.maxHp) || c.maxHp < 1 || c.maxHp > 100 || c.hp > c.maxHp)) return null;

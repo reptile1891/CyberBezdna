@@ -1,0 +1,179 @@
+"""Pack original environment art and paint the shared 32-pixel material tiles."""
+import json
+import random
+from collections import deque
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+root = Path(__file__).resolve().parents[1]
+folder = root / 'src/art/architecture'
+folder.mkdir(exist_ok=True)
+sources = {
+    'metro': ['metro-surgery','metro-counter','metro-lift','metro-transformer','metro-gate','metro-pallet'],
+    'slums-iron': ['slum-apartments','slum-stall','slum-bar-front','iron-press','iron-arm','iron-reactor'],
+    'rot-data': ['rot-incubators','rot-bench','rot-nest','data-racks','data-hologram','data-mainframe'],
+    'zero': ['zero-portal','zero-columns','zero-buttress','zero-pillars','zero-shards','zero-altar']
+}
+
+
+def extract(sheet, index):
+    w, h = sheet.size
+    col, row = index % 3, index // 3
+    panel = sheet.crop((col*w//3, row*h//2, (col+1)*w//3, (row+1)*h//2)).convert('RGBA')
+    px = panel.load()
+    w, h = panel.size
+    marked = set()
+    variants = [(x,0) for x in range(w)] + [(x,h-1) for x in range(w)] + [(0,y) for y in range(h)] + [(w-1,y) for y in range(h)]
+    queue = deque(variants)
+    while queue:
+        x,y = queue.popleft()
+        if not (0 <= x < w and 0 <= y < h) or (x,y) in marked:
+            continue
+        marked.add((x,y))
+        r,g,b,_ = px[x,y]
+        if r < 142 or b < 107 or g > min(r,b)-69:
+            continue
+        px[x,y] = (0,0,0,0)
+        queue.extend(((x+1,y),(x-1,y),(x,y+1),(x,y-1)))
+    # Eliminate thin key halos and disconnected fragments from the next cell.
+    for y in range(h):
+        for x in range(w):
+            r,g,b,a = px[x,y]
+            if a and r > 216 and b > 163 and g < 75:
+                px[x,y]=(0,0,0,0)
+    mask=panel.getchannel('A')
+    open_pixels={(x,y) for y in range(h) for x in range(w) if mask.getpixel((x,y))}
+    groups=[]
+    while open_pixels:
+        todo=[open_pixels.pop()]
+        for x,y in todo:
+            for point in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)):
+                if point in open_pixels:
+                    open_pixels.remove(point)
+                    todo.append(point)
+        if len(todo)>35:
+            groups.append(todo)
+    if not groups:
+        return
+    keep=Image.new('L',(w,h))
+    points=ImageDraw.Draw(keep)
+    largest=max(groups,key=len)
+    bounds=Image.new('L',(w,h))
+    ImageDraw.Draw(bounds).point(largest,fill=255)
+    left,top,right,bottom=bounds.getbbox()
+    for part in groups:
+        if len(part) >= len(largest)*.055 or any(left+4<x<right-4 and top+4<y<bottom-4 for x,y in part):
+            points.point(part,fill=255)
+    panel.putalpha(keep)
+    return panel.crop(keep.getbbox())
+
+
+sprites={}
+for file, names in sources.items():
+    source = folder / 'source' / f'{file}.png'
+    if not source.exists():
+        continue
+    sheet=Image.open(source)
+    for i,name in enumerate(names):
+        art=extract(sheet,i)
+        if art is None:
+            continue
+        w,h=art.size
+        scale=min(144/w,114/h)
+        img=art.resize((round(w*scale),round(h*scale)),Image.Resampling.LANCZOS)
+        img.putalpha(img.getchannel('A').point(lambda alpha: 255 if alpha >= 145 else 0))
+        sprites[name]=img
+
+station=root/'src/art/metro-pilot'
+existing=json.loads((station/'station-props.json').read_text())['frames']
+atlas=Image.open(station/'station-props.png')
+for name in ('bench','power','car','ticket','gates','barrier','partition','wet','rubble','queue','conduit','shadow','side','wall-front','wall-pipes','wall-pylon','platform-ramp','grate'):
+    frame=existing[name]['frame']; x,y,w,h=(frame[key] for key in ('x','y','w','h'))
+    sprites['station-'+name]=atlas.crop((x,y,x+w,y+h))
+
+lights=Image.new('RGBA',(144,108))
+for y in range(108):
+    for x in range(144):
+        v=((x-72)/72)**2+((y-37)/70)**2
+        if v<1:
+            lights.putpixel((x,y),(255,255,255,round(104*(1-v)**2)))
+sprites['lamp-glow']=lights
+
+atlas=Image.new('RGBA',(1024,1024))
+frames={}
+x=y=1
+row=0
+for name,img in sprites.items():
+    w,h=img.size
+    if x+w>=atlas.width:
+        x,y,row=1,y+row+2,0
+    frames[name]={'frame':dict(x=x,y=y,w=w,h=h)}
+    atlas.alpha_composite(img,(x,y))
+    x+=w+2
+    row=max(row,h)
+atlas=atlas.crop((0,0,atlas.width,y+row+1))
+atlas.save(folder/'fixtures.png',optimize=True)
+(folder/'fixtures.json').write_text(json.dumps({'frames':frames},separators=(',',':'))+'\n')
+
+# A whole row of each material uses variations of the same slab, rather than checkerboard colors.
+tones = [
+    [(36,45,57),(51,53,60),(34,45,53),(48,50,62),(41,47,55)],
+    [(45,38,53),(55,44,55),(36,39,49),(55,46,63),(47,36,49)],
+    [(37,43,53),(54,46,40),(38,45,53),(49,47,50),(49,43,42)],
+    [(33,47,51),(42,52,55),(37,46,50),(50,47,60),(47,43,54)],
+    [(32,39,58),(43,44,66),(33,46,60),(47,43,65),(42,42,58)],
+    [(38,35,59),(52,45,69),(43,37,62),(58,45,72),(47,39,61)]
+]
+def adjusted(base, n):
+    return tuple(c+n for c in base)
+def tile(seed, biome, group, variant, base):
+    rng=random.Random(seed)
+    img=Image.new('RGB',(32,32),base)
+    d=ImageDraw.Draw(img)
+    for _ in range(140 if biome!=3 else 90):
+        d.point((rng.randrange(32),rng.randrange(32)),fill=adjusted(base,rng.choice((-7,-4,-1,2,5,8))))
+    if group in (0,1,4):
+        if variant % 3 in (0,1) or group == 1:
+            d.line((0,0,31,0),fill=adjusted(base,11))
+            d.line((0,1,31,1),fill=adjusted(base,-11))
+        if variant in (3,6) or group==4:
+            d.line((2,18,8,17,14,20,20,17,30,18),fill=adjusted(base,-11))
+            d.line((2,19,7,18,13,21,19,18),fill=adjusted(base,10))
+        if group==4:
+            for _ in range(10):
+                x,y=rng.randint(2,29),rng.randint(4,29)
+                d.line((x,y,x+2,y),fill=adjusted(base,rng.randint(-10,14)))
+        if biome==5 and group==1:
+            d.line((0,7,23,7,31,15),fill='#735e5a',width=2)
+            d.line((0,9,23,9,30,16),fill='#453b54')
+        if biome==3 and group==4:
+            d.line((0,22,6,25,11,17,16,19,31,8),fill='#625261',width=2)
+            d.line((9,20,14,10,26,10),fill='#675b57')
+    elif group==2:
+        if biome in (0,1,2,3):
+            d.rectangle((1,1,30,30), fill=adjusted(base,-7),outline=adjusted(base,23))
+            for y in range(5,30,4):
+                d.line((4,y,27,y),fill=adjusted(base,14))
+                d.line((4,y+1,27,y+1),fill=adjusted(base,-15))
+            for x in (3,28):
+                d.point((x,7),fill=adjusted(base,27))
+        else:
+            d.line((0,10,31,10),fill=adjusted(base,-16),width=6)
+            d.line((0,10,31,10),fill='#5595ac' if biome==4 else '#9c77bb')
+            d.line((0,20,31,20),fill='#504d87' if biome==4 else '#73678e')
+            if variant % 2:
+                d.rectangle((4,5,8,15),fill='#2b3f53',outline='#51778b')
+    else:
+        d.line((0,8,31,8),fill=adjusted(base,-17),width=3)
+        d.line((0,21,31,21),fill=adjusted(base,15))
+        accent=['#a88c69','#9b6b82','#aa8155','#918761','#5b8296','#8c709f'][biome]
+        for x in range(-4,32,8):
+            d.line((x,18,x+7,10),fill=accent,width=2)
+    return img
+tiles=Image.new('RGB',(8*32,30*32))
+for biome,colors in enumerate(tones):
+    for g,base in enumerate(colors):
+        for v in range(8):
+            tiles.paste(tile(biome*10000+g*893+v*73,biome,g,v,base),(v*32,(biome*5+g)*32))
+tiles.save(folder/'materials.png',optimize=True)

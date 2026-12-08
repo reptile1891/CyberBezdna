@@ -39,10 +39,13 @@ import type { EventCost, EventOutcome, EventReward, EventSprite } from './data/e
 import { CALIBRATION_COST } from './cybernetics';
 import { records } from './data/records';
 import type { MobileDisplay } from '../ui/mobile';
-import { metroPilotRequested } from '../ui/mobile';
+import { metroPilotRequested, worldArtRequested } from '../ui/mobile';
 import { metroPilotTrainBay } from './metro-pilot-decor';
-import { installStation, stationLoot } from './metro-station';
+import { installStation } from './metro-station';
 import type { StationPlacement } from './data/metro-station';
+import { installArchitecture, roomLoot } from './architecture';
+import { architectureBiomes } from './data/architecture';
+import type { ArchitecturePlacement } from './data/architecture';
 
 interface RunOptions {
   seed: number;
@@ -144,6 +147,7 @@ export class Run extends Phaser.Scene implements RunView {
   private ended = false;
   private metroPilot = false;
   private station?: StationPlacement;
+  private architecture?: ArchitecturePlacement[];
 
   constructor() { super('run'); }
 
@@ -153,17 +157,20 @@ export class Run extends Phaser.Scene implements RunView {
       (Date.now().toString(36) + '-' + options.seed.toString(36) + '-' + Math.random().toString(36).slice(2));
     this.metro = generateMetro(options.seed, options.checkpoint?.biome ?? options.biome);
     const savedStation = options.checkpoint?.station;
-    this.metroPilot = this.metro.biome === 'metro' &&
-      (metroPilotRequested || !!savedStation && this.textures.exists('metro-pilot-tiles'));
+    const newArt = architectureBiomes.includes(this.metro.biome) && (worldArtRequested ||
+      metroPilotRequested && this.metro.biome === 'metro');
+    this.metroPilot = newArt || (!!savedStation || !!options.checkpoint?.architecture) &&
+      this.textures.exists('metro-pilot-tiles');
     options.mobile.useMetroPilot(this.metroPilot);
     this.facilities = options.checkpoint ? copyFacilities(options.checkpoint.facilities ?? []) : planFacilities(this.metro);
     for (const room of this.metro.rooms) prepareFacilityRoom(room, this.facilities);
     this.trains.clear();
     const sites = options.checkpoint ? copyEvents(options.checkpoint.events ?? []) : planEvents(this.metro);
-    const useStation = !!savedStation || this.metroPilot && !options.checkpoint;
-    this.station = useStation
-      ? installStation(this.metro, sites.find(site => site.id === 'last-train')?.roomId, savedStation)
-      : undefined;
+    const trainRoom = sites.find(site => site.id === 'last-train')?.roomId;
+    this.station = savedStation || this.metroPilot && !options.checkpoint && this.metro.biome === 'metro'
+      ? installStation(this.metro, trainRoom, savedStation) : undefined;
+    this.architecture = options.checkpoint?.architecture || newArt && !options.checkpoint
+      ? installArchitecture(this.metro, this.facilities, trainRoom, options.checkpoint?.architecture) : undefined;
     this.exploration = new EventFlow(sites, this.metro.seed, {
       canPay: cost => this.canPayEvent(cost),
       pay: cost => this.payEvent(cost),
@@ -500,7 +507,7 @@ export class Run extends Phaser.Scene implements RunView {
   checkpoint(): RunCheckpoint | null {
     if (!this.sceneReady || this.ended) return null;
     return {
-      format: 1, id: this.expeditionId, seed: this.options.seed, biome: this.metro.biome, station: this.station, player: { ...this.player },
+      format: 1, id: this.expeditionId, seed: this.options.seed, biome: this.metro.biome, station: this.station, architecture: this.architecture, player: { ...this.player },
       roomId: this.room.id, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
       facilities: copyFacilities(this.facilities), events: copyEvents(this.eventSites), elapsed: this.elapsed, credits: this.credits, cores: this.cores,
       kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, abilityDuration: this.abilityDuration,
@@ -592,12 +599,12 @@ export class Run extends Phaser.Scene implements RunView {
     }
     for (const [index, room] of combatRooms.entries()) {
       const weapon = drops.get(room.id);
-      if (weapon) this.addLoot('cache', stationLoot(room, 'cache', 2, -2), room, weapon);
-      if ([0, 2, 4, 7, 9].includes(index)) this.addLoot('tech', stationLoot(room, 'tech', -2, 2), room);
-      if (index % 3 !== 2) this.addLoot('med', stationLoot(room, 'med', -2, -2), room);
+      if (weapon) this.addLoot('cache', roomLoot(room, 'cache', 2, -2), room, weapon);
+      if ([0, 2, 4, 7, 9].includes(index)) this.addLoot('tech', roomLoot(room, 'tech', -2, 2), room);
+      if (index % 3 !== 2) this.addLoot('med', roomLoot(room, 'med', -2, -2), room);
     }
     for (const room of this.metro.relays) {
-      this.addLoot('relay', stationLoot(room, 'relay', 2, 2), room);
+      this.addLoot('relay', roomLoot(room, 'relay', 2, 2), room);
     }
     const gate = this.metro.gate[1];
     this.addLoot('gate', center(gate));
@@ -610,7 +617,7 @@ export class Run extends Phaser.Scene implements RunView {
       const fieldRoom = combatRooms[Math.floor(combatRooms.length * 0.55)];
       this.serviceRooms = [this.metro.entry.id, fieldRoom.id];
       for (const room of [this.metro.entry, fieldRoom]) {
-        this.addLoot('service', stationLoot(room, 'service', 3, 3), room);
+        this.addLoot('service', roomLoot(room, 'service', 3, 3), room);
       }
     }
     for (const facility of this.facilities) {
@@ -622,7 +629,7 @@ export class Run extends Phaser.Scene implements RunView {
     for (const site of this.eventSites) {
       const room = this.metro.rooms.find(candidate => candidate.id === site.roomId);
       if (!room || room.safe || room.kind !== 'combat') continue;
-      this.addLoot('event', stationLoot(room, 'event', -3, 2), room, undefined, eventDefinition(site).sprite);
+      this.addLoot('event', roomLoot(room, 'event', -3, 2), room, undefined, eventDefinition(site).sprite);
       if (site.id === 'last-train') {
         const bay = this.metroPilot ? metroPilotTrainBay(this.metro, room) : undefined;
         if (this.metroPilot && !bay) continue;
