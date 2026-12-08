@@ -198,7 +198,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   create() {
-    this.scenery = new Scenery(this, this.metro, this.facilities);
+    this.scenery = new Scenery(this, this.metro, this.facilities, this.options.view.language);
     this.scenery.reveal(this.room);
     this.fx = new Effects(this);
     this.fx.level = this.options.view.settings.effects;

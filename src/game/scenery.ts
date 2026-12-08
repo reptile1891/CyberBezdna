@@ -8,6 +8,8 @@ import { ironPlans } from './data/iron-rooms';
 import { slumPlans } from './data/slum-rooms';
 import { platformStyles, roomStyles } from './metro-decor';
 import { animate, hasClip } from './animation';
+import { signTexture } from './signs';
+import type { GameLanguage } from '../ui/sign-text';
 
 interface RoomLight {
   sprite: Phaser.GameObjects.Image;
@@ -24,13 +26,13 @@ interface DecorMotion {
 const TILE_COLUMNS = 11;
 
 const slumStyles: Record<string, PlatformStyle> = {
-  street: { material: 2, hue: 0xff438e, sign: 'slum-board', northern: [['slum-shop', 0xff559e], ['slum-flat', 0xa184ff]],
+  street: { material: 2, hue: 0xff438e, sign: 'slum-street', northern: [['slum-shop', 0xff559e], ['slum-flat', 0xa184ff]],
     southern: [['slum-wall'], ['slum-cables', 0xcd63fa]], mark: 'deck-arrow' },
-  market: { material: 4, hue: 0xff9467, sign: 'slum-board', northern: [['slum-stall', 0xffa05d], ['slum-shop', 0xff4489]],
+  market: { material: 4, hue: 0xff9467, sign: 'slum-market', northern: [['slum-stall', 0xffa05d], ['slum-shop', 0xff4489]],
     southern: [['slum-wall'], ['slum-heap', 0xfa926c]], mark: 'deck-check' },
-  housing: { material: 5, hue: 0xac7bff, sign: 'slum-board', northern: [['slum-flat', 0xad72fa], ['slum-cables', 0xff5599]],
+  housing: { material: 5, hue: 0xac7bff, sign: 'slum-housing', northern: [['slum-flat', 0xad72fa], ['slum-cables', 0xff5599]],
     southern: [['slum-wall'], ['slum-heap']], mark: 'deck-x' },
-  industry: { material: 1, hue: 0xffb565, sign: 'slum-board', northern: [['slum-heap', 0xffa76d], ['slum-shop', 0xdb76fb]],
+  industry: { material: 1, hue: 0xffb565, sign: 'slum-utility', northern: [['slum-heap', 0xffa76d], ['slum-shop', 0xdb76fb]],
     southern: [['slum-wall'], ['slum-cables', 0xc36bfd]], mark: 'deck-check' }
 };
 
@@ -87,6 +89,7 @@ function displayTile(metro: Metro, tile: Tile, x: number, y: number) {
 export class Scenery {
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
   private readonly ironCover = new Map<number, Phaser.GameObjects.Image>();
+  private readonly signs = new Map<number, Phaser.GameObjects.Image>();
   private readonly decor = new Map<number, Phaser.GameObjects.Image[]>();
   private readonly lights = new Map<number, RoomLight[]>();
   private readonly cycles = new Map<number, DecorMotion[]>();
@@ -98,7 +101,7 @@ export class Scenery {
   private lastY = -1;
   private lightMode = false;
 
-  constructor(scene: Phaser.Scene, private readonly metro: Metro, facilities: readonly Facility[]) {
+  constructor(scene: Phaser.Scene, private readonly metro: Metro, facilities: readonly Facility[], language: GameLanguage) {
     const data = metro.tiles.map((row, y) => row.map((tile, x) => displayTile(metro, tile, x, y)));
     for (const room of metro.rooms) {
       const rx = Math.floor(room.width / 2);
@@ -133,14 +136,17 @@ export class Scenery {
       const halfWidth = Math.floor(room.width / 2);
       const halfHeight = Math.floor(room.height / 2);
       const businesses = facilities.filter(site => site.roomId === room.id);
+      const bossSign = { metro: 'sign-warden', slums: 'slum-surgery', iron: 'mill-sign-core', rot: 'rot-sign-core' } as const;
       const sign = businesses.length > 1 ? 'sign-safe' : businesses[0]?.kind === 'merchant' ? 'sign-trade' :
-        businesses[0]?.kind === 'clinic' ? 'sign-clinic' : style.sign;
+        businesses[0]?.kind === 'clinic' ? 'sign-clinic' :
+        room.kind === 'entry' ? 'sign-entry' : room.kind === 'boss' ? bossSign[metro.biome] :
+        room.kind === 'secret' ? 'sign-archive' : style.sign;
       const cycles: DecorMotion[] = [];
       const place = (frame: string, dx: number, dy: number, depth = 1) => {
         const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), frame.startsWith('rot-') ? 'rot-props' : frame.startsWith('mill-') ? 'iron-props' : frame.startsWith('slum-') ? 'slum-props' : 'props', frame)
           .setDepth(depth).setVisible(false);
         const clip = frame + '-loop';
-        if (hasClip(clip)) cycles.push({ sprite, clip, rate: frame.startsWith('sign') ? 0.43 : 0.83, atmospheric: false });
+        if (hasClip(clip)) cycles.push({ sprite, clip, rate: 0.83, atmospheric: false });
         return sprite;
       };
       const device = (clip: string, dx: number, dy: number, rate: number, atmospheric: boolean) => {
@@ -158,7 +164,10 @@ export class Scenery {
       };
       const signX = -Math.min(56, halfWidth * 7);
       const beamY = -(halfHeight + 0.8) * TILE;
-      items.push(place(sign, signX, beamY, 3));
+      const board = scene.add.image(origin.x + signX, origin.y + Math.round(beamY),
+        signTexture(scene, sign, metro.biome, style.hue, language)).setDepth(3).setVisible(false);
+      this.signs.set(room.id, board);
+      items.push(board);
       items.push(device('vent-loop', 45, beamY, 2.3, false));
       glow(signX, beamY + 9, style.hue, 0.72);
       for (const [i, side] of [-1, 1].entries()) {
@@ -284,6 +293,7 @@ export class Scenery {
     const lamps = this.lights.get(room.id);
     if (!lamps) return;
     const pulse = Math.sin(elapsed * 4 + room.id) * 0.12;
+    this.signs.get(room.id)?.setAlpha(1 - Math.abs(pulse) * strength);
     for (const [i, lamp] of lamps.entries()) {
       lamp.sprite.setAlpha(lamp.alpha * (i % 2 ? 1 + pulse * strength : 1));
     }

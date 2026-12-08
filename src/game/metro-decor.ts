@@ -1,9 +1,11 @@
+import type { SignId } from '../ui/sign-text';
+
 type Fixture = readonly [frame: string, light?: number];
 
 export interface PlatformStyle {
   material: number;
   hue: number;
-  sign: string;
+  sign: SignId;
   northern: readonly [Fixture, Fixture];
   southern: readonly [Fixture, Fixture];
   mark: string;

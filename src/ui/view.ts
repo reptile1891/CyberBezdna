@@ -1,3 +1,4 @@
+import { defaultLanguage } from './sign-text';
 import { biomes } from '../game/biomes';
 import type { Mix } from '../game/audio';
 import { version } from '../../package.json';
@@ -67,6 +68,7 @@ const outcomeTitle = {
 const dateFormat = new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'short' });
 
 export class View {
+  readonly language = defaultLanguage;
   readonly settings = loadSettings();
   readonly stats = loadStats();
   run?: RunView;

@@ -1,0 +1,32 @@
+const russian = {
+  'sign-entry': 'ШЛЮЗ',
+  'sign-rail': 'ПЛАТФОРМА',
+  'sign-power': 'ПОДСТАНЦИЯ',
+  'sign-vent': 'ВЕНТУЗЕЛ',
+  'sign-arrow': 'К ВЫХОДУ',
+  'sign-warden': 'ПОСТ ОХРАНЫ',
+  'sign-archive': 'АРХИВ',
+  'sign-trade': 'ТОРГОВЕЦ',
+  'sign-clinic': 'КЛИНИКА',
+  'sign-safe': 'БЕЗОПАСНАЯ ЗОНА',
+  'slum-street': 'ПЕРЕУЛОК',
+  'slum-market': 'РЫНОК',
+  'slum-housing': 'ЖИЛОЙ БЛОК',
+  'slum-utility': 'ТЕХЗОНА',
+  'slum-surgery': 'ОПЕРАЦИОННАЯ',
+  'mill-sign-assembly': 'СБОРОЧНЫЙ ЦЕХ',
+  'mill-sign-foundry': 'ГОРЯЧАЯ ЗОНА',
+  'mill-sign-control': 'ДИСПЕТЧЕРСКАЯ',
+  'mill-sign-cargo': 'ГРУЗОВОЙ ЛИФТ',
+  'mill-sign-core': 'ЯДРО ЗАВОДА',
+  'rot-sign-lab': 'ЛАБОРАТОРИЯ',
+  'rot-sign-quarantine': 'КАРАНТИН',
+  'rot-sign-nest': 'СИГНАЛ 07',
+  'rot-sign-flood': 'НАСОС НЕИСПРАВЕН',
+  'rot-sign-core': 'ЛОЖЕ МАТЕРИ'
+} as const;
+
+export type SignId = keyof typeof russian;
+export const signText = { ru: russian } satisfies Record<string, Record<SignId, string>>;
+export type GameLanguage = keyof typeof signText;
+export const defaultLanguage: GameLanguage = 'ru';
