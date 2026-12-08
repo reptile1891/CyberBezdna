@@ -22,6 +22,7 @@ export interface Room extends Point {
   neighbors: number[];
   spawns: Point[];
   cleared: boolean;
+  safe?: boolean;
   relay?: 'offline' | 'online';
   discovered: boolean;
 }

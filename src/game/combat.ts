@@ -156,6 +156,12 @@ export class Projectiles {
     }
   }
 
+  clearHostile() {
+    for (const shot of this.pool) {
+      if (shot.hostile && shot.left > 0) this.remove(shot, false);
+    }
+  }
+
   get count() {
     return this.pool.reduce((count, item) => count + Number(item.left > 0), 0);
   }
@@ -246,7 +252,8 @@ export class Combat {
   }
 
   get speed() { return this.has('surge') ? 134 : 114; }
-  get abilityCooldown() { return this.has('overdrive') ? 5.5 : 8.5; }
+  get abilityCooldown() { return this.has('reactor') ? 4 : this.has('overdrive') ? 5.5 : 8.5; }
+  get dashCooldown() { return this.has('phase') ? 0.7 : 1.3; }
   get load() { return [...this.augments].reduce((sum, id) => sum + implants[id].load, 0); }
 
   magazine(id: WeaponId) {
@@ -278,7 +285,8 @@ export class Combat {
     gun.ready = this.time + def.interval;
     gun.heat = Math.min(1, gun.heat + 0.24);
     const spec: ShotSpec = {
-      angle, speed: def.speed, damage: def.damage, range: def.range, tint: def.tint,
+      angle, speed: def.speed, damage: this.has('cascade') ? Math.ceil(def.damage * 1.4) : def.damage,
+      range: def.range, tint: def.tint,
       bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
       large: gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined
@@ -300,9 +308,10 @@ export class Combat {
   }
 
   ability(origin: Point) {
+    const experimental = this.has('reactor');
     const boosted = this.has('overdrive');
-    const radius = boosted ? 105 : 72;
+    const radius = experimental ? 120 : boosted ? 105 : 72;
     this.hooks.burst(origin, radius, 0x00e5ff);
-    this.area(origin, radius, boosted ? 64 : 32, 'ability');
+    this.area(origin, radius, experimental ? 96 : boosted ? 64 : 32, 'ability');
   }
 }

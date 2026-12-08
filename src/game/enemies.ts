@@ -63,7 +63,7 @@ export class EnemyForce {
     beam: (a: Point, b: Point, tint: number) => void;
     ring: (a: Point, tint: number, radius: number) => void;
   }) {
-    this.encounters = metro.rooms.filter(room => room.kind === 'combat').sort((a, b) => a.distance - b.distance);
+    this.encounters = metro.rooms.filter(room => room.kind === 'combat' && !room.safe).sort((a, b) => a.distance - b.distance);
     this.tell = scene.add.graphics().setDepth(9);
     this.bars = scene.add.graphics().setDepth(12);
   }
@@ -100,7 +100,7 @@ export class EnemyForce {
   private populate(room: Room) {
     const composition: EnemyId[] = [];
     if (room.kind === 'boss') composition.push('warden');
-    if (room.kind === 'combat') {
+    if (room.kind === 'combat' && !room.safe) {
       const size = room.distance > 3 ? 5 : room.distance > 1 ? 4 : 3;
       for (let i = 0; i < size; i++) {
         const tier = room.distance > 2 ? 6 : room.distance > 1 ? 5 : 3;
@@ -116,7 +116,7 @@ export class EnemyForce {
   }
 
   reinforce(points: readonly Point[], stage: number) {
-    if (!this.sector || this.sector.kind !== 'combat') return;
+    if (!this.sector || this.sector.kind !== 'combat' || this.sector.safe) return;
     const lineup = reinforcementTypes[stage];
     if (!lineup) return;
     const sector = this.sectors.get(this.sector.id)!;
@@ -139,7 +139,7 @@ export class EnemyForce {
   restore(saved: ForceCheckpoint) {
     for (const sector of saved.sectors) {
       const room = this.metro.rooms.find(candidate => candidate.id === sector.roomId);
-      if (!room || this.sectors.has(room.id)) continue;
+      if (!room || room.safe || this.sectors.has(room.id)) continue;
       const restored = sector.enemies.map(state => {
         const enemy = this.spawn(state.kind, state, room, state.elite);
         Object.assign(enemy, state, { laserEnd: { ...state.laserEnd } });

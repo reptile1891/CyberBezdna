@@ -1,5 +1,5 @@
-import { enemies, implants, weapons } from './catalog';
-import type { WeaponId } from './catalog';
+import { clinicCosts, consumables, enemies, implantIds, implants, weapons } from './catalog';
+import type { ImplantId, Pouch, WeaponId } from './catalog';
 import type { Gun, ProjectileCheckpoint, CombatCheckpoint } from './combat';
 import type { EnemyCheckpoint, ForceCheckpoint } from './enemies';
 import { MAP_H, MAP_W, TILE } from './world';
@@ -8,6 +8,7 @@ import { MAX_PLASMA, MAX_WELLS } from './weapon-effects';
 import type { WeaponEffectsCheckpoint } from './weapon-effects';
 import { WAVE_THRESHOLDS } from './security';
 import type { SecurityCheckpoint } from './security';
+import type { Facility, MerchantOffer } from './facilities';
 
 export type RunOutcome = 'victory' | 'evacuation' | 'death';
 export type RunRecord = {
@@ -27,6 +28,9 @@ export interface RunCheckpoint {
   player: Point;
   roomId: number;
   hp: number;
+  maxHp?: number;
+  pouch?: Pouch;
+  facilities?: Facility[];
   elapsed: number;
   credits: number;
   cores: number;
@@ -124,6 +128,22 @@ function isSecurity(value: unknown) {
     warning.points.length <= 2 && warning.points.every(position);
 }
 
+function isMerchantOffer(value: unknown) {
+  const offer = asObject<MerchantOffer>(value);
+  if (!offer || !natural(offer.price) || offer.price < 1 || typeof offer.sold !== 'boolean') return false;
+  if (offer.kind === 'weapon') return inCatalog(offer.id, weapons);
+  if (offer.kind === 'implant') return implantIds.includes(offer.id as ImplantId);
+  return offer.kind === 'consumable' && inCatalog(offer.id, consumables);
+}
+
+function isFacility(value: unknown) {
+  const site = asObject<Facility>(value);
+  if (!site || !roomId(site.roomId)) return false;
+  if (site.kind === 'merchant') return natural(site.rotation) && list(site.stock, 3, isMerchantOffer);
+  return site.kind === 'clinic' && list(site.offers, 3, item => inCatalog(item, clinicCosts)) &&
+    (site.installed === undefined || (inCatalog(site.installed, clinicCosts) && site.offers?.includes(site.installed) === true));
+}
+
 export function readCheckpoint(value: unknown): RunCheckpoint | null {
   const c = asObject<RunCheckpoint>(value);
   if (!c || c.format !== 1 || !id(c.id) || !seed(c.seed) || !roomId(c.roomId) || !position(c.player) ||
@@ -131,6 +151,11 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
       ![c.credits, c.cores, c.kills].every(natural) ||
       ![c.aim, c.abilityAt, c.dashAt, c.dashEnd, c.dashDirection, c.protectedUntil].every(finite) ||
       (c.activeSlot !== 0 && c.activeSlot !== 1) || typeof c.bossDown !== 'boolean') return null;
+
+  if (c.maxHp !== undefined && (!natural(c.maxHp) || c.maxHp < 1 || c.maxHp > 100 || c.hp > c.maxHp)) return null;
+  if (c.pouch !== undefined && (!c.pouch || !natural(c.pouch.medkit) || !natural(c.pouch.jammer))) return null;
+  if (c.facilities !== undefined &&
+      (!list(c.facilities, 2, isFacility) || new Set(c.facilities.map(site => site.kind)).size !== c.facilities.length)) return null;
 
   if (!list(c.guns, 2, isGun) || c.guns?.length !== 2 ||
       !list(c.lootUsed, 64, item => natural(item) && item < 64) ||

@@ -1,0 +1,79 @@
+import { clinicCosts, consumables, implants, weapons } from '../game/catalog';
+import type { ClinicImplantId } from '../game/catalog';
+import type { MerchantOffer } from '../game/facilities';
+
+export interface MerchantStatus {
+  credits: number;
+  stock: MerchantOffer[];
+  refresh: number;
+  rotation: number;
+  weapon: string;
+  blocked: string[];
+}
+
+export interface ClinicStatus {
+  maxHp: number;
+  offers: ClinicImplantId[];
+  installed?: ClinicImplantId;
+  blocked: string[];
+}
+
+function merchandise(offer: MerchantOffer) {
+  switch (offer.kind) {
+    case 'weapon': {
+      const item = weapons[offer.id];
+      return { title: item.name, group: item.type, description: item.description };
+    }
+    case 'implant':
+      return { title: implants[offer.id].name, group: 'Имплант', description: implants[offer.id].text };
+    case 'consumable':
+      return { title: consumables[offer.id].name, group: 'Расходник', description: consumables[offer.id].description };
+  }
+}
+
+export function merchantMarkup(state: MerchantStatus) {
+  return `
+    <div class="shelter-header">
+      <h2>Торговый пост</h2>
+      <div class="shelter-balance">КРЕДИТЫ <strong data-wallet>${state.credits}</strong></div>
+    </div>
+    <p>Покупка оружия заменит выбранное оружие «${state.weapon}».</p>
+    <div class="starter-grid facility-stock">${state.stock.map((offer, index) => {
+      const item = merchandise(offer);
+      const blocked = state.blocked[index];
+      return `<article class="starter-card" data-stock-kind="${offer.kind}" data-stock-id="${offer.id}">
+        <small>${item.group}</small><h3>${item.title}</h3><p>${item.description}</p>
+        <button type="button" class="btn primary" data-offer="${index}" ${blocked ? 'disabled' : ''}>
+          ${blocked || 'Купить'} <span>${offer.sold ? '' : offer.price + ' кр.'}</span>
+        </button>
+      </article>`;
+    }).join('')}</div>
+    <div class="dialog-actions facility-footer">
+      <button type="button" class="btn" data-restock ${state.credits < state.refresh ? 'disabled' : ''}>
+        Обновить витрину <span>${state.refresh} кр.</span>
+      </button>
+      <button type="button" class="btn quiet" data-action="close">Уйти</button>
+    </div>
+  `;
+}
+
+export function clinicMarkup(state: ClinicStatus) {
+  return `
+    <div class="shelter-header">
+      <h2>Нелегальная клиника</h2>
+      <div class="shelter-balance">МАКС. HP <strong data-max-hp>${state.maxHp}</strong></div>
+    </div>
+    <p>${state.installed ? 'Установлен имплант «' + implants[state.installed].name + '».' :
+      'Врач выполнит одну операцию. Цена — часть максимального здоровья до конца экспедиции.'}</p>
+    <div class="starter-grid clinic-stock">${state.offers.map((id, index) => `<article class="starter-card ${state.installed === id ? 'selected' : ''}">
+      <small>ЭКСПЕРИМЕНТАЛЬНЫЙ ИМПЛАНТ</small><h3>${implants[id].name}</h3><p>${implants[id].text}</p>
+      <button type="button" class="btn clinic-buy" data-treatment="${id}" ${state.blocked[index] ? 'disabled' : ''}>
+        ${state.installed === id ? 'Установлен' : state.blocked[index] || 'Установить'}
+        ${state.installed ? '' : '<span>−' + clinicCosts[id] + ' макс. HP</span>'}
+      </button>
+    </article>`).join('')}</div>
+    <div class="dialog-actions facility-footer">
+      <button type="button" class="btn quiet" data-action="close">${state.installed ? 'Уйти' : 'Отказаться'}</button>
+    </div>
+  `;
+}

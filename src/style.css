@@ -247,6 +247,16 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .hud-skills span { width: 50%; position: relative; background: #101521ed; border: 1px solid #29364a; padding: 5px 5px 8px; font-size: 9px; white-space: nowrap; }
 .hud-skills kbd { color: #aab8ca; }
 .hud-skills i { position: absolute; left: 0; bottom: 0; background: var(--cyan); height: 2px; width: 100%; }
+.hud-pouch { display: flex; gap: 5px; margin-top: 5px; }
+.hud-pouch button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 46px; min-height: 34px; padding: 3px 7px;
+  color: #bbedff; background: #101827ed; border: 1px solid #324257; pointer-events: auto;
+}
+.hud-pouch button kbd { color: #aab8ca; font-size: 10px; }
+.hud-pouch button:disabled { cursor: default; }
+.touch .hud-pouch button { min-width: 44px; min-height: 44px; }
+.touch .hud-pouch kbd { display: none; }
 .interact-prompt, .notification {
   left: 50%; transform: translateX(-50%); max-width: 61%;
   text-align: center; padding: 9px 13px; background: #0b111deb;
@@ -355,6 +365,19 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   color: #a9bdcf; background: #101725; border: 1px solid #334455; font: 10px var(--mono);
 }
 .shelter-balance strong { color: var(--cyan); font-size: 15px; }
+.modal[data-panel="merchant"], .modal[data-panel="clinic"] { width: min(100%, 760px); }
+.modal[data-panel="merchant"] { border-top-color: #ffd670; }
+.modal[data-panel="clinic"] { border-top-color: #ff84bd; }
+.facility-stock .btn:disabled, .clinic-stock .btn:disabled, .facility-footer .btn:disabled { cursor: default; }
+.facility-stock .btn span, .clinic-stock .btn span { white-space: nowrap; }
+.clinic-stock { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.clinic-buy { color: #ffe4ef; border-color: #985170; }
+.clinic-buy:hover { color: #ffe4ef; border-color: #ff84bd; background: #36223a; }
+.facility-footer { margin-top: 10px; }
+@media (max-width: 550px) {
+  .clinic-stock { grid-template-columns: 1fr; }
+  .facility-stock .btn, .clinic-stock .btn { flex-direction: column; align-items: flex-start; gap: 4px; }
+}
 .service-list { display: grid; gap: 7px; margin-bottom: 10px; }
 .service-list article {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -419,6 +442,8 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .map-legend span:nth-child(6) { color: #a7b3c5; }
 .map-legend span:nth-child(7) { color: #46ff91; }
 .map-legend span:nth-child(8) { color: #69a5ff; }
+.map-legend span:nth-child(9) { color: #ffd670; }
+.map-legend span:nth-child(10) { color: #ff84bd; }
 .seed { color: #8392aa; }
 .result-grid { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; border-block: 1px solid #354255; margin: 17px 0 12px; padding: 11px 0; font: 10px var(--mono); color: #afbcd1; }
 .result-grid b { display: block; font-size: 23px; color: var(--cyan); margin-top: 5px; }

@@ -126,8 +126,8 @@ export function createArt(scene: Phaser.Scene) {
       actorAtlas.add(name, 0, i * 32, 0, 32, 32));
   }
 
-  const props = texture(scene, 'props', 24 * 10, 24, ctx => {
-    ['#00e5ff', '#ffb629', '#ff238c', '#46ff91', '#9655ff', '#ffb629', '#46ff91', '#85e9ff', '#46ff91', '#69a5ff'].forEach((color, i) => {
+  const props = texture(scene, 'props', 24 * 12, 24, ctx => {
+    ['#00e5ff', '#ffb629', '#ff238c', '#46ff91', '#9655ff', '#ffb629', '#46ff91', '#85e9ff', '#46ff91', '#69a5ff', '#ffd670', '#ff84bd'].forEach((color, i) => {
       ctx.save();
       ctx.translate(i * 24, 0);
       ink(ctx, '#090b14', 2, 5, 20, 15);
@@ -176,10 +176,25 @@ export function createArt(scene: Phaser.Scene) {
         ink(ctx, '#6c8198', 8, 13, 8, 2);
         ink(ctx, '#ffb629', 15, 16, 2, 1);
       }
+      if (i === 10 || i === 11) {
+        ink(ctx, '#0b1321', 2, 2, 20, 17);
+        ink(ctx, i === 10 ? '#58433a' : '#513249', 3, 3, 18, 15);
+        ink(ctx, color, 3, 3, 18, 2);
+        ink(ctx, '#1b2234', 5, 6, 14, 8);
+        if (i === 10) {
+          ink(ctx, color, 7, 8, 10, 2);
+          ink(ctx, color, 8, 11, 3, 1);
+          ink(ctx, color, 13, 11, 3, 1);
+        } else {
+          ink(ctx, color, 11, 7, 2, 7);
+          ink(ctx, color, 8, 9, 8, 2);
+        }
+        ink(ctx, '#6d7f94', 5, 16, 14, 1);
+      }
       ctx.restore();
     });
   });
-  if (props) ['cache', 'supply', 'tech', 'med', 'gate', 'relay', 'relay-online', 'core', 'evac', 'service'].forEach((name, i) => props.add(name, 0, i * 24, 0, 24, 24));
+  if (props) ['cache', 'supply', 'tech', 'med', 'gate', 'relay', 'relay-online', 'core', 'evac', 'service', 'merchant', 'clinic'].forEach((name, i) => props.add(name, 0, i * 24, 0, 24, 24));
 
   texture(scene, 'spark', 5, 5, ctx => {
     ink(ctx, '#fff', 1, 2, 3, 1);

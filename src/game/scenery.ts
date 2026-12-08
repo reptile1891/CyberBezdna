@@ -18,7 +18,7 @@ export class Scenery {
     const random = randomFrom(metro.seed ^ 18);
     const marks = scene.add.graphics().setDepth(2);
     for (const room of metro.rooms) {
-      const roomColor = room.kind === 'boss' ? 0xff238c : room.kind === 'secret' ? 0x9655ff :
+      const roomColor = room.safe ? 0x81d0a8 : room.kind === 'boss' ? 0xff238c : room.kind === 'secret' ? 0x9655ff :
         [0x00e5ff, 0xff238c, 0x9655ff, 0x2c97c8, 0xffb629][room.style % 5];
       const origin = center(room);
       const offsets = [-Math.floor(room.width / 2) + 1, Math.floor(room.width / 2) - 1];
@@ -32,8 +32,8 @@ export class Scenery {
         this.decoration.push(lamp);
       }
       const floorCode = scene.add.text(origin.x - room.width * 4.7, origin.y + (room.height / 2 - 1.6) * TILE,
-        room.kind === 'entry' ? 'ПЛАТФОРМА  /  ВХОД' : room.kind === 'boss' ? 'ОХРАНА  /  WARDEN' :
-          'ERB — ' + String(room.id + 1).padStart(2, '0'), {
+        room.safe ? room.name.toUpperCase() : room.kind === 'entry' ? 'ПЛАТФОРМА  /  ВХОД' :
+          room.kind === 'boss' ? 'ОХРАНА  /  WARDEN' : 'ERB — ' + String(room.id + 1).padStart(2, '0'), {
           fontFamily: 'monospace', fontSize: '7px', color: '#667389', resolution: 1
         }).setDepth(3).setVisible(false).setData('sector', room.id);
       this.decoration.push(floorCode);

@@ -1,7 +1,9 @@
 import { SECTOR_H, SECTOR_W, TILE } from '../game/world';
 import type { Metro, Point } from '../game/world';
+import type { Facility } from '../game/facilities';
 
-export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false, serviceRooms: readonly number[] = []) {
+export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false,
+  serviceRooms: readonly number[] = [], facilities: readonly Facility[] = []) {
   const ctx = canvas.getContext('2d')!;
   const width = canvas.width;
   const height = canvas.height;
@@ -40,6 +42,12 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
       const size = large ? 8 : 3;
       ctx.fillStyle = '#69a5ff';
       ctx.fillRect(x + w / 2 - size, y - h / 2, size, size);
+    }
+    const sites = facilities.filter(site => site.roomId === room.id);
+    for (const [index, site] of sites.entries()) {
+      const size = large ? 9 : 3.5;
+      ctx.fillStyle = site.kind === 'merchant' ? '#ffd670' : '#ff84bd';
+      ctx.fillRect(x - w / 2 + index * (size + 2), y - h / 2, size, size);
     }
     if (large) {
       ctx.fillStyle = '#d6dbe9';

@@ -38,10 +38,22 @@ export const implants = {
   ram: { name: 'Таран', family: 'Кинетика', load: 12, color: '#ffb629', text: 'Рывок наносит 36 урона тем, кого ты задеваешь.' },
   overdrive: { name: 'Сверхток', family: 'Электроника', load: 15, color: '#00e5ff', text: 'ЭМИ наносит 64 урона, покрывает большую площадь и быстрее заряжается.' },
   chamber: { name: 'Расширитель', family: 'Нанотехнологии', load: 8, color: '#ff6ab4', text: 'Магазины обоих стволов вмещают на 35% больше патронов.' },
-  frost: { name: 'Криовпрыск', family: 'Аномалия', load: 11, color: '#bf9cff', text: 'Прямое попадание замедляет врага на 1,7 секунды.' }
+  frost: { name: 'Криовпрыск', family: 'Аномалия', load: 11, color: '#bf9cff', text: 'Прямое попадание замедляет врага на 1,7 секунды.' },
+  reactor: { name: 'Чёрный реактор', family: 'Эксперимент', load: 24, color: '#ff78ad', text: 'ЭМИ наносит 96 урона, покрывает большую площадь и заряжается за 4 секунды.' },
+  cascade: { name: 'Стеклянный каскад', family: 'Эксперимент', load: 22, color: '#ff78ad', text: 'Прямой урон оружия увеличивается на 40%.' },
+  phase: { name: 'Фазовый привод', family: 'Эксперимент', load: 20, color: '#ff78ad', text: 'Рывок восстанавливается за 0,7 секунды.' }
 } as const;
 export type ImplantId = keyof typeof implants;
-export const implantIds = Object.keys(implants) as ImplantId[];
+export const clinicCosts = { reactor: 26, cascade: 24, phase: 22 } as const satisfies Partial<Record<ImplantId, number>>;
+export type ClinicImplantId = keyof typeof clinicCosts;
+export const implantIds = (Object.keys(implants) as ImplantId[]).filter(id => !Object.hasOwn(clinicCosts, id));
+
+export const consumables = {
+  medkit: { name: 'Аптечка', description: 'Восстанавливает до 35 HP при использовании.', amount: 35, price: 32, key: 'Z' },
+  jammer: { name: 'Глушилка', description: 'Снижает угрозу на 25 пунктов при использовании.', amount: 25, price: 21, key: 'X' }
+} as const;
+export type ConsumableId = keyof typeof consumables;
+export type Pouch = Record<ConsumableId, number>;
 
 export const enemies = {
   cyborg: { name: 'Киборг', hp: 51, speed: 68, range: 26, windup: 0.34, recovery: 0.68, damage: 15, radius: 8, tint: 0xff634f },

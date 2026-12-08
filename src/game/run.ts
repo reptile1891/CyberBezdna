@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { createArt } from './art';
 import { Audio } from './audio';
-import { classicWeapons, enemies, implantIds, implants, supplies, weapons } from './catalog';
-import type { ImplantId, SupplyService, WeaponId } from './catalog';
+import { classicWeapons, clinicCosts, consumables, enemies, implantIds, implants, supplies, weapons } from './catalog';
+import type { ClinicImplantId, ConsumableId, ImplantId, Pouch, SupplyService, WeaponId } from './catalog';
 import { Combat, Projectiles } from './combat';
 import type { DamageSource, Gun, Target } from './combat';
 import type { Controls } from './controls';
@@ -17,6 +17,8 @@ import type { RunView, View } from '../ui/view';
 import type { RunCheckpoint, RunOutcome } from './checkpoint';
 import { WeaponEffects } from './weapon-effects';
 import { Security } from './security';
+import { copyFacilities, makeStock, planFacilities, prepareFacilityRoom, restockPrice } from './facilities';
+import type { Clinic, Facility, Merchant, MerchantOffer } from './facilities';
 import type { MobileDisplay } from '../ui/mobile';
 
 interface RunOptions {
@@ -28,7 +30,7 @@ interface RunOptions {
   mobile: MobileDisplay;
 }
 
-type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'core' | 'evac' | 'service' | 'exit';
+type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'core' | 'evac' | 'service' | 'merchant' | 'clinic' | 'exit';
 interface Loot extends Point {
   kind: LootKind;
   room?: Room;
@@ -38,7 +40,6 @@ interface Loot extends Point {
 }
 
 const DASH_TIME = 0.20;
-const DASH_COOLDOWN = 1.30;
 const MAX_HEALTH = 100;
 const SAVE_INTERVAL = 8;
 const DISTANCE = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -50,6 +51,7 @@ export class Run extends Phaser.Scene implements RunView {
   metro!: Metro;
   player!: Point;
   serviceRooms: number[] = [];
+  facilities: Facility[] = [];
   paused = false;
   credits = 0;
   cores = 0;
@@ -74,6 +76,8 @@ export class Run extends Phaser.Scene implements RunView {
   private loot: Loot[] = [];
   private activeSlot = 0;
   private hp = MAX_HEALTH;
+  private maxHp = MAX_HEALTH;
+  private pouch: Pouch = { medkit: 0, jammer: 0 };
   private aim = 0;
   private dashAt = 0;
   private dashEnd = 0;
@@ -94,6 +98,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.expeditionId = options.checkpoint?.id ?? crypto.randomUUID?.() ??
       (Date.now().toString(36) + '-' + options.seed.toString(36) + '-' + Math.random().toString(36).slice(2));
     this.metro = generateMetro(options.seed);
+    this.facilities = options.checkpoint ? copyFacilities(options.checkpoint.facilities ?? []) : planFacilities(this.metro);
+    for (const room of this.metro.rooms) prepareFacilityRoom(room, this.facilities);
     this.random = randomFrom(options.seed ^ 0x889f3553);
     this.room = this.metro.entry;
     this.player = center(this.room);
@@ -106,6 +112,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.diagnostic = '';
     this.diagnosticAt = 0;
     this.hp = MAX_HEALTH;
+    this.maxHp = MAX_HEALTH;
+    this.pouch = { medkit: 0, jammer: 0 };
     this.activeSlot = 0;
     this.aim = 0;
     this.dashAt = 0;
@@ -150,7 +158,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.combat = new Combat({
       targets: () => this.force.active,
       damage: (target, amount, source) => this.damage(target, amount, source),
-      heal: amount => { this.hp = Math.min(MAX_HEALTH, this.hp + amount); },
+      heal: amount => { this.hp = Math.min(this.maxHp, this.hp + amount); },
       launch: (origin, spec) => this.projectiles.spawn(origin, spec),
       arc: (from, to) => { this.fx.beam(from, to, 0x00e5ff, 0.18, 2); this.fx.burst(to, 0x00e5ff, 5); },
       burst: (point, radius, tint) => { this.fx.ring(point, tint, radius); this.fx.burst(point, tint, 14, radius * 2); },
@@ -214,7 +222,8 @@ export class Run extends Phaser.Scene implements RunView {
     if (!this.sceneReady || this.ended) return null;
     return {
       format: 1, id: this.expeditionId, seed: this.metro.seed, player: { ...this.player },
-      roomId: this.room.id, hp: this.hp, elapsed: this.elapsed, credits: this.credits, cores: this.cores,
+      roomId: this.room.id, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
+      facilities: copyFacilities(this.facilities), elapsed: this.elapsed, credits: this.credits, cores: this.cores,
       kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, dashAt: this.dashAt, dashEnd: this.dashEnd,
       dashDirection: this.dashDirection, protectedUntil: this.protectedUntil,
       activeSlot: this.activeSlot === 1 ? 1 : 0, bossDown: this.bossDown, guns: this.guns.map(gun => ({ ...gun })),
@@ -231,6 +240,8 @@ export class Run extends Phaser.Scene implements RunView {
   private restore(saved: RunCheckpoint) {
     this.elapsed = saved.elapsed;
     this.hp = saved.hp;
+    this.maxHp = saved.maxHp ?? MAX_HEALTH;
+    if (saved.pouch) this.pouch = { ...saved.pouch };
     this.credits = saved.credits;
     this.cores = saved.cores;
     this.kills = saved.kills;
@@ -247,7 +258,7 @@ export class Run extends Phaser.Scene implements RunView {
       const room = this.metro.rooms.find(candidate => candidate.id === progress.id);
       if (!room) continue;
       room.discovered = progress.discovered;
-      room.cleared = progress.cleared;
+      room.cleared = room.safe === true || progress.cleared;
       if (room.relay && progress.relay) room.relay = progress.relay;
       if (room.discovered) this.scenery.reveal(room);
     }
@@ -271,7 +282,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private populateLoot() {
-    const combatRooms = this.metro.rooms.filter(room => room.kind === 'combat').sort((a, b) => a.distance - b.distance);
+    const combatRooms = this.metro.rooms.filter(room => room.kind === 'combat' && !room.safe).sort((a, b) => a.distance - b.distance);
     const shift = Math.floor(this.random() * classicWeapons.length);
     const savedDrops = this.options.checkpoint?.cacheDrops;
     const drops = new Map<number, WeaponId>();
@@ -310,6 +321,12 @@ export class Run extends Phaser.Scene implements RunView {
       for (const room of [this.metro.entry, fieldRoom]) {
         this.addLoot('service', center({ x: room.x + 3, y: room.y + 3 }), room);
       }
+    }
+    for (const facility of this.facilities) {
+      const room = this.metro.rooms.find(candidate => candidate.id === facility.roomId && candidate.safe);
+      if (!room) continue;
+      const offset = facility.kind === 'merchant' ? -3 : 3;
+      this.addLoot(facility.kind, center({ x: room.x + offset, y: room.y }), room);
     }
     this.refreshLoot();
   }
@@ -356,10 +373,12 @@ export class Run extends Phaser.Scene implements RunView {
     if (item.kind === 'gate') return 'Вскрыть скрытую дверь';
     if (item.kind === 'evac') return 'Эвакуация';
     if (item.kind === 'service') return item.room?.cleared ? 'Сервисный терминал' : 'Терминал под охраной';
+    if (item.kind === 'merchant') return 'Поговорить с торговцем';
+    if (item.kind === 'clinic') return 'Нелегальная клиника';
     if (item.kind === 'core') return 'Подобрать ядро данных';
     if (!item.room?.cleared) return 'Контейнер заблокирован';
     if (item.kind === 'cache' && item.weapon) return 'Подобрать «' + weapons[item.weapon].name + '»';
-    if (item.kind === 'med') return this.hp === MAX_HEALTH ? 'Аптечка · HP полное' : 'Аптечка · +28 HP';
+    if (item.kind === 'med') return this.hp === this.maxHp ? 'Аптечка · HP полное' : 'Аптечка · +28 HP';
     return 'Установить имплант';
   }
 
@@ -380,6 +399,10 @@ export class Run extends Phaser.Scene implements RunView {
       this.options.view.notice('Устрани угрозу в секторе');
     } else if (loot.kind === 'service') {
       this.options.view.serviceTerminal(() => this.serviceStatus(), service => this.buyService(service));
+    } else if (loot.kind === 'merchant' || loot.kind === 'clinic') {
+      const site = this.facilities.find(candidate => candidate.kind === loot.kind && candidate.roomId === loot.room?.id);
+      if (site?.kind === 'merchant') this.openMerchant(site);
+      if (site?.kind === 'clinic') this.openClinic(site);
     } else if (loot.kind === 'relay') {
       loot.used = true;
       loot.room.relay = 'online';
@@ -404,8 +427,8 @@ export class Run extends Phaser.Scene implements RunView {
       loot.used = true;
       this.options.view.notice(weapons[loot.weapon].name + ' · ' + weapons[loot.weapon].type);
       this.options.audio.play('reward');
-    } else if (loot.kind === 'med' && this.hp < MAX_HEALTH) {
-      this.hp = Math.min(MAX_HEALTH, this.hp + 28);
+    } else if (loot.kind === 'med' && this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + 28);
       loot.used = true;
       this.fx.ring(this.player, 0x46ff91, 24);
       this.options.audio.play('reward');
@@ -432,15 +455,15 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private serviceStatus() {
-    return { credits: this.credits, hp: this.hp, threat: Math.floor(this.security?.score ?? 0) };
+    return { credits: this.credits, hp: this.hp, maxHp: this.maxHp, threat: Math.floor(this.security?.score ?? 0) };
   }
 
   private buyService(service: SupplyService) {
     const { cost, amount } = supplies[service];
     if (this.credits < cost || this.ended) return;
     if (service === 'heal') {
-      if (this.hp >= MAX_HEALTH) return;
-      this.hp = Math.min(MAX_HEALTH, this.hp + amount);
+      if (this.hp >= this.maxHp) return;
+      this.hp = Math.min(this.maxHp, this.hp + amount);
       this.fx.ring(this.player, 0x46ff91, 24);
     } else {
       if (!this.security || this.security.score < 1) return;
@@ -453,10 +476,83 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.view.saveActive();
   }
 
+  private marketBlock(offer: MerchantOffer) {
+    if (offer.sold) return 'Продано';
+    if ((offer.kind === 'implant' && this.combat.has(offer.id)) ||
+        (offer.kind === 'weapon' && this.guns.some(gun => gun.id === offer.id))) return 'Уже есть';
+    return this.credits < offer.price ? 'Не хватает кредитов' : '';
+  }
+
+  private openMerchant(site: Merchant) {
+    this.options.view.merchant(() => ({
+      stock: site.stock, credits: this.credits, refresh: restockPrice(site),
+      rotation: site.rotation, weapon: weapons[this.guns[this.activeSlot].id].name,
+      blocked: site.stock.map(offer => this.marketBlock(offer))
+    }), action => {
+      if (action === 'restock') {
+        const cost = restockPrice(site);
+        if (this.credits < cost) return;
+        const oldWeapon = site.stock.find(offer => offer.kind === 'weapon')?.id;
+        site.stock = makeStock(this.metro.seed, site.roomId, site.rotation + 1, oldWeapon);
+        site.rotation++;
+        this.credits -= cost;
+      } else {
+        const offer = site.stock[action];
+        if (!offer || this.marketBlock(offer)) return;
+        if (offer.kind === 'weapon') this.guns[this.activeSlot] = this.combat.makeGun(offer.id);
+        else if (offer.kind === 'implant') this.combat.add(offer.id);
+        else this.pouch[offer.id]++;
+        this.credits -= offer.price;
+        offer.sold = true;
+      }
+      this.finishTransaction();
+    });
+  }
+
+  private clinicBlock(site: Clinic, implant: ClinicImplantId) {
+    if (site.installed) return 'Операция завершена';
+    if (this.combat.has(implant)) return 'Уже установлен';
+    return this.maxHp - clinicCosts[implant] < 40 ? 'Недостаточно максимального HP' : '';
+  }
+
+  private openClinic(site: Clinic) {
+    this.options.view.clinic(() => ({
+      offers: site.offers, installed: site.installed, maxHp: this.maxHp,
+      blocked: site.offers.map(implant => this.clinicBlock(site, implant))
+    }), implant => {
+      if (!site.offers.includes(implant) || this.clinicBlock(site, implant)) return;
+      this.maxHp -= clinicCosts[implant];
+      this.hp = Math.min(this.hp, this.maxHp);
+      this.combat.add(implant);
+      site.installed = implant;
+      this.finishTransaction();
+    });
+  }
+
+  private finishTransaction() {
+    this.options.audio.play('reward');
+    this.syncHud();
+    this.options.view.saveActive();
+  }
+
+  private useConsumable(item: ConsumableId) {
+    if (this.pouch[item] === 0) return;
+    if (item === 'medkit') {
+      if (this.hp >= this.maxHp) return;
+      this.hp = Math.min(this.maxHp, this.hp + consumables[item].amount);
+    } else {
+      if (!this.security || this.security.score <= 0) return;
+      this.security.reduce(consumables[item].amount);
+    }
+    this.pouch[item]--;
+    this.fx.ring(this.player, item === 'medkit' ? 0x46ff91 : 0x69a5ff, 30);
+    this.finishTransaction();
+  }
+
   private updateSecurity(dt: number) {
     const security = this.security;
     if (!security) return;
-    const eligible = this.room.kind === 'combat' && !this.room.cleared &&
+    const eligible = this.room.kind === 'combat' && !this.room.safe && !this.room.cleared &&
       (this.force.alive > 0 || security.warningIn(this.room.id));
     security.update(dt, eligible ? this.room.id : undefined, () => {
       if (this.force.alive > 6) return [];
@@ -475,6 +571,7 @@ export class Run extends Phaser.Scene implements RunView {
     const found = this.metro.rooms.find(room => inRoom(room, this.player.x, this.player.y));
     if (!found || found === this.room) return;
     this.room = found;
+    if (found.safe) this.projectiles.clearHostile();
     if (!found.discovered) {
       found.discovered = true;
       this.scenery.reveal(found);
@@ -517,7 +614,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private hurt(amount: number) {
-    if (this.ended || this.elapsed < this.protectedUntil || this.elapsed < this.dashEnd) return;
+    if (this.ended || this.room.safe || this.elapsed < this.protectedUntil || this.elapsed < this.dashEnd) return;
     this.hp = Math.max(0, this.hp - amount);
     this.protectedUntil = this.elapsed + 0.50;
     this.fx.burst(this.player, 0xff394d, 10, 87);
@@ -581,7 +678,7 @@ export class Run extends Phaser.Scene implements RunView {
     const magnitude = Math.hypot(input.x, input.y);
     const direction = magnitude > 0.12 ? Math.atan2(input.y, input.x) : this.aim;
     if (controls.take('dash') && this.elapsed >= this.dashAt) {
-      this.dashAt = this.elapsed + DASH_COOLDOWN;
+      this.dashAt = this.elapsed + this.combat.dashCooldown;
       this.dashEnd = this.elapsed + DASH_TIME;
       this.dashDirection = direction;
       this.dashTrailAt = this.elapsed;
@@ -660,6 +757,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.locateInteraction();
     if (this.options.controls.take('interact')) this.interact();
     if (this.paused || this.ended) return;
+    if (this.options.controls.take('medkit')) this.useConsumable('medkit');
+    if (this.options.controls.take('jammer')) this.useConsumable('jammer');
 
     this.shoot(dt);
     this.force.update(this.player, this.elapsed, dt);
@@ -711,8 +810,8 @@ export class Run extends Phaser.Scene implements RunView {
         '  ·  Снаряды ' + this.projectiles.count + '  ·  Частицы ' + this.fx.count;
     }
     this.options.view.update({
-      hp: this.hp, weapon: gun.id, ammo: gun.rounds, magazine: this.combat.magazine(gun.id), reload: !!gun.reloadAt,
-      dash: ready(this.elapsed, this.dashAt, DASH_COOLDOWN), ability: ready(this.elapsed, this.abilityAt, this.combat.abilityCooldown),
+      hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch }, weapon: gun.id, ammo: gun.rounds, magazine: this.combat.magazine(gun.id), reload: !!gun.reloadAt,
+      dash: ready(this.elapsed, this.dashAt, this.combat.dashCooldown), ability: ready(this.elapsed, this.abilityAt, this.combat.abilityCooldown),
       credits: this.credits, cores: this.cores, room: this.room.name, interaction: this.interactionLabel(),
       boss: boss ? Math.round(boss.hp * 100 / enemies.warden.hp) : -1,
       bossAttack: boss?.state === 'windup' ? ['Веерный залп', 'Лазер', 'Вызов дронов'][boss.attack] : '',

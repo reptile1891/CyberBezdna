@@ -3,7 +3,7 @@ import type { Point } from './world';
 const commands = {
   Space: 'dash', KeyR: 'reload', KeyQ: 'ability', KeyE: 'interact',
   Tab: 'map', KeyM: 'map', Escape: 'pause', KeyI: 'inventory',
-  Digit1: 'slot1', Digit2: 'slot2', KeyF: 'swap', F3: 'debug'
+  Digit1: 'slot1', Digit2: 'slot2', KeyF: 'swap', KeyZ: 'medkit', KeyX: 'jammer', F3: 'debug'
 } as const;
 export type Command = typeof commands[keyof typeof commands];
 
