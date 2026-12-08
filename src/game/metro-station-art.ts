@@ -74,6 +74,18 @@ export function stationDecor(scene: Phaser.Scene, metro: Metro, room: Room, lang
   for (const x of north ? [-1, 0, 1, -8, 8] : [-8, 2, 3, 8]) {
     if (!solid(at(x, -3))) cellArt('platform-ramp', x, -3, 1.05);
   }
+  // Mark the approach to the ticket barriers and the open platform crossings.
+  for (const [fixture, x, y, w] of plan.fixtures) {
+    if (fixture !== 'gates') continue;
+    for (const dy of [-1, 1]) for (let dx = x; dx < x + w; dx++) {
+      if (!solid(at(dx, y + dy))) cellArt('platform-ramp', dx, y + dy, 1.04).setAlpha(.68);
+    }
+  }
+  if (north) {
+    for (const x of [-1, 1]) for (const y of [-2, -1]) {
+      if (!solid(at(x, y))) cellArt('grate', x, y, 1.04).setAlpha(.54);
+    }
+  }
   for (const [frame, point] of plan.traces) {
     const { x, y } = stationPoint(room, point);
     art(frame, x, y, 1).setAlpha(frame === 'wet' ? .86 : 1);

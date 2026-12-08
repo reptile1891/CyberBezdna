@@ -8,6 +8,9 @@ import type { ArchitectureFamily } from './data/architecture';
 import { archive, clinic, concourse, depot, substation, supply, trade, train, warden } from './data/rooms/metro';
 import * as slums from './data/rooms/slums';
 import * as iron from './data/rooms/iron';
+import * as rot from './data/rooms/rot';
+import * as data from './data/rooms/data';
+import * as zero from './data/rooms/zero';
 import type { Blueprint, Site, Surface } from './data/rooms/blueprint';
 import { center, solid, TILE, Tile } from './world';
 import type { Metro, Room } from './world';
@@ -18,7 +21,10 @@ const catalog: Partial<Record<ArchitectureFamily, readonly Blueprint[]>> = {
   metroSupply: [supply], warden: [warden],
   alley: slums.courtyard, housing: slums.courtyard, market: slums.bazaar, bar: slums.bar,
   workshop: slums.workshop, operating: slums.surgery, assembly: iron.assembly,
-  forge: iron.forge, reactor: iron.reactor, gantry: iron.cargo, ironControl: iron.control
+  forge: iron.forge, reactor: iron.reactor, gantry: iron.cargo, ironControl: iron.control,
+  incubator: rot.lab, quarantine: rot.quarantine, growth: rot.reactor, vivarium: rot.vivarium, brood: [rot.mother],
+  server: data.server, memorial: data.archive, cooling: data.cooling, operator: data.intercept, choir: [data.choir],
+  bridge: zero.bridge, rings: zero.rings, prism: zero.rift, monument: zero.sanctuary, origin: [zero.core]
 };
 
 export function roomBlueprints(family: ArchitectureFamily, room: Room, site?: Facility, trainRoom?: number) {
@@ -34,6 +40,21 @@ export function roomBlueprints(family: ArchitectureFamily, room: Room, site?: Fa
     if (room.kind === 'entry') return [iron.landing];
     if (room.kind === 'secret') return [iron.reserve];
     if (site) return [site.kind === 'clinic' ? iron.clinic : iron.merchant];
+  }
+  if (biome === 'rot') {
+    if (room.kind === 'entry') return [rot.landing];
+    if (room.kind === 'secret') return [rot.cold];
+    if (site) return [site.kind === 'clinic' ? rot.surgery : rot.merchant];
+  }
+  if (biome === 'data') {
+    if (room.kind === 'entry') return [data.port];
+    if (room.kind === 'secret') return [data.crypt];
+    if (site) return [site.kind === 'clinic' ? data.clinic : data.merchant];
+  }
+  if (biome === 'zero') {
+    if (room.kind === 'entry') return [zero.port];
+    if (room.kind === 'secret') return [zero.cache];
+    if (site) return [site.kind === 'clinic' ? zero.clinic : zero.merchant];
   }
   return family === 'depot' && room.id === trainRoom ? [train] : catalog[family] ?? [];
 }
