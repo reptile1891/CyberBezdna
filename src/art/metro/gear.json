@@ -78,7 +78,28 @@
     "implant-droneMagnet": {"frame": {"x": 1, "y": 280, "w": 15, "h": 15}},
     "implant-quench": {"frame": {"x": 18, "y": 280, "w": 15, "h": 15}},
     "implant-chainFuse": {"frame": {"x": 35, "y": 280, "w": 15, "h": 15}},
-    "implant-anchorBus": {"frame": {"x": 52, "y": 280, "w": 15, "h": 15}}
+    "implant-anchorBus": {"frame": {"x": 52, "y": 280, "w": 15, "h": 15}},
+    "symbiont": {"frame": {"x": 1, "y": 309, "w": 44, "h": 24}},
+    "spore": {"frame": {"x": 48, "y": 309, "w": 44, "h": 24}},
+    "acid": {"frame": {"x": 95, "y": 309, "w": 44, "h": 24}},
+    "neuro": {"frame": {"x": 142, "y": 309, "w": 44, "h": 24}},
+    "bone": {"frame": {"x": 1, "y": 334, "w": 44, "h": 24}},
+    "hydra": {"frame": {"x": 48, "y": 334, "w": 44, "h": 24}},
+    "implant-regenVein": {"frame": {"x": 1, "y": 360, "w": 15, "h": 15}},
+    "implant-bloodMesh": {"frame": {"x": 18, "y": 360, "w": 15, "h": 15}},
+    "implant-mycoArmor": {"frame": {"x": 35, "y": 360, "w": 15, "h": 15}},
+    "implant-scarTissue": {"frame": {"x": 52, "y": 360, "w": 15, "h": 15}},
+    "implant-symbioticChamber": {"frame": {"x": 69, "y": 360, "w": 15, "h": 15}},
+    "implant-toxicReservoir": {"frame": {"x": 86, "y": 360, "w": 15, "h": 15}},
+    "implant-greenCircuit": {"frame": {"x": 103, "y": 360, "w": 15, "h": 15}},
+    "implant-rootStep": {"frame": {"x": 120, "y": 360, "w": 15, "h": 15}},
+    "implant-feeder": {"frame": {"x": 137, "y": 360, "w": 15, "h": 15}},
+    "implant-broodSkin": {"frame": {"x": 154, "y": 360, "w": 15, "h": 15}},
+    "implant-sporeNet": {"frame": {"x": 171, "y": 360, "w": 15, "h": 15}},
+    "implant-softShell": {"frame": {"x": 1, "y": 376, "w": 15, "h": 15}},
+    "implant-boneLatch": {"frame": {"x": 18, "y": 376, "w": 15, "h": 15}},
+    "implant-adrenalSac": {"frame": {"x": 35, "y": 376, "w": 15, "h": 15}},
+    "implant-shedMembrane": {"frame": {"x": 52, "y": 376, "w": 15, "h": 15}}
   },
-  "meta": {"size": {"w": 190, "h": 306}}
+  "meta": {"size": {"w": 190, "h": 400}}
 }

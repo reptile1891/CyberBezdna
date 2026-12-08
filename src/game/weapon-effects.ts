@@ -1,5 +1,4 @@
-import type { WeaponPayload } from './catalog';
-import type { DamageSource, Target } from './combat';
+import type { DamageSource, FieldPayload, Target } from './combat';
 import type { CyberModifiers } from './cybernetics';
 import type { Point } from './world';
 
@@ -9,11 +8,11 @@ interface Infection {
   ticks: number;
   spreads: boolean;
   acid?: number;
+  spores?: boolean;
 }
 
 interface Well extends Point { left: number; radius?: number; damage?: number; pull?: number; magnetic?: boolean }
-interface Plasma extends Point { left: number; nextTick: number }
-type FieldPayload = Exclude<WeaponPayload, 'infection' | 'corrosion'>;
+interface Plasma extends Point { left: number; nextTick: number; acid?: boolean; seeded?: boolean }
 
 export interface WeaponEffectsCheckpoint {
   infections: Infection[];
@@ -42,6 +41,8 @@ export class WeaponEffects {
     damage: (target: Target, amount: number, source: DamageSource) => void;
     pull: (target: Target, dx: number, dy: number) => void;
     field: (point: Point, radius: number, duration: number, payload: FieldPayload) => void;
+    time: () => number;
+    catalyst: () => boolean;
     burst: (point: Point, radius: number) => void;
     spread: (from: Point, to: Point) => void;
     acidSpread: () => boolean;
@@ -49,7 +50,7 @@ export class WeaponEffects {
 
   hasInfection(enemyId: number) { return this.infections.has(enemyId); }
 
-  infect(target: Target, spreads = true) {
+  infect(target: Target, spreads = true, spores = false) {
     if (target.hp <= 0) return;
     const existing = this.infections.get(target.id);
     if (existing && !spreads) return;
@@ -57,7 +58,7 @@ export class WeaponEffects {
       enemyId: target.id,
       delay: existing?.delay ?? INFECTION_TICK,
       ticks: spreads ? 4 : 2,
-      spreads, acid: existing?.acid
+      spreads, acid: existing?.acid, spores: spores || existing?.spores
     });
   }
 
@@ -65,7 +66,7 @@ export class WeaponEffects {
     if (target.hp <= 0) return;
     const existing = this.infections.get(target.id);
     this.infections.set(target.id, { enemyId: target.id, delay: existing?.delay ?? 0.39, ticks: 4,
-      spreads: existing?.spreads ?? false, acid: Math.min(3, (existing?.acid ?? 0) + 1) });
+      spreads: existing?.spreads ?? false, spores: existing?.spores, acid: Math.min(3, (existing?.acid ?? 0) + 1) });
   }
 
   onKill(target: Target, spread = true) {
@@ -74,12 +75,15 @@ export class WeaponEffects {
     if (!spread || !infection || (!infection.spreads && !(infection.acid && this.hooks.acidSpread()))) return;
     const neighbors = this.hooks.targets().filter(other => other.hp > 0 && !this.hasInfection(other.id))
       .map(other => ({ other, distance: Math.hypot(other.x - target.x, other.y - target.y) }))
-      .filter(({ distance }) => distance <= 65)
+      .filter(({ distance }) => distance <= 65 + this.hooks.modifiers().infectionReach)
       .sort((a, b) => a.distance - b.distance);
     let remaining = Math.min(4, 2 + this.hooks.modifiers().infectionSpread);
     for (const { other } of neighbors) {
       if (!this.hooks.visible(target, other)) continue;
-      if (infection.spreads) this.infect(other, false);
+      if (infection.spreads) {
+        this.infect(other, false, infection.spores);
+        if (infection.spores) other.slowUntil = Math.max(other.slowUntil, this.hooks.time() + 1.55);
+      }
       else {
         this.corrode(other);
         this.hooks.spread(target, other);
@@ -102,8 +106,10 @@ export class WeaponEffects {
       this.hooks.field(point, radius, duration, payload);
     } else {
       if (this.plasma.length >= MAX_PLASMA) return;
-      this.plasma.push({ x: point.x, y: point.y, left: PLASMA_DURATION, nextTick: PLASMA_TICK });
-      this.hooks.field(point, PLASMA_RADIUS, PLASMA_DURATION, payload);
+      const acid = payload === 'acid';
+      const duration = acid ? 2.2 : PLASMA_DURATION;
+      this.plasma.push({ x: point.x, y: point.y, left: duration, nextTick: PLASMA_TICK, acid });
+      this.hooks.field(point, acid ? 37 : PLASMA_RADIUS, duration, payload);
     }
   }
 
@@ -149,7 +155,7 @@ export class WeaponEffects {
       if (pool.nextTick <= 0) {
         pool.nextTick += PLASMA_TICK;
         for (const target of targets) {
-          if (target.hp > 0 && Math.hypot(target.x - pool.x, target.y - pool.y) <= PLASMA_RADIUS &&
+          if (target.hp > 0 && Math.hypot(target.x - pool.x, target.y - pool.y) <= (pool.acid ? 37 : PLASMA_RADIUS) &&
               this.hooks.visible(pool, target)) this.hooks.damage(target, 6, 'plasma');
         }
       }
@@ -173,7 +179,7 @@ export class WeaponEffects {
     }
     for (const item of saved.plasma ?? []) {
       this.plasma.push({ ...item });
-      this.hooks.field(item, PLASMA_RADIUS, item.left, 'plasma');
+      this.hooks.field(item, item.acid ? 37 : PLASMA_RADIUS, item.left, item.acid ? 'acid' : 'plasma');
     }
   }
 }

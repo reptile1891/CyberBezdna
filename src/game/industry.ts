@@ -91,6 +91,11 @@ export class Industry {
     this.field.clear();
   }
 
+  terminalPosition() {
+    const id = this.room?.id ?? -1;
+    return this.off.has(id) ? undefined : this.terminals.get(id);
+  }
+
   near(player: Point) {
     const id = this.room?.id ?? -1;
     const terminal = this.terminals.get(id);

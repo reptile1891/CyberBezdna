@@ -19,5 +19,11 @@ export const shotArt = {
   magnetar: { flash: 'flash-cross', scale: 1.2, recoil: 3, kick: .0021, sparks: 5, color: 0x9da2ff },
   cutter: { flash: 'flash-cross', scale: .56, recoil: .8, kick: 0, sparks: 1, color: 0x92efff },
   overloader: { flash: 'flash-plasma', scale: 1.1, recoil: 3.8, kick: .0025, sparks: 5, color: 0xff7048 },
+  symbiont: { flash: 'flash-cross', scale: .8, recoil: 1.8, kick: .0012, sparks: 4, color: 0xacff83 },
+  spore: { flash: 'flash-plasma', scale: .8, recoil: 2.2, kick: .0014, sparks: 3, color: 0xbbff73 },
+  acid: { flash: 'flash-plasma', scale: 1.12, recoil: 3.2, kick: .002, sparks: 6, color: 0x9dfa38 },
+  neuro: { flash: 'flash-pulse', scale: .85, recoil: 2, kick: .0016, sparks: 4, color: 0x76fcdd },
+  bone: { flash: 'flash-cone', scale: 1.6, recoil: 5, kick: .004, sparks: 6, color: 0xff9fce },
+  hydra: { flash: 'flash-pulse', scale: 1.10, recoil: 3.3, kick: .0022, sparks: 5, color: 0xa4a3ff },
   thermite: { flash: 'flash-plasma', scale: 0.88, recoil: 3, kick: 0.0020, sparks: 6, color: 0xffae76 }
 } satisfies Record<WeaponId, { flash: string; scale: number; recoil: number; kick: number; sparks: number; color: number }>;

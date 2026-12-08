@@ -1,3 +1,4 @@
+import { rotEvents } from './rot-events';
 import { ironEvents } from './iron-events';
 import { slumEvents } from './slum-events';
 import type { ConsumableId, EnemyId, ImplantId, WeaponId } from '../catalog';
@@ -163,5 +164,5 @@ export const metroEvents = {
   }
 } as const satisfies Record<string, EventDefinition>;
 
-export const eventDefinitions = { ...metroEvents, ...slumEvents, ...ironEvents };
+export const eventDefinitions = { ...metroEvents, ...slumEvents, ...ironEvents, ...rotEvents };
 export type EventId = keyof typeof eventDefinitions;

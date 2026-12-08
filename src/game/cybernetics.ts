@@ -18,7 +18,7 @@ export function loadTier(load: number, capacity = 100): 0 | 1 | 2 | 3 {
 
 const defaults = {
   capacity: 0, shunt: 0, chain: 0, chainDamage: 0, dashDamage: 0, dashRange: 0, dashHaste: 0,
-  hitHealing: 0, killHealing: 0, nanites: 0, infectionDamage: 0, infectionSpread: 0,
+  hitHealing: 0, killHealing: 0, nanites: 0, infectionDamage: 0, infectionSpread: 0, infectionReach: 0,
   drones: 0, droneDamage: 0, droneShots: 0, abilityDamage: 0, fields: 0, fieldRadius: 0,
   fieldPull: 0, fieldDamage: 0, dashShot: 0, heatReduction: 0, cooling: 0, heatBonus: 0
 };
@@ -54,6 +54,9 @@ const effects: Partial<Record<ImplantId, { base?: Boost; overloaded?: Boost }>> 
   kilovolt: { overloaded: {} },
   weldSwarm: { overloaded: {} },
   chainFuse: { overloaded: {} },
+  sporeNet: { base: { infectionSpread: 1, infectionReach: 22 } },
+  greenCircuit: { overloaded: {} },
+  adrenalSac: { overloaded: {} },
   redline: { overloaded: { abilityDamage: 28, heatBonus: 8 } }
 };
 

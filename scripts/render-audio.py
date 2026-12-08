@@ -213,6 +213,33 @@ def render_fx():
     add('architect-build', .81, combine((0,.70,tone(.56,254,508,.26,'metal')), (.11,.70,grain(.37,603,4700,.17)), (.38,.6,tone(.3,629,106,.14,'square'))),.36,3)
     add('architect-surge', .90, combine((0,.64,tone(.69,315,833,.33,'fm')), (.145,.85,report(.66,63,.68,454)), (.37,.66,grain(.38,631,5400,.17))),.47,3)
     add('architect-break', .99, combine((0,.95,report(.73,48,.75,570)), (.17,.83,grain(.82,420,5050,.35)), (.37,.81,report(.65,60,.66,361)), (.73,.62,tone(.72,734,63,.28,'metal'))),.64,3)
+    add('gun-symbiont', .69, combine((0,.76,report(.16,177,.48,790)),(.018,.58,tone(.27,362,97,.11,'fm'))),.12)
+    add('gun-spore', .66, combine((0,.77,grain(.29,710,4200,.11)),(.04,.77,tone(.30,477,110,.14,'metal'))),.17)
+    add('gun-acid', .76, combine((0,.73,report(.24,159,.29,702)),(.033,.73,grain(.39,534,6200,.13))),.17)
+    add('gun-neuro', .62, combine((0,.79,tone(.17,1370,270,.062,'fm')), (.014,.42,grain(.13,1700,6900,.067))),.16)
+    add('gun-bone', .94, combine((0,.87,report(.34,73,.57,364)),(.025,.75,grain(.27,233,2510,.097,.016))),.20,3)
+    add('gun-hydra', .76, combine((0,.65,tone(.30,560,224,.13,'fm')), (.046,.71,report(.23,128,.48,1017))),.17,2)
+    add('rot-clean', .58, combine((0,.70,clicks(3,.09,527)),(.13,.74,tone(.54,770,265,.19,'fm'))),.25)
+    add('rot-glass', .72, combine((0,.78,grain(.30,1300,10600,.095)),(.052,.51,report(.22,198,.35,890))),.20)
+    add('rot-break', .65, combine((0,.88,grain(.36,200,3300,.16)),(.035,.67,tone(.25,143,78,.10,'drive'))),.22)
+    add('rot-tell', .51, combine((0,.73,tone(.23,433,540,.10,'triangle')), (.18,.61,tone(.32,635,370,.12,'fm'))),.42,2)
+    add('rot-acid', .55, combine((0,.65,grain(.34,1180,7200,.19,.04)),(.09,.65,tone(.28,290,92,.10,'fm'))),.30)
+    add('rot-growth', .68, combine((0,.82,report(.27,69,.47,510)),(.12,.62,tone(.49,299,112,.24,'fm'))),.28)
+    add('rot-spores', .63, combine((0,.84,grain(.61,550,6200,.24,.055)),(.06,.72,tone(.39,127,82,.16,'fm'))),.32)
+    add('rot-hatch', .64, combine((0,.57,grain(.18,310,2410,.11)),(.06,.76,clicks(4,.07,408)),(.12,.62,tone(.26,442,207,.1,'metal'))),.37)
+    add('rot-spit', .66, combine((0,.61,tone(.28,191,90,.085,'fm')), (.024,.78,grain(.23,600,4510,.09))),.19)
+    add('rot-diver', .65, combine((0,.74,tone(.26,147,72,.12,'fm')),(.07,.62,grain(.32,320,1450,.13,.025))),.20)
+    add('rot-claw', .71, combine((0,.80,grain(.24,650,4280,.08,.008)),(.014,.57,report(.22,101,.44,561))),.18)
+    add('rot-leech', .57, combine((0,.67,clicks(4,.055,786)),(.03,.66,tone(.26,659,127,.10,'metal'))),.23)
+    add('rot-mend', .63, combine((0,.77,tone(.36,218,347,.21,'fm')), (.10,.51,grain(.23,470,2350,.13))),.32)
+    add('rot-chimera', .73, combine((0,.81,report(.42,85,.64,493)),(.06,.70,tone(.36,172,78,.16,'fm'))),.30)
+    add('matriarch-entry', .89, combine((0,.87,tone(.90,68,31,.38,'fm')), (.22,.64,grain(.63,270,3520,.28,.08))),.54,3)
+    add('matriarch-wind', .62, combine((0,.75,tone(.72,92,341,.31,'fm')), (.13,.56,tone(.43,165,146,.18,'drive'))),.51,2)
+    add('matriarch-tentacles', .86, combine((0,.84,report(.60,56,.68,410)), (.06,.62,grain(.44,220,7000,.23))),.28,3)
+    add('matriarch-acid', .80, combine((0,.76,report(.33,111,.51,861)), (.07,.74,grain(.54,560,8300,.21,.03))),.35,3)
+    add('matriarch-brood', .79, combine((0,.78,tone(.47,126,262,.22,'fm')), (.17,.74,clicks(5,.091,600))),.38,3)
+    add('matriarch-phase', .92, combine((0,.90,tone(.71,331,59,.25,'fm')), (.14,.74,report(.70,66,.57,559))),.52,3)
+    add('matriarch-break', .97, combine((0,.94,report(.76,60,.75,455)), (.18,.82,grain(.87,280,6300,.37)), (.40,.80,tone(.85,163,40,.35,'drive'))),.62,3)
     gutter = np.zeros(round(RATE * .076))
     bank = [gutter]
     index = {}
@@ -373,8 +400,49 @@ def render_music():
         encode('music-'+state,.79*np.tanh(mix * 1.65),'112k')
 
 
+def render_rot():
+    loop = np.zeros((round(12 * RATE), 2))
+    t = clock(12)
+    loop += (.013*np.sin(TAU*57*t)*(1 + .55*np.cos(TAU*t/4)))[:,None]
+    loop += .008*np.column_stack((noise(t,230,1100), noise(t,290,1550)))
+    for i, at in enumerate([.81,2.4,4.6,7.02,9.12,11.31]):
+        side = .53 if i % 2 else -.55
+        place(loop, at, grain(.91,260,2260,.37,.11), .11, side, [(.35,.25)])
+        place(loop, at+.31, tone(.55,838-52*i,254,.18,'fm',.011), .060, -side, [(.41,.19)])
+    encode('amb-rot', .79*np.tanh(loop*1.6), '72k')
+
+    harmony = [(42,[54,57,60,64]), (38,[50,53,57,64]), (46,[58,61,65,68]), (41,[53,56,60,66]),
+               (42,[54,57,60,69]), (37,[49,52,55,61]), (44,[56,59,61,66]), (41,[53,56,59,65])]
+    heartbeat = combine((0,.77,tone(.31,75,37,.11,'drive')), (.19,.58,tone(.26,88,44,.083,'sine')))
+    breath = grain(.45,360,3600,.16,.035)
+    for mood in ['explore','combat','boss']:
+        score = np.zeros((round(16*4*BEAT*RATE),2))
+        intensity = {'explore':.65,'combat':.95,'boss':1.16}[mood]
+        for bar in range(16):
+            root,notes = harmony[bar//2]
+            at = bar*4*BEAT
+            if bar%2==0:
+                for voice,note in enumerate(notes):
+                    place(score,at-.33*BEAT+voice*.05,pad(note,(8.30+voice*.17)*BEAT,voice),
+                          .063*intensity, (voice-1.5)*.37,[(.75*BEAT,.25),(1.6*BEAT,.13)])
+            for q in ([0,2.5] if mood=='explore' else [0,1.5,2.5,3.35]):
+                place(score,at+q*BEAT,heartbeat,.25*intensity)
+                place(score,at+q*BEAT,bass(root-12+(12 if q>3 else 0),.55,.56 if mood=='boss' else .18),.17*intensity)
+            notes_to_play = [(1.25,notes[2]+12),(2.75,notes[1]+12)] if bar%2==0 else [(2.25,notes[0]+12)]
+            for q,note in notes_to_play:
+                place(score,at+q*BEAT,tone(.84,midi(note),decay=.285,shape='fm',attack=.035),
+                      .10*intensity,-.48 if bar%2 else .43,[(.75*BEAT,.32),(1.5*BEAT,.18)])
+            if mood!='explore':
+                for q in [1.01,2.05,3.03]:
+                    place(score,at+q*BEAT,breath,.11*intensity,.35 if q<2 else -.35)
+            if mood=='boss':
+                place(score,at+2*BEAT,tone(.65,midi(root+6),midi(root),.30,'metal',.039),.10,-.17)
+        encode('music-rot-'+mood,.82*np.tanh(score*1.6),'96k')
+
+
 if __name__ == '__main__':
     render_fx()
     for zone in ['safe','tunnel','platform','danger','foundry']:
         encode('amb-'+zone,ambience(zone),'72k')
     render_music()
+    render_rot()

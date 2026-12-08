@@ -1,3 +1,4 @@
+import type { ColonyCheckpoint } from './colony';
 import { isBiome } from './biomes';
 import type { IndustryCheckpoint } from './industry';
 import type { BiomeId } from './biomes';
@@ -60,6 +61,7 @@ export interface RunCheckpoint {
   weaponEffects?: WeaponEffectsCheckpoint;
   security?: SecurityCheckpoint;
   industry?: IndustryCheckpoint;
+  colony?: ColonyCheckpoint;
   revealedTiles: number[];
   combat: CombatCheckpoint;
   force: ForceCheckpoint;
@@ -94,11 +96,12 @@ function isGun(value: unknown) {
 
 function isEnemy(value: unknown) {
   const e = asObject<EnemyCheckpoint>(value);
-  const maxPhase = e?.kind === 'butcher' || e?.kind === 'architect' ? 2 : 1;
+  const maxPhase = e?.kind === 'butcher' || e?.kind === 'architect' || e?.kind === 'matriarch' ? 2 : 1;
   return !!e && position(e) && natural(e.id) && inCatalog(e.kind, enemies) &&
     (e.elite === undefined || typeof e.elite === 'boolean') &&
     ['idle', 'chase', 'windup', 'attack', 'recover', 'dead'].some(state => state === e.state) &&
     natural(e.phase) && e.phase <= maxPhase && natural(e.attackPhase) && e.attackPhase <= maxPhase &&
+    (e.weakenedUntil === undefined || finite(e.weakenedUntil)) &&
     (e.attackHit === undefined || typeof e.attackHit === 'boolean') &&
     natural(e.attack) && e.attack <= 2 && position(e.laserEnd) &&
     [e.hp, e.radius, e.until, e.angle, e.lockAt, e.flashUntil, e.slowUntil, e.knockX, e.knockY].every(finite);
@@ -108,9 +111,10 @@ function isProjectile(value: unknown) {
   const p = asObject<ProjectileCheckpoint>(value);
   return !!p && position(p) && list(p.hit, 32, natural) && typeof p.hostile === 'boolean' &&
     (p.radius === 2 || p.radius === 4) && finite(p.left) && p.left > 0 &&
-    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma' || p.payload === 'corrosion' || p.payload === 'magnetic') &&
+    (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma' || p.payload === 'corrosion' || p.payload === 'magnetic' || p.payload === 'acid' || p.payload === 'neuro' || p.payload === 'spore' || p.payload === 'hydra') &&
     (p.gang === undefined || p.gang === 'thorns' || p.gang === 'frame') &&
     (p.flight === undefined || p.flight === 'return' || p.flight === 'homing') &&
+    (p.biotic === undefined || typeof p.biotic === 'boolean') &&
     (p.returning === undefined || typeof p.returning === 'boolean') &&
     (p.secondary === undefined || p.secondary === 'echo' || p.secondary === 'support') &&
     [p.vx, p.vy, p.damage, p.pierce, p.bounce, p.tint].every(finite);
@@ -123,6 +127,7 @@ function isWeaponEffects(value: unknown) {
     return !!infection && natural(infection.enemyId) && natural(infection.ticks) &&
       infection.ticks > 0 && infection.ticks <= 4 && finite(infection.delay) &&
       infection.delay >= 0 && infection.delay <= 10 && typeof infection.spreads === 'boolean' &&
+      (infection.spores === undefined || typeof infection.spores === 'boolean') &&
       (infection.acid === undefined || natural(infection.acid) && infection.acid <= 3);
   }) && list(effects.wells, MAX_WELLS, item => {
     const well = asObject<WeaponEffectsCheckpoint['wells'][number]>(item);
@@ -132,7 +137,7 @@ function isWeaponEffects(value: unknown) {
   }) && (effects.plasma === undefined || list(effects.plasma, MAX_PLASMA, item => {
     const pool = asObject<NonNullable<WeaponEffectsCheckpoint['plasma']>[number]>(item);
     return !!pool && position(pool) && finite(pool.left) && pool.left > 0 && pool.left <= 10 &&
-      finite(pool.nextTick) && pool.nextTick >= 0 && pool.nextTick <= 1;
+      [pool.acid, pool.seeded].every(flag => flag === undefined || typeof flag === 'boolean') && finite(pool.nextTick) && pool.nextTick >= 0 && pool.nextTick <= 1;
   }));
 }
 
@@ -187,6 +192,20 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
           return !!charge && machine(charge.id) && finite(charge.left) && charge.left >= 0 && charge.left <= .701;
         })) return null;
   }
+  if (c.colony !== undefined) {
+    const field = asObject<ColonyCheckpoint>(c.colony);
+    if (c.biome !== 'rot' || !field || !list(field.off, 16, roomId) ||
+        !list(field.nodes, 64, item => {
+          const node = asObject<ColonyCheckpoint['nodes'][number]>(item);
+          return !!node && natural(node.id) && node.id < 64 && natural(node.hp) && node.hp <= 64 &&
+            natural(node.brood) && node.brood <= 2 && typeof node.captured === 'boolean';
+        }) || !list(field.clouds, 6, item => {
+          const cloud = asObject<ColonyCheckpoint['clouds'][number]>(item);
+          return !!cloud && position(cloud) && finite(cloud.radius) && cloud.radius > 0 && cloud.radius <= 60 &&
+            finite(cloud.left) && cloud.left > 0 && cloud.left <= 4 && finite(cloud.warning) && cloud.warning >= 0 &&
+            cloud.warning <= 1.5 && finite(cloud.tick) && cloud.tick >= 0 && cloud.tick <= 1.5;
+        })) return null;
+  }
   if (c.events !== undefined && (!list(c.events, EVENTS_PER_DIVE, isExpeditionEvent) ||
       new Set(c.events.map(site => site.roomId)).size !== c.events.length ||
       new Set(c.events.map(site => site.id)).size !== c.events.length)) return null;
@@ -217,7 +236,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (combat.heat !== undefined && (!finite(combat.heat) || combat.heat < 0 || combat.heat > 100)) return null;
   if (combat.armor !== undefined && (!natural(combat.armor) || combat.armor > 24)) return null;
   if (combat.hitSerial !== undefined && !natural(combat.hitSerial)) return null;
-  if (combat.siphonAt !== undefined && (!finite(combat.siphonAt) || combat.siphonAt < 0)) return null;
+  if (![combat.siphonAt, combat.regenAt, combat.scarAt].every(value => value === undefined || finite(value) && value >= 0)) return null;
   if (combat.drones !== undefined && !list(combat.drones, 2, item => {
     const drone = asObject<NonNullable<CombatCheckpoint['drones']>[number]>(item);
     return !!drone && (drone.slot === 0 || drone.slot === 1) && natural(drone.shots) && drone.shots > 0 &&

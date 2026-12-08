@@ -1,3 +1,4 @@
+import { rotPlans } from './data/rot-rooms';
 import Phaser from 'phaser';
 import { center, MAP_H, MAP_W, randomFrom, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
@@ -44,7 +45,19 @@ const ironStyles: Record<string, PlatformStyle> = {
     southern: [['mill-crates'], ['mill-gears']], mark: 'deck-arrow' }
 };
 
-const styleFor = (metro: Metro, room: Room) => metro.biome === 'iron' ?
+const rotStyles: Record<string, PlatformStyle> = {
+  lab: { material: 2, hue: 0x7cedda, sign: 'rot-sign-lab', northern: [['rot-pod', 0x8ef8db], ['rot-console', 0x6dddfb]],
+    southern: [['rot-wall'], ['rot-pipes', 0xae74d9]], mark:'deck-check' },
+  quarantine: { material: 4, hue: 0xff725e, sign: 'rot-sign-quarantine', northern: [['rot-broken', 0xff6b50], ['rot-console', 0x8ce8e7]],
+    southern: [['rot-pipes'], ['rot-wall', 0x91ee73]], mark:'deck-x' },
+  nest: { material: 1, hue: 0xaaff6b, sign: 'rot-sign-nest', northern: [['rot-wall', 0x9efd46], ['rot-ovary', 0xbe8ad7]],
+    southern: [['rot-veins'], ['rot-broken', 0xc499f2]], mark:'deck-arrow' },
+  flood: { material: 5, hue: 0x77d6e0, sign: 'rot-sign-flood', northern: [['rot-pipes', 0xe7a164], ['rot-pod', 0x7ee6d7]],
+    southern: [['rot-wall'], ['rot-veins', 0x9bfd83]], mark:'deck-arrow' }
+};
+
+const styleFor = (metro: Metro, room: Room) => metro.biome === 'rot'
+  ? rotStyles[room.kind === 'boss' ? 'nest' : room.safe ? 'lab' : rotPlans[room.style].style] : metro.biome === 'iron' ?
   ironStyles[room.kind === 'boss' ? 'foundry' : room.safe ? 'control' : ironPlans[room.style].style] : metro.biome === 'slums' ?
   slumStyles[room.safe ? 'market' : slumPlans[room.style].style] :
   room.kind !== 'combat' ? platformStyles[room.kind] : room.safe ? platformStyles.safe : roomStyles[room.style];
@@ -103,7 +116,7 @@ export class Scenery {
       }
     }
     const map = scene.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const texture = metro.biome === 'iron' ? 'iron-tiles' : metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
+    const texture = metro.biome === 'rot' ? 'rot-tiles' : metro.biome === 'iron' ? 'iron-tiles' : metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
     const set = map.addTilesetImage(texture, texture, TILE, TILE, 0, 0, 0)!;
     this.layer = map.createLayer(0, set, 0, 0)!.setDepth(0);
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
@@ -124,7 +137,7 @@ export class Scenery {
         businesses[0]?.kind === 'clinic' ? 'sign-clinic' : style.sign;
       const cycles: DecorMotion[] = [];
       const place = (frame: string, dx: number, dy: number, depth = 1) => {
-        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), frame.startsWith('mill-') ? 'iron-props' : frame.startsWith('slum-') ? 'slum-props' : 'props', frame)
+        const sprite = scene.add.image(origin.x + Math.round(dx), origin.y + Math.round(dy), frame.startsWith('rot-') ? 'rot-props' : frame.startsWith('mill-') ? 'iron-props' : frame.startsWith('slum-') ? 'slum-props' : 'props', frame)
           .setDepth(depth).setVisible(false);
         const clip = frame + '-loop';
         if (hasClip(clip)) cycles.push({ sprite, clip, rate: frame.startsWith('sign') ? 0.43 : 0.83, atmospheric: false });
@@ -165,7 +178,7 @@ export class Scenery {
         if (lower === 'loose-cable' || lower === 'robot-wreck' || lower === 'slum-cables' || lower === 'mill-gears') device('cable-loop', objectX + 1, lowerY, 0.57, true);
         items.push(place(style.mark, side * (halfWidth - 2) * TILE, side * TILE)
           .setTint(style.hue).setRotation(side * Math.PI / 2));
-        items.push(place(metro.biome === 'slums' ? 'slum-water' : 'oil', objectX - side * 8, side * (halfHeight - 2.2) * TILE)
+        items.push(place(metro.biome === 'rot' ? 'rot-water' : metro.biome === 'slums' ? 'slum-water' : 'oil', objectX - side * 8, side * (halfHeight - 2.2) * TILE)
           .setFlipX(side > 0));
       }
       for (let i = 0; i < 6; i++) {
@@ -177,8 +190,8 @@ export class Scenery {
       for (let y = -halfHeight; y <= halfHeight; y++) {
         for (let x = -halfWidth; x <= halfWidth; x++) {
           if (metro.tiles[room.y + y][room.x + x] !== Tile.Block) continue;
-          const cover = place(metro.biome === 'iron' ? 'mill-cover' : metro.biome === 'slums' ? 'slum-wall' : 'duct',
-            x * TILE, y * TILE).setScale(metro.biome === 'iron' ? 1 : .54).setAlpha(.95);
+          const cover = place(metro.biome === 'rot' ? 'rot-cover' : metro.biome === 'iron' ? 'mill-cover' : metro.biome === 'slums' ? 'slum-wall' : 'duct',
+            x * TILE, y * TILE).setScale(metro.biome === 'rot' || metro.biome === 'iron' ? 1 : .54).setAlpha(.95);
           items.push(cover);
           if (metro.biome === 'iron') this.ironCover.set((room.y + y) * MAP_W + room.x + x, cover);
         }
@@ -204,6 +217,14 @@ export class Scenery {
       for (let col = x - 3; col <= x + 3; col++) this.revealTile(col, row);
     }
     return true;
+  }
+
+  glimpse(at: Point) {
+    const x = Math.floor(at.x / TILE);
+    const y = Math.floor(at.y / TILE);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) this.revealTile(x + dx, y + dy);
+    }
   }
 
   reveal(room: Room) {

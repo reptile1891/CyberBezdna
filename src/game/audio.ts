@@ -10,15 +10,21 @@ import platform from '../audio/amb-platform.mp3';
 import foundry from '../audio/amb-foundry.mp3';
 import danger from '../audio/amb-danger.mp3';
 
+import rotExplore from '../audio/music-rot-explore.mp3';
+import rotCombat from '../audio/music-rot-combat.mp3';
+import rotBoss from '../audio/music-rot-boss.mp3';
+import rotAir from '../audio/amb-rot.mp3';
+
 export type Sound = keyof typeof cues;
-type Music = 'menu' | 'explore' | 'combat' | 'boss';
-type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry';
+type Music = keyof typeof musicTracks;
+type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry' | 'rot-air';
 type Track = Music | Ambience;
 type Bus = 'music' | 'ambience' | 'sfx';
 
 export interface Mix { music: number; ambience: number; sfx: number }
 
-const urls: Record<Track, string> = { menu, explore, combat, boss, safe, tunnel, platform, danger, foundry };
+const musicTracks = { menu, explore, combat, boss, 'rot-explore': rotExplore, 'rot-combat': rotCombat, 'rot-boss': rotBoss };
+const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'rot-air': rotAir };
 export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60 };
 const VOICE_LIMIT = 12;
 
@@ -248,5 +254,3 @@ export class Audio {
     source.start(now, offset);
   }
 }
-
-const musicTracks = { menu, explore, combat, boss };
