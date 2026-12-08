@@ -1,0 +1,476 @@
+import Phaser from 'phaser';
+import { createArt } from './art';
+import { Audio } from './audio';
+import { enemies, implantIds, implants, weaponIds, weapons } from './catalog';
+import type { ImplantId, WeaponId } from './catalog';
+import { Combat, Projectiles } from './combat';
+import type { DamageSource, Gun, Target } from './combat';
+import type { Controls } from './controls';
+import { EnemyForce } from './enemies';
+import type { Enemy } from './enemies';
+import { Effects } from './fx';
+import { blocked, canSee, move } from './motion';
+import { Scenery } from './scenery';
+import { center, generateMetro, inRoom, randomFrom } from './world';
+import type { Metro, Point, Room } from './world';
+import type { RunView, View } from '../ui/view';
+
+interface RunOptions { seed: number; view: View; controls: Controls; audio: Audio }
+
+type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'exit';
+interface Loot extends Point {
+  kind: LootKind;
+  room?: Room;
+  weapon?: WeaponId;
+  sprite: Phaser.GameObjects.Image;
+  used: boolean;
+}
+
+const DASH_TIME = 0.20;
+const DASH_COOLDOWN = 1.30;
+const MAX_HEALTH = 100;
+const DISTANCE = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const ready = (time: number, when: number, cooldown: number) =>
+  Math.round(100 * Phaser.Math.Clamp(1 - (when - time) / cooldown, 0, 1));
+
+export class Run extends Phaser.Scene implements RunView {
+  metro!: Metro;
+  player!: Point;
+  paused = false;
+  credits = 0;
+  kills = 0;
+  elapsed = 0;
+  private options!: RunOptions;
+  private sceneReady = false;
+  private room!: Room;
+  private nextHud = 0;
+  private random!: () => number;
+  private pilot!: Phaser.GameObjects.Image;
+  private aimMark!: Phaser.GameObjects.Graphics;
+  private scenery!: Scenery;
+  private projectiles!: Projectiles;
+  private force!: EnemyForce;
+  private fx!: Effects;
+  private combat!: Combat;
+  private guns!: Gun[];
+  private loot: Loot[] = [];
+  private activeSlot = 0;
+  private hp = MAX_HEALTH;
+  private aim = 0;
+  private dashAt = 0;
+  private dashEnd = 0;
+  private dashDirection = 0;
+  private dashTrailAt = 0;
+  private abilityAt = 0;
+  private protectedUntil = 0;
+  private diagnostic = '';
+  private diagnosticAt = 0;
+  private nearby?: Loot;
+  private bossDown = false;
+  private ended = false;
+
+  constructor() { super('run'); }
+
+  init(options: RunOptions) {
+    this.options = options;
+    this.metro = generateMetro(options.seed);
+    this.random = randomFrom(options.seed ^ 0x889f3553);
+    this.room = this.metro.entry;
+    this.player = center(this.room);
+    this.paused = false;
+    this.elapsed = 0;
+    this.credits = 0;
+    this.kills = 0;
+    this.nextHud = 0;
+    this.diagnostic = '';
+    this.diagnosticAt = 0;
+    this.hp = MAX_HEALTH;
+    this.activeSlot = 0;
+    this.aim = 0;
+    this.dashAt = 0;
+    this.dashEnd = 0;
+    this.dashTrailAt = 0;
+    this.abilityAt = 0;
+    this.protectedUntil = 0;
+    this.nearby = undefined;
+    this.loot = [];
+    this.bossDown = false;
+    this.ended = false;
+  }
+
+  create() {
+    createArt(this);
+    this.scenery = new Scenery(this, this.metro);
+    this.scenery.reveal(this.room);
+    this.fx = new Effects(this);
+    this.projectiles = new Projectiles(this, {
+      hit: (target, amount, x, y) => this.damage(target, amount, 'shot', { x, y }),
+      hurt: amount => this.hurt(amount),
+      impact: (x, y, tint) => this.fx.burst({ x, y }, tint, 3, 37)
+    });
+    this.force = new EnemyForce(this, this.metro, {
+      launch: (origin, spec) => this.projectiles.spawn(origin, spec),
+      hurt: amount => this.hurt(amount),
+      ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
+      beam: (a, b, tint) => this.fx.beam(a, b, tint, 0.25, 4)
+    });
+    this.combat = new Combat({
+      targets: () => this.force.active,
+      damage: (target, amount, source) => this.damage(target, amount, source),
+      heal: amount => { this.hp = Math.min(MAX_HEALTH, this.hp + amount); },
+      launch: (origin, spec) => this.projectiles.spawn(origin, spec),
+      arc: (from, to) => { this.fx.beam(from, to, 0x00e5ff, 0.18, 2); this.fx.burst(to, 0x00e5ff, 5); },
+      burst: (point, radius, tint) => { this.fx.ring(point, tint, radius); this.fx.burst(point, tint, 14, radius * 2); },
+      visible: (a, b) => canSee(this.metro, a, b)
+    });
+    this.combat.on('reload', ({ gun }) => {
+      if (gun === this.guns[this.activeSlot]) this.options.audio.play('reload', 1.5);
+    });
+    this.guns = [this.combat.makeGun('shard'), this.combat.makeGun(this.random() > 0.5 ? 'grave' : 'nerve')];
+    this.populateLoot();
+    this.force.enter(this.room);
+    this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setDepth(13);
+    this.aimMark = this.add.graphics().setDepth(16);
+    const camera = this.cameras.main;
+    camera.setZoom(1.72).setRoundPixels(true).setBackgroundColor('#090b14')
+      .setBounds(0, 0, Scenery.width, Scenery.height).startFollow(this.pilot, true, 0.16, 0.16);
+    camera.centerOn(this.player.x, this.player.y);
+    this.sceneReady = true;
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.sceneReady = false;
+      this.loot.length = 0;
+      this.options.controls.enable(false);
+    });
+    this.options.controls.enable(true);
+    this.options.view.begin(this);
+    this.options.view.notice('Найди Смотрителя и открой выход.', 3300);
+    this.syncHud();
+  }
+
+  private populateLoot() {
+    const combatRooms = this.metro.rooms.filter(room => room.kind === 'combat').sort((a, b) => a.distance - b.distance);
+    const shift = Math.floor(this.random() * weaponIds.length);
+    for (const [index, room] of combatRooms.entries()) {
+      if (index % 2 === 0 || index === 1) {
+        const weapon = weaponIds[(shift + Math.floor(index / 2) + Number(index === 1)) % weaponIds.length];
+        this.addLoot('cache', center({ x: room.x + 2, y: room.y - 2 }), room, weapon);
+      }
+      if ([0, 2, 4, 7, 9].includes(index)) this.addLoot('tech', center({ x: room.x - 2, y: room.y + 2 }), room);
+      if (index % 3 !== 2) this.addLoot('med', center({ x: room.x - 2, y: room.y - 2 }), room);
+    }
+    const gate = this.metro.gate[1];
+    this.addLoot('gate', center(gate));
+    this.addLoot('tech', center(this.metro.secret), this.metro.secret);
+    this.addLoot('med', center({ x: this.metro.secret.x + 3, y: this.metro.secret.y }), this.metro.secret);
+    this.addLoot('exit', center({ x: this.metro.boss.x, y: this.metro.boss.y + 4 }), this.metro.boss);
+    this.refreshLoot();
+  }
+
+  private addLoot(kind: LootKind, point: Point, room?: Room, weapon?: WeaponId) {
+    const frame = kind === 'exit' ? 'gate' : kind;
+    const sprite = this.add.image(point.x, point.y, 'props', frame).setDepth(6);
+    this.loot.push({ ...point, kind, room, weapon, sprite, used: false });
+  }
+
+  private refreshLoot() {
+    for (const item of this.loot) {
+      const visible = !item.used && (!item.room || item.room.discovered);
+      const enabled = item.kind === 'exit' ? this.bossDown : !item.room || item.room.cleared;
+      item.sprite.setVisible(visible).setAlpha(enabled ? 1 : 0.42);
+    }
+  }
+
+  private locateInteraction() {
+    let best = 31;
+    this.nearby = undefined;
+    for (const item of this.loot) {
+      if (item.used || !item.sprite.visible) continue;
+      const distance = DISTANCE(item, this.player);
+      if (distance > best || (item.kind !== 'gate' && !canSee(this.metro, this.player, item))) continue;
+      this.nearby = item;
+      best = distance;
+    }
+  }
+
+  private interactionLabel() {
+    const item = this.nearby;
+    if (!item) return '';
+    if (item.kind === 'exit') return this.bossDown ? 'Покинуть метро' : 'Выход заблокирован';
+    if (item.kind === 'gate') return 'Вскрыть скрытую дверь';
+    if (!item.room?.cleared) return 'Контейнер заблокирован';
+    if (item.kind === 'cache' && item.weapon) return 'Подобрать «' + weapons[item.weapon].name + '»';
+    if (item.kind === 'med') return this.hp === MAX_HEALTH ? 'Аптечка · HP полное' : 'Аптечка · +28 HP';
+    return 'Установить имплант';
+  }
+
+  private interact() {
+    const loot = this.nearby;
+    if (!loot || loot.used) return;
+    if (loot.kind === 'gate') {
+      loot.used = true;
+      this.scenery.openGate();
+      this.options.view.notice('Тайный проход открыт');
+      this.options.audio.play('reward');
+    } else if (loot.kind === 'exit') {
+      if (this.bossDown) this.finish(true);
+      else this.options.view.notice('Ключ выхода у WARDEN-09');
+    } else if (!loot.room?.cleared) {
+      this.options.view.notice('Устрани угрозу в секторе');
+    } else if (loot.kind === 'cache' && loot.weapon) {
+      const existing = this.guns.findIndex(gun => gun.id === loot.weapon);
+      if (existing >= 0) this.guns[existing].rounds = this.combat.magazine(loot.weapon);
+      else this.guns[this.activeSlot] = this.combat.makeGun(loot.weapon);
+      loot.used = true;
+      this.options.view.notice(weapons[loot.weapon].name + ' · ' + weapons[loot.weapon].type);
+      this.options.audio.play('reward');
+    } else if (loot.kind === 'med' && this.hp < MAX_HEALTH) {
+      this.hp = Math.min(MAX_HEALTH, this.hp + 28);
+      loot.used = true;
+      this.fx.ring(this.player, 0x46ff91, 24);
+      this.options.audio.play('reward');
+    } else if (loot.kind === 'tech') {
+      const available = implantIds.filter(id => !this.combat.has(id));
+      const options: ImplantId[] = [];
+      while (options.length < 3 && available.length) {
+        options.push(available.splice(Math.floor(this.random() * available.length), 1)[0]);
+      }
+      loot.used = true;
+      this.options.view.chooseImplant(options, id => {
+        this.combat.add(id);
+        this.options.view.notice(implants[id].name + ' установлен');
+        this.options.audio.play('reward');
+      });
+    }
+    this.refreshLoot();
+    this.locateInteraction();
+    this.syncHud();
+  }
+
+  private enterRoom() {
+    const found = this.metro.rooms.find(room => inRoom(room, this.player.x, this.player.y));
+    if (!found || found === this.room) return;
+    this.room = found;
+    if (!found.discovered) {
+      found.discovered = true;
+      this.scenery.reveal(found);
+      if (found.kind === 'boss' && !this.bossDown) this.options.audio.play('boss');
+      this.options.view.updateMap();
+      this.refreshLoot();
+    }
+    this.force.enter(found);
+  }
+
+  private damage(target: Target, amount: number, source: DamageSource, knock?: Point) {
+    if (this.ended) return;
+    const enemy = target as Enemy;
+    const hit = this.force.damage(enemy, amount, this.elapsed, knock);
+    if (!hit) return;
+    this.fx.burst(enemy, enemy.hp <= 0 ? 0xff5988 : enemies[enemy.kind].tint, enemy.hp <= 0 ? 12 : 4);
+    this.options.audio.play('hit', enemy.hp <= 0 ? 0.74 : 1);
+    if (enemy.hp <= 0) {
+      this.kills++;
+      this.credits += enemy.kind === 'warden' ? 85 : enemy.kind === 'brute' ? 15 : 8;
+      if (enemy.kind === 'warden') {
+        this.bossDown = true;
+        this.fx.ring(enemy, 0xff238c, 108, 0.54);
+        this.options.view.notice('WARDEN-09 отключён · Выход открыт', 5500);
+        this.options.audio.play('reward', 0.7);
+        this.refreshLoot();
+      }
+      this.combat.emit('kill', { target, source });
+    }
+    this.combat.emit('hit', { target, source });
+  }
+
+  private hurt(amount: number) {
+    if (this.ended || this.elapsed < this.protectedUntil || this.elapsed < this.dashEnd) return;
+    this.hp = Math.max(0, this.hp - amount);
+    this.protectedUntil = this.elapsed + 0.50;
+    this.fx.burst(this.player, 0xff394d, 10, 87);
+    this.options.audio.play('hurt');
+    if (this.options.view.settings.shake) this.cameras.main.shake(95, 0.005);
+    this.combat.emit('damage', { amount });
+    if (this.hp === 0) this.finish(false);
+  }
+
+  private finish(win: boolean) {
+    if (this.ended) return;
+    this.ended = true;
+    this.syncHud();
+    this.options.view.resultScreen(win);
+  }
+
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    this.options.controls.reset();
+  }
+
+  get implants() { return this.combat.augments; }
+  get cyberLoad() { return this.combat.load; }
+  get gunIds() { return this.guns.map(gun => gun.id); }
+
+  equip(id: WeaponId) {
+    const index = this.guns.findIndex(gun => gun.id === id);
+    if (index >= 0) this.activeSlot = index;
+  }
+
+  private aiming() {
+    const controls = this.options.controls;
+    if (!controls.touch && controls.mouse.moved) {
+      const bounds = this.game.canvas.getBoundingClientRect();
+      const p = this.cameras.main.getWorldPoint((controls.mouse.x - bounds.left) * this.scale.width / bounds.width,
+        (controls.mouse.y - bounds.top) * this.scale.height / bounds.height);
+      return Math.atan2(p.y - this.player.y, p.x - this.player.x);
+    }
+    const stick = controls.right;
+    if (controls.touch && Math.hypot(stick.x, stick.y) > 0.22) {
+      const angle = Math.atan2(stick.y, stick.x);
+      let best = 0.22;
+      let adjusted = angle;
+      for (const enemy of this.force.active) {
+        if (enemy.hp <= 0 || DISTANCE(enemy, this.player) > 195 || !canSee(this.metro, this.player, enemy)) continue;
+        const direction = Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x);
+        const delta = Phaser.Math.Angle.Wrap(direction - angle);
+        if (Math.abs(delta) >= best) continue;
+        best = Math.abs(delta);
+        adjusted = angle + delta * 0.58;
+      }
+      return adjusted;
+    }
+    return this.aim;
+  }
+
+  private movePilot(dt: number) {
+    const controls = this.options.controls;
+    const input = controls.movement;
+    const magnitude = Math.hypot(input.x, input.y);
+    const direction = magnitude > 0.12 ? Math.atan2(input.y, input.x) : this.aim;
+    if (controls.take('dash') && this.elapsed >= this.dashAt) {
+      this.dashAt = this.elapsed + DASH_COOLDOWN;
+      this.dashEnd = this.elapsed + DASH_TIME;
+      this.dashDirection = direction;
+      this.dashTrailAt = this.elapsed;
+      this.combat.startDash();
+      this.fx.ring(this.player, 0x00e5ff, 22, 0.18);
+      this.options.audio.play('dash');
+    }
+    if (this.elapsed < this.dashEnd) {
+      const from = { ...this.player };
+      move(this.metro, this.player, Math.cos(this.dashDirection) * 359 * dt, Math.sin(this.dashDirection) * 359 * dt, 7);
+      this.combat.emit('dash', { from, to: this.player });
+      if (this.elapsed >= this.dashTrailAt) {
+        this.dashTrailAt = this.elapsed + 0.034;
+        this.fx.afterimage(from, this.aim, 1);
+      }
+    } else if (magnitude > 0.12) {
+      const speed = this.combat.speed * Math.min(magnitude, 1);
+      move(this.metro, this.player, Math.cos(direction) * speed * dt, Math.sin(direction) * speed * dt, 7);
+    }
+
+    for (const enemy of this.force.active) {
+      if (enemy.hp <= 0) continue;
+      const dx = this.player.x - enemy.x;
+      const dy = this.player.y - enemy.y;
+      const gap = Math.hypot(dx, dy);
+      const overlap = enemy.radius + 6 - gap;
+      if (overlap > 0 && gap > 0.1 && this.elapsed >= this.dashEnd) {
+        move(this.metro, this.player, dx / gap * overlap, dy / gap * overlap, 7);
+      }
+    }
+
+    const bob = magnitude > 0.12 && this.elapsed >= this.dashEnd ? Math.round(Math.sin(this.elapsed * 28)) : 0;
+    this.pilot.setPosition(this.player.x, this.player.y + bob).setRotation(this.aim);
+    this.pilot.setAlpha(this.elapsed < this.protectedUntil && Math.floor(this.elapsed * 25) % 2 ? 0.52 : 1);
+  }
+
+  private shoot(dt: number) {
+    const { controls, audio } = this.options;
+    if (controls.take('slot1')) this.activeSlot = 0;
+    if (controls.take('slot2')) this.activeSlot = 1;
+    if (controls.take('swap')) this.activeSlot = 1 - this.activeSlot;
+    for (const gun of this.guns) this.combat.tickGun(gun, dt);
+    const gun = this.guns[this.activeSlot];
+    if ((controls.take('reload') || gun.rounds === 0) && this.combat.reload(gun)) {
+      audio.play('reload');
+    }
+    const firing = controls.touch ? Math.hypot(controls.right.x, controls.right.y) > 0.27 : controls.mouseDown;
+    if (firing) {
+      const muzzle = { x: this.player.x + Math.cos(this.aim) * 14, y: this.player.y + Math.sin(this.aim) * 14 };
+      const origin = blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
+      if (this.combat.fire(gun, origin, this.aim)) {
+        this.fx.burst(muzzle, weapons[gun.id].tint, 5, 85);
+        audio.play('shot', gun.id === 'grave' ? 0.7 : gun.id === 'prism' ? 2 : gun.id === 'nerve' ? 1.32 : 1);
+        if (this.options.view.settings.shake && gun.id === 'grave') this.cameras.main.shake(64, 0.0022);
+      }
+    }
+    if (controls.take('ability') && this.elapsed >= this.abilityAt) {
+      this.abilityAt = this.elapsed + this.combat.abilityCooldown;
+      audio.play('pulse');
+      this.combat.ability(this.player);
+    }
+  }
+
+  update(_time: number, delta: number) {
+    if (!this.sceneReady || this.paused || this.ended || document.hidden) return;
+    const dt = Math.min(delta / 1000, 0.033);
+    this.elapsed += dt;
+    this.combat.setTime(this.elapsed);
+    this.options.audio.volume = this.options.view.settings.volume;
+    this.fx.light = this.options.view.settings.quality === 'light';
+    this.scenery.quality(this.fx.light);
+    this.aim = this.aiming();
+    this.movePilot(dt);
+    this.enterRoom();
+    this.locateInteraction();
+    if (this.options.controls.take('interact')) this.interact();
+    if (this.paused || this.ended) return;
+
+    this.shoot(dt);
+    this.force.update(this.player, this.elapsed, dt);
+    this.projectiles.update(this.metro, this.player, this.force.active, dt);
+    this.fx.update(dt);
+    if (this.scenery.update(this.player)) this.options.view.updateMap();
+
+    if (this.room.kind !== 'entry' && this.room.kind !== 'secret' && !this.room.cleared && !this.force.alive) {
+      this.room.cleared = true;
+      this.refreshLoot();
+      this.options.view.updateMap();
+      if (this.room.kind === 'combat' && this.loot.some(item => item.room === this.room && !item.used)) {
+        this.options.view.notice('Сектор зачищен · Добыча доступна');
+      }
+    }
+    this.drawReticle();
+    if (this.elapsed >= this.nextHud) {
+      this.nextHud = this.elapsed + 0.067;
+      this.syncHud();
+    }
+  }
+
+  private drawReticle() {
+    const x = this.player.x + Math.cos(this.aim) * 33;
+    const y = this.player.y + Math.sin(this.aim) * 33;
+    this.aimMark.clear().lineStyle(1, 0x9feef5, 0.83)
+      .lineBetween(x - 5, y, x - 2, y).lineBetween(x + 2, y, x + 5, y)
+      .lineBetween(x, y - 5, x, y - 2).lineBetween(x, y + 2, x, y + 5);
+  }
+
+  private syncHud() {
+    const gun = this.guns[this.activeSlot];
+    const boss = this.force.boss;
+    const debug = this.options.view.settings.debug;
+    if (debug && this.elapsed >= this.diagnosticAt) {
+      this.diagnosticAt = this.elapsed + 0.4;
+      this.diagnostic = Math.round(this.game.loop.actualFps) + ' FPS  ·  Враги ' + this.force.alive +
+        '  ·  Снаряды ' + this.projectiles.count + '  ·  Частицы ' + this.fx.count;
+    }
+    this.options.view.update({
+      hp: this.hp, weapon: gun.id, ammo: gun.rounds, magazine: this.combat.magazine(gun.id), reload: !!gun.reloadAt,
+      dash: ready(this.elapsed, this.dashAt, DASH_COOLDOWN), ability: ready(this.elapsed, this.abilityAt, this.combat.abilityCooldown),
+      credits: this.credits, room: this.room.name, interaction: this.interactionLabel(),
+      boss: boss ? Math.round(boss.hp * 100 / enemies.warden.hp) : -1,
+      objective: this.bossDown ? 'Покинь метро через шлюз' : 'Найди и отключи WARDEN-09',
+      progress: 'СЕКТОРЫ ' + this.metro.rooms.filter(room => room.discovered).length + ' / ' + this.metro.rooms.length,
+      debug: debug ? this.diagnostic : ''
+    });
+  }
+}

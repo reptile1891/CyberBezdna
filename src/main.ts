@@ -1,0 +1,51 @@
+import Phaser from 'phaser';
+import './style.css';
+import { Audio } from './game/audio';
+import { Controls } from './game/controls';
+import type { Command } from './game/controls';
+import { Run } from './game/run';
+import { newSeed } from './game/world';
+import { View } from './ui/view';
+
+const app = document.querySelector<HTMLElement>('#app')!;
+const view = new View(document.querySelector<HTMLElement>('#ui')!);
+const audio = new Audio();
+
+const command = (action: Command) => {
+  if (['pause', 'map', 'inventory', 'debug'].includes(action)) view.toggle(action);
+  else if (!view.panel) controls.queue(action);
+};
+const controls = new Controls(app, command);
+class Boot extends Phaser.Scene {
+  constructor() { super('boot'); }
+  create() { view.ready(); }
+}
+export const game = new Phaser.Game({
+  type: Phaser.AUTO,
+  parent: 'game',
+  transparent: false,
+  backgroundColor: '#090b14',
+  pixelArt: true,
+  antialias: false,
+  roundPixels: true,
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: 800, height: 450 },
+  input: { keyboard: false, mouse: false, touch: false, gamepad: false },
+  scene: [Boot, Run]
+});
+view.bind(seed => {
+  if (view.run) {
+    view.showMenu();
+    game.scene.stop('run');
+  }
+  audio.volume = view.settings.volume;
+  audio.unlock();
+  game.scene.start('run', { seed: seed ?? newSeed(), view, controls, audio });
+}, () => {
+  view.showMenu();
+  game.scene.stop('run');
+}, command);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && view.run && !view.panel) view.show('pause');
+});
+app.addEventListener('contextmenu', event => event.preventDefault());

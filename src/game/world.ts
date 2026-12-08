@@ -1,0 +1,203 @@
+export const TILE = 16;
+export const SECTOR_W = 23;
+export const SECTOR_H = 18;
+const GRID = 4;
+export const MAP_W = GRID * SECTOR_W + 2;
+export const MAP_H = GRID * SECTOR_H + 2;
+
+export const enum Tile { Void, Panel, Plate, Grate, TrackX, TrackY, Wall, Block, Door, Cable, Stripe }
+export const solid = (tile: Tile) => tile === Tile.Void || tile === Tile.Wall || tile === Tile.Block || tile === Tile.Door;
+
+export interface Point { x: number; y: number }
+export interface Room extends Point {
+  id: number;
+  gx: number;
+  gy: number;
+  width: number;
+  height: number;
+  name: string;
+  style: number;
+  kind: 'entry' | 'combat' | 'boss' | 'secret';
+  distance: number;
+  neighbors: number[];
+  spawns: Point[];
+  cleared: boolean;
+  discovered: boolean;
+}
+
+export interface Metro {
+  seed: number;
+  tiles: Tile[][];
+  rooms: Room[];
+  entry: Room;
+  boss: Room;
+  secret: Room;
+  gate: Point[];
+}
+
+export function randomFrom(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mix = Math.imul(state ^ state >>> 15, 1 | state);
+    mix ^= mix + Math.imul(mix ^ mix >>> 7, 61 | mix);
+    return ((mix ^ mix >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+export function newSeed() {
+  return crypto.getRandomValues(new Uint32Array(1))[0];
+}
+
+export const inRoom = (room: Room, x: number, y: number, margin = 0) =>
+  Math.abs(x / TILE - room.x - 0.5) <= room.width / 2 + margin &&
+  Math.abs(y / TILE - room.y - 0.5) <= room.height / 2 + margin;
+
+export const center = (point: Point): Point => ({ x: (point.x + 0.5) * TILE, y: (point.y + 0.5) * TILE });
+
+const plans = [
+  { name: 'Платформа «Глубина»', w: 21, h: 13, floor: Tile.TrackX, blocks: [[-6, -4], [6, 4]] },
+  { name: 'Кабельный коллектор', w: 15, h: 13, floor: Tile.Cable, blocks: [[-4, -3], [4, 3], [4, -4]] },
+  { name: 'Ремонтное депо', w: 21, h: 15, floor: Tile.TrackY, blocks: [[-7, -4], [-6, -4], [7, 4], [6, 4]] },
+  { name: 'Подстанция', w: 17, h: 13, floor: Tile.Stripe, blocks: [[-5, -4], [5, -4], [-5, 4], [5, 4]] },
+  { name: 'Вентиляционный узел', w: 15, h: 11, floor: Tile.Grate, blocks: [[-4, 3], [4, -3]] },
+  { name: 'Зал эскалаторов', w: 17, h: 15, floor: Tile.TrackY, blocks: [[-5, -5], [5, 5], [-5, 5]] },
+  { name: 'Пункт досмотра', w: 19, h: 11, floor: Tile.Stripe, blocks: [[-5, 3], [-4, 3], [4, -3], [5, -3]] },
+  { name: 'Коммутатор', w: 15, h: 15, floor: Tile.Cable, blocks: [[-5, -4], [5, -4], [4, 4], [-4, 4]] },
+  { name: 'Зал ожидания', w: 19, h: 13, floor: Tile.Plate, blocks: [[-5, -4], [5, -4], [-5, 4], [5, 4]] },
+  { name: 'Холодный склад', w: 17, h: 13, floor: Tile.Grate, blocks: [[-5, -3], [-5, -4], [5, 3], [5, 4]] },
+  { name: 'Дренажный зал', w: 19, h: 15, floor: Tile.Grate, blocks: [[-6, 5], [6, -5], [6, 5]] },
+  { name: 'Сигнальный пост', w: 15, h: 11, floor: Tile.Cable, blocks: [[-4, -3], [4, 3]] }
+];
+
+const adjacent = (cell: number) => {
+  const x = cell % GRID;
+  const y = Math.floor(cell / GRID);
+  return [x > 0 ? cell - 1 : -1, x < GRID - 1 ? cell + 1 : -1,
+    y > 0 ? cell - GRID : -1, y < GRID - 1 ? cell + GRID : -1].filter(next => next >= 0);
+};
+
+function shuffle<T>(values: T[], random: () => number) {
+  for (let i = values.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [values[i], values[j]] = [values[j], values[i]];
+  }
+  return values;
+}
+
+export function generateMetro(seed: number): Metro {
+  const random = randomFrom(seed);
+  const tileNoise = randomFrom(seed ^ 0x1e35a7bd);
+  const tiles = Array.from({ length: MAP_H }, () => Array<Tile>(MAP_W).fill(Tile.Void));
+  const corner = Math.floor(random() * 3) + GRID * Math.floor(random() * 3);
+  const square = [corner, corner + 1, corner + GRID, corner + GRID + 1];
+  const cells = new Map(square.map(cell => [cell, adjacent(cell).filter(next => square.includes(next))]));
+  const roomCount = 12 + Math.floor(random() * 3);
+  while (cells.size < roomCount - 1) {
+    const frontier = [...cells.keys()].flatMap(parent => adjacent(parent)
+      .filter(next => !cells.has(next)).map(next => ({ parent, next })));
+    const { parent, next } = frontier[Math.floor(random() * frontier.length)];
+    cells.set(next, [parent]);
+    cells.get(parent)!.push(next);
+    for (const neighbor of adjacent(next)) {
+      if (neighbor !== parent && cells.has(neighbor) && random() < 0.35) {
+        cells.get(next)!.push(neighbor);
+        cells.get(neighbor)!.push(next);
+      }
+    }
+  }
+
+  const perimeter = [...cells.keys()].filter(cell => [0, GRID - 1].includes(cell % GRID) ||
+    [0, GRID - 1].includes(Math.floor(cell / GRID)));
+  const start = shuffle(perimeter, random)[0];
+  const distances = new Map([[start, 0]]);
+  const queue = [start];
+  for (const cell of queue) {
+    for (const next of cells.get(cell)!) {
+      if (distances.has(next)) continue;
+      distances.set(next, distances.get(cell)! + 1);
+      queue.push(next);
+    }
+  }
+  const bossCell = queue.at(-1)!;
+  const frontier = [...cells.keys()].filter(cell => cell !== bossCell).flatMap(parent =>
+    adjacent(parent).filter(next => !cells.has(next)).map(next => ({ parent, next })));
+  const { parent, next: secretCell } = shuffle(frontier, random)[0];
+  cells.set(secretCell, [parent]);
+  cells.get(parent)!.push(secretCell);
+  distances.set(secretCell, distances.get(parent)! + 1);
+
+  const templates = shuffle(plans.map((_, index) => index), random);
+  let combatIndex = 0;
+  const rooms = [...cells].map(([cell, neighbors]): Room => {
+    const gx = cell % GRID;
+    const gy = Math.floor(cell / GRID);
+    const kind = cell === start ? 'entry' : cell === bossCell ? 'boss' : cell === secretCell ? 'secret' : 'combat';
+    const style = kind === 'combat' ? templates[combatIndex++] : kind === 'boss' ? 0 : kind === 'secret' ? 7 : 6;
+    const plan = plans[style];
+    const room: Room = {
+      id: cell, gx, gy, x: 1 + gx * SECTOR_W + Math.floor(SECTOR_W / 2),
+      y: 1 + gy * SECTOR_H + Math.floor(SECTOR_H / 2),
+      width: kind === 'boss' ? 21 : plan.w, height: kind === 'boss' ? 15 : plan.h,
+      name: kind === 'entry' ? 'Шлюз экспедиции' : kind === 'boss' ? 'Пост WARDEN-09' :
+        kind === 'secret' ? 'Архив Смотрителя' : plan.name,
+      kind, style, distance: distances.get(cell)!, neighbors, spawns: [],
+      cleared: kind === 'entry' || kind === 'secret', discovered: kind === 'entry'
+    };
+    const halfW = Math.floor(room.width / 2);
+    const halfH = Math.floor(room.height / 2);
+    for (let dy = -halfH; dy <= halfH; dy++) {
+      for (let dx = -halfW; dx <= halfW; dx++) {
+        const axis = plan.floor === Tile.TrackY || plan.floor === Tile.Cable ? dx : dy;
+        const accent = Math.abs(axis) === 2 || (Math.abs(dx) === halfW - 1 && Math.abs(dy) > 2);
+        tiles[room.y + dy][room.x + dx] = accent ? plan.floor : tileNoise() < 0.17 ? Tile.Plate : Tile.Panel;
+      }
+    }
+    if (kind === 'combat') {
+      for (const [dx, dy] of plan.blocks) tiles[room.y + dy][room.x + dx] = Tile.Block;
+    }
+    const positions = [[-4, -3], [0, -4], [4, -3], [-4, 3], [0, 4], [4, 3], [-5, 0], [5, 0]];
+    room.spawns = shuffle(positions.filter(([dx, dy]) => !solid(tiles[room.y + dy][room.x + dx])), random)
+      .map(([dx, dy]) => center({ x: room.x + dx, y: room.y + dy }));
+    return room;
+  });
+
+  const gate: Point[] = [];
+  for (const room of rooms) {
+    for (const neighbor of room.neighbors) {
+      if (neighbor < room.id) continue;
+      const other = rooms.find(candidate => candidate.id === neighbor)!;
+      const horizontal = room.y === other.y;
+      const length = horizontal ? other.x - room.x : other.y - room.y;
+      const sharedX = room.x + Math.floor(length / 2);
+      const sharedY = room.y + Math.floor(length / 2);
+      for (let step = 0; step <= length; step++) {
+        for (let across = -1; across <= 1; across++) {
+          const x = horizontal ? room.x + step : room.x + across;
+          const y = horizontal ? room.y + across : room.y + step;
+          if (tiles[y][x] === Tile.Void) tiles[y][x] = across === -1 ? Tile.Grate : Tile.Panel;
+          if ((room.kind === 'secret' || other.kind === 'secret') &&
+              (horizontal ? x === sharedX : y === sharedY)) {
+            tiles[y][x] = Tile.Door;
+            gate.push({ x, y });
+          }
+        }
+      }
+    }
+  }
+
+  for (let y = 1; y < MAP_H - 1; y++) {
+    for (let x = 1; x < MAP_W - 1; x++) {
+      if (tiles[y][x] === Tile.Void && [[0, -1], [1, 0], [0, 1], [-1, 0]]
+        .some(([dx, dy]) => !solid(tiles[y + dy][x + dx]) || tiles[y + dy][x + dx] === Tile.Door)) {
+        tiles[y][x] = Tile.Wall;
+      }
+    }
+  }
+  return {
+    seed, tiles, rooms, gate,
+    entry: rooms.find(room => room.kind === 'entry')!,
+    boss: rooms.find(room => room.kind === 'boss')!,
+    secret: rooms.find(room => room.kind === 'secret')!
+  };
+}

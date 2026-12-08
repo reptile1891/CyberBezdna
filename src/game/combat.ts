@@ -1,0 +1,270 @@
+import Phaser from 'phaser';
+import { implants, weapons } from './catalog';
+import type { ImplantId, WeaponId } from './catalog';
+import { blocked } from './motion';
+import type { Metro, Point } from './world';
+
+export interface Gun { id: WeaponId; rounds: number; ready: number; reloadAt: number; heat: number }
+
+export interface Target extends Point {
+  id: number;
+  hp: number;
+  radius: number;
+  slowUntil: number;
+}
+
+export type DamageSource = 'shot' | 'chain' | 'blast' | 'dash' | 'ability';
+
+export interface ShotSpec {
+  angle: number;
+  speed: number;
+  range: number;
+  damage: number;
+  tint: number;
+  pierce?: number;
+  bounce?: number;
+  hostile?: boolean;
+  large?: boolean;
+}
+
+interface Projectile extends Point {
+  readonly sprite: Phaser.GameObjects.Image;
+  readonly hit: number[];
+  left: number;
+  vx: number;
+  vy: number;
+  damage: number;
+  pierce: number;
+  bounce: number;
+  tint: number;
+  hostile: boolean;
+  radius: number;
+}
+
+interface ProjectileHandlers {
+  hit: (target: Target, amount: number, x: number, y: number) => void;
+  hurt: (amount: number) => void;
+  impact: (x: number, y: number, tint: number) => void;
+}
+
+export class Projectiles {
+  private readonly pool: Projectile[];
+
+  constructor(scene: Phaser.Scene, private readonly handlers: ProjectileHandlers) {
+    this.pool = Array.from({ length: 164 }, () => ({
+      sprite: scene.add.image(0, 0, 'slug').setVisible(false).setDepth(14),
+      hit: [], x: 0, y: 0, left: 0, vx: 0, vy: 0, damage: 0, pierce: 0,
+      bounce: 0, tint: 0, hostile: false, radius: 2
+    }));
+  }
+
+  spawn(origin: Point, spec: ShotSpec) {
+    const shot = this.pool.find(item => item.left <= 0);
+    if (!shot) return;
+    shot.hit.length = 0;
+    shot.x = origin.x;
+    shot.y = origin.y;
+    shot.left = spec.range;
+    shot.vx = Math.cos(spec.angle) * spec.speed;
+    shot.vy = Math.sin(spec.angle) * spec.speed;
+    shot.damage = spec.damage;
+    shot.pierce = spec.pierce ?? 0;
+    shot.bounce = spec.bounce ?? 0;
+    shot.tint = spec.tint;
+    shot.hostile = spec.hostile ?? false;
+    shot.radius = spec.large ? 4 : 2;
+    shot.sprite.setPosition(shot.x, shot.y).setRotation(spec.angle).setVisible(true)
+      .setTint(spec.tint).setScale(spec.large ? 1.65 : spec.hostile ? 1.2 : 1);
+  }
+
+  private remove(shot: Projectile) {
+    shot.left = 0;
+    shot.sprite.setVisible(false);
+  }
+
+  update(metro: Metro, player: Point, targets: readonly Target[], dt: number) {
+    for (const shot of this.pool) {
+      if (shot.left <= 0) continue;
+      if (Math.hypot(shot.x - player.x, shot.y - player.y) > 500) { this.remove(shot); continue; }
+      const travel = Math.min(shot.left, Math.hypot(shot.vx, shot.vy) * dt);
+      const steps = Math.max(1, Math.ceil(travel / 5));
+      let stepTime = dt / steps;
+      if (travel === shot.left) stepTime = travel / (steps * Math.hypot(shot.vx, shot.vy));
+      for (let step = 0; step < steps && shot.left > 0; step++) {
+        const nextX = shot.x + shot.vx * stepTime;
+        const nextY = shot.y + shot.vy * stepTime;
+        if (blocked(metro, nextX, nextY, 1)) {
+          this.handlers.impact(shot.x, shot.y, shot.tint);
+          if (shot.bounce <= 0) { this.remove(shot); break; }
+          const wallX = blocked(metro, nextX, shot.y, 1);
+          const wallY = blocked(metro, shot.x, nextY, 1);
+          if (wallX || !wallY) shot.vx *= -1;
+          if (wallY || !wallX) shot.vy *= -1;
+          shot.bounce--;
+          shot.sprite.setRotation(Math.atan2(shot.vy, shot.vx));
+          continue;
+        }
+        shot.x = nextX;
+        shot.y = nextY;
+        if (shot.hostile) {
+          if (Math.hypot(shot.x - player.x, shot.y - player.y) <= 7 + shot.radius) {
+            this.handlers.hurt(shot.damage);
+            this.remove(shot);
+          }
+          continue;
+        }
+        for (const target of targets) {
+          if (target.hp <= 0 || shot.hit.includes(target.id) ||
+              Math.hypot(shot.x - target.x, shot.y - target.y) > target.radius + shot.radius) continue;
+          this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy);
+          shot.hit.push(target.id);
+          if (shot.pierce <= 0) this.remove(shot);
+          else shot.pierce--;
+          break;
+        }
+      }
+      if (shot.left <= travel) this.remove(shot);
+      else {
+        shot.left -= travel;
+        shot.sprite.setPosition(shot.x, shot.y);
+      }
+    }
+  }
+
+  get count() {
+    return this.pool.reduce((count, item) => count + Number(item.left > 0), 0);
+  }
+}
+
+interface CombatEvents {
+  shot: { origin: Point; spec: ShotSpec; serial: number };
+  hit: { target: Target; source: DamageSource };
+  kill: { target: Target; source: DamageSource };
+  dash: { from: Point; to: Point };
+  damage: { amount: number };
+  reload: { gun: Gun };
+}
+
+export class Combat {
+  readonly augments = new Set<ImplantId>();
+  private readonly listeners: { [K in keyof CombatEvents]: Array<(event: CombatEvents[K]) => void> } = {
+    shot: [], hit: [], kill: [], dash: [], damage: [], reload: []
+  };
+  private serial = 0;
+  private time = 0;
+  private readonly rammed = new Set<number>();
+
+  constructor(private readonly hooks: {
+    targets: () => readonly Target[];
+    damage: (target: Target, amount: number, source: DamageSource) => void;
+    heal: (amount: number) => void;
+    launch: (origin: Point, spec: ShotSpec) => void;
+    arc: (from: Point, to: Point) => void;
+    burst: (point: Point, radius: number, color: number) => void;
+    visible: (from: Point, to: Point) => boolean;
+  }) {
+    this.on('shot', ({ origin, spec, serial }) => {
+      if (this.has('echo') && serial % 3 === 0) {
+        this.hooks.launch(origin, { ...spec, angle: spec.angle + 0.18, damage: Math.ceil(spec.damage * 0.7) });
+      }
+    });
+    this.on('hit', ({ target, source }) => {
+      if (source !== 'shot') return;
+      if (this.has('frost')) target.slowUntil = this.time + 1.7;
+      if (!this.has('arc')) return;
+      const next = this.hooks.targets().find(other => other !== target && other.hp > 0 &&
+        Math.hypot(target.x - other.x, target.y - other.y) < 70 && this.hooks.visible(target, other));
+      if (!next) return;
+      this.hooks.arc(target, next);
+      this.hooks.damage(next, 15, 'chain');
+    });
+    this.on('kill', ({ target, source }) => {
+      if (this.has('harvest')) this.hooks.heal(4);
+      if (this.has('rupture') && source !== 'blast') {
+        this.hooks.burst(target, 42, 0xff67b3);
+        this.area(target, 42, 26, 'blast');
+      }
+    });
+    this.on('dash', ({ from, to }) => {
+      if (!this.has('ram')) return;
+      for (const target of this.hooks.targets()) {
+        if (target.hp <= 0 || this.rammed.has(target.id) ||
+            Math.hypot(to.x - target.x, to.y - target.y) > target.radius + 12 || !this.hooks.visible(from, target)) continue;
+        this.rammed.add(target.id);
+        this.hooks.damage(target, 36, 'dash');
+      }
+    });
+  }
+
+  on<K extends keyof CombatEvents>(key: K, handler: (event: CombatEvents[K]) => void) {
+    this.listeners[key].push(handler);
+  }
+
+  emit<K extends keyof CombatEvents>(key: K, event: CombatEvents[K]) {
+    for (const handler of this.listeners[key]) handler(event);
+  }
+
+  has(id: ImplantId) { return this.augments.has(id); }
+  setTime(time: number) { this.time = time; }
+  add(id: ImplantId) { this.augments.add(id); }
+  startDash() { this.rammed.clear(); }
+  get speed() { return this.has('surge') ? 134 : 114; }
+  get abilityCooldown() { return this.has('overdrive') ? 5.5 : 8.5; }
+  get load() { return [...this.augments].reduce((sum, id) => sum + implants[id].load, 0); }
+
+  magazine(id: WeaponId) {
+    return Math.ceil(weapons[id].magazine * (this.has('chamber') ? 1.35 : 1));
+  }
+
+  makeGun(id: WeaponId): Gun {
+    return { id, rounds: this.magazine(id), ready: 0, reloadAt: 0, heat: 0 };
+  }
+
+  reload(gun: Gun) {
+    if (gun.reloadAt || gun.rounds >= this.magazine(gun.id)) return false;
+    gun.reloadAt = this.time + weapons[gun.id].reload * (this.has('loader') ? 0.7 : 1);
+    return true;
+  }
+
+  tickGun(gun: Gun, dt: number) {
+    gun.heat = Math.max(0, gun.heat - dt * 1.8);
+    if (!gun.reloadAt || gun.reloadAt > this.time) return;
+    gun.reloadAt = 0;
+    gun.rounds = this.magazine(gun.id);
+    this.emit('reload', { gun });
+  }
+
+  fire(gun: Gun, origin: Point, angle: number) {
+    if (gun.rounds <= 0 || gun.reloadAt || gun.ready > this.time) return false;
+    const def = weapons[gun.id];
+    gun.rounds--;
+    gun.ready = this.time + def.interval;
+    gun.heat = Math.min(1, gun.heat + 0.24);
+    const spec: ShotSpec = {
+      angle, speed: def.speed, damage: def.damage, range: def.range, tint: def.tint,
+      bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
+      large: gun.id === 'pulse' || gun.id === 'prism'
+    };
+    for (let i = 0; i < def.pellets; i++) {
+      const offset = def.pellets > 1 ? i / (def.pellets - 1) - 0.5 : Math.random() - 0.5;
+      const spread = def.spread + (gun.id === 'nerve' ? gun.heat * 0.36 : 0);
+      this.hooks.launch(origin, { ...spec, angle: angle + offset * spread });
+    }
+    this.emit('shot', { origin, spec, serial: ++this.serial });
+    return true;
+  }
+
+  private area(origin: Point, radius: number, amount: number, source: DamageSource) {
+    for (const target of this.hooks.targets()) {
+      if (target.hp > 0 && Math.hypot(origin.x - target.x, origin.y - target.y) <= radius &&
+          this.hooks.visible(origin, target)) this.hooks.damage(target, amount, source);
+    }
+  }
+
+  ability(origin: Point) {
+    const boosted = this.has('overdrive');
+    const radius = boosted ? 105 : 72;
+    this.hooks.burst(origin, radius, 0x00e5ff);
+    this.area(origin, radius, boosted ? 64 : 32, 'ability');
+  }
+}
