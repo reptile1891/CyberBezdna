@@ -270,11 +270,12 @@ export class Run extends Phaser.Scene implements RunView {
         let travel = 0;
         for (; travel < range; travel += 4) {
           const x = origin.x + dx * travel, y = origin.y + dy * travel;
-          if (this.industry?.hitCell(x, y, this.elapsed) || blocked(this.metro, x, y, 1)) break;
+          if (this.industry?.blocksBeam(x, y) || blocked(this.metro, x, y, 1)) break;
         }
         return { x: origin.x + dx * Math.min(travel, range), y: origin.y + dy * Math.min(travel, range) };
       },
       beam: (start, end, color, heavy) => {
+        this.industry?.hitCell(end.x, end.y, this.elapsed);
         this.fx.beam(start, end, color, heavy ? .23 : .12, heavy ? 6 : 3);
         this.fx.beam(start, end, 0xf5fbff, heavy ? .16 : .10, heavy ? 2 : 1);
       },
@@ -511,6 +512,9 @@ export class Run extends Phaser.Scene implements RunView {
       this.addLoot('event', center({ x: room.x - 3, y: room.y + 2 }), room, undefined, eventDefinition(site).sprite);
       if (site.id === 'last-train') this.trains.set(room.id, this.add.image(0, 0, 'props', 'last-train').setDepth(4).setVisible(false));
     }
+    // Append to keep pickup indices from existing checkpoint files stable.
+    const { entry } = this.metro;
+    if (this.metro.biome !== 'metro') this.addLoot('med', center({ x: entry.x, y: entry.y - 2 }), entry);
     this.refreshLoot();
   }
 
@@ -569,7 +573,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private interactionLabel() {
-    if (this.industry?.near(this.player)) return 'Отключить оборудование';
+    if (!this.nearby && this.industry?.near(this.player)) return 'Отключить оборудование';
     const item = this.nearby;
     if (!item) return '';
     if (item.kind === 'exit') return this.exitReady ? (biomes[this.metro.biome].next ? 'Выбрать маршрут' : 'Завершить экспедицию') : 'Выход заблокирован';
@@ -592,7 +596,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private interact() {
-    if (this.industry?.near(this.player)) {
+    if (!this.nearby && this.industry?.near(this.player)) {
       this.industry.stop();
       this.options.view.notice('Оборудование сектора отключено');
       this.options.view.saveActive();
@@ -705,14 +709,17 @@ export class Run extends Phaser.Scene implements RunView {
 
   private deployEvent(foes: readonly EnemyId[]) {
     const points = this.room.spawns.filter(point => DISTANCE(point, this.player) >= 34 &&
-      !blocked(this.metro, point.x, point.y, 10)).slice(0, foes.length);
+      !blocked(this.metro, point.x, point.y, 12)).slice(0, foes.length);
     return points.length === foes.length && this.force.alive + foes.length <= 8
       ? this.force.deploy(points, foes) : [];
   }
 
   private takeWeapon(weapon: WeaponId) {
     const equipped = this.guns.find(gun => gun.id === weapon);
-    if (equipped) equipped.rounds = this.combat.magazine(weapon);
+    if (equipped) {
+      equipped.rounds = this.combat.magazine(weapon);
+      equipped.reloadAt = 0;
+    }
     else this.guns[this.activeSlot] = this.combat.makeGun(weapon);
   }
 
@@ -870,7 +877,7 @@ export class Run extends Phaser.Scene implements RunView {
     security.update(dt, eligible ? this.room.id : undefined, () => {
       if (this.force.alive > 6) return [];
       return this.room.spawns.filter(point => DISTANCE(point, this.player) >= 56 &&
-        !blocked(this.metro, point.x, point.y, 10) &&
+        !blocked(this.metro, point.x, point.y, 12) &&
         this.force.active.every(enemy => enemy.hp <= 0 || DISTANCE(point, enemy) > enemy.radius + 13)).slice(0, 2);
     }, (points, stage) => {
       this.force.reinforce(points, stage);
@@ -1150,7 +1157,9 @@ export class Run extends Phaser.Scene implements RunView {
     const firing = controls.touch ? Math.hypot(controls.right.x, controls.right.y) > 0.27 : controls.mouseDown;
     if (firing) {
       const muzzle = { x: this.player.x + Math.cos(this.aim) * 14, y: this.player.y + Math.sin(this.aim) * 14 };
-      const origin = blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
+      const nose = this.force.active.some(target => target.hp > 0 &&
+        DISTANCE(muzzle, target) < target.radius + 3 && DISTANCE(this.player, target) < target.radius + 16);
+      const origin = nose || blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
       if (this.combat.fire(gun, gun.id === 'mono' ? this.player : origin, this.aim)) {
         this.recoil = art.recoil;
         this.firedAt = this.elapsed;
@@ -1289,7 +1298,7 @@ export class Run extends Phaser.Scene implements RunView {
       bossPhase: boss && boss.kind !== 'warden' ? boss.phase + 1 : 0,
       bossAttack: boss?.state === 'windup' ? (boss.kind === 'architect' ? ['Лазерный рез', 'Удар манипуляторов', boss.attackPhase === 1 ? 'Печать дронов' : 'Аварийный сброс'] : boss.kind === 'butcher' ? ['Кинжальный рывок', 'Хирургический разрез', 'Шов разрыва'] : ['Веерный залп', 'Лазер', 'Вызов дронов'])[boss.attack] : '',
       objective: !allRelaysOnline ? 'Активируй реле доступа' :
-        this.bossDown ? (biomes[this.metro.biome].next ? 'Выбери маршрут у шлюза' : 'Покинь трущобы через шлюз') :
+        this.bossDown ? (biomes[this.metro.biome].next ? 'Выбери маршрут у шлюза' : 'Эвакуируйся через шлюз') :
           'Найди и отключи ' + enemies[biomes[this.metro.biome].boss].name,
       progress: 'РЕЛЕ ' + relaysOnline + ' / ' + this.metro.relays.length,
       threat: this.security ? Math.floor(this.security.score) : -1,

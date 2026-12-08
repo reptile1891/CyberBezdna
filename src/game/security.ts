@@ -29,7 +29,8 @@ export class Security {
   warningIn(roomId: number) { return this.warning?.roomId === roomId; }
 
   add(amount: number) {
-    this.threat = Math.min(100, this.threat + amount);
+    if (amount < 0) this.reduce(-amount);
+    else this.threat = Math.min(100, this.threat + amount);
   }
 
   shot(time: number, loud: boolean) {

@@ -300,7 +300,7 @@ export class View {
     const biome = biomes[run.metro.biome];
     this.fields.depth.textContent = biome.depth;
     this.fields['boss-name'].textContent = enemies[biome.boss].name;
-    this.fields['boss-title'].textContent = enemies[biome.boss].name;
+    this.fields['boss-title'].textContent = biome.boss === 'warden' ? 'СМОТРИТЕЛЬ' : '';
     this.result = false;
     this.lastHUD = undefined;
     this.settingsFromPause = false;
@@ -330,6 +330,8 @@ export class View {
     if (!current) return;
     updateStats(this.stats, latest => {
       if (latest.activeRun?.id !== current.id) return;
+      const active = latest.activeRun;
+      if (biomes[active.biome ?? 'metro'].depth > biomes[current.biome ?? 'metro'].depth || active.elapsed > current.elapsed) return;
       latest.activeRun = current;
       if (record && !latest.records.includes(record)) latest.records.push(record);
     });
@@ -352,7 +354,8 @@ export class View {
     if (!run) return 0;
     let secured = 0;
     updateStats(this.stats, latest => {
-      if (latest.activeRun?.id !== run.expeditionId) return;
+      if (latest.activeRun?.id !== run.expeditionId ||
+          (latest.activeRun.biome ?? 'metro') !== run.metro.biome || latest.activeRun.elapsed > run.elapsed) return;
       if (outcome === 'victory' || outcome === 'evacuation') secured = run.cores;
       latest.cores += secured;
       latest.kills += run.kills;
@@ -510,7 +513,7 @@ export class View {
       set('threat', Math.max(0, hud.threat) + '% · ' + threatNames[hud.threatLevel]);
       this.fields.threatbar.style.width = Math.max(0, hud.threat) + '%';
     }
-    if (old?.bossPhase !== hud.bossPhase) set('boss-title', hud.bossPhase ? enemies[biomes[this.run!.metro.biome].boss].name + ' · ФАЗА ' + hud.bossPhase + ' / 3' : 'СМОТРИТЕЛЬ');
+    if (old?.bossPhase !== hud.bossPhase) set('boss-title', hud.bossPhase ? 'ФАЗА ' + hud.bossPhase + ' / 3' : 'СМОТРИТЕЛЬ');
     set('bossAttack', hud.bossAttack);
     set('room', hud.room);
     set('progress', hud.progress);
@@ -718,7 +721,9 @@ export class View {
       drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true, this.run.serviceRooms, this.run.facilities, this.run.eventSites);
     } else if (panel === 'inventory' && this.run) {
       this.open(panel, `<h2>Снаряжение</h2>${cyberSummary(this.run.cyber)}
-        <div class="gear-list">${this.run.gunIds.map((id, i) => button(String(i + 1) + ' · ' + weapons[id].name, 'equip/' + id)).join('')}</div>
+        <div class="gear-list">${this.run.gunIds.map((id, i) => `<div>
+          ${button(String(i + 1) + ' · ' + weapons[id].name, 'equip/' + id)}
+          <p>${weapons[id].description}</p></div>`).join('')}</div>
         <div class="inventory-list">${[...this.run.implants].map(id => `<div><b class="gear-label" style="color:${implants[id].color}">${gearIcon(`implant-${id}`)}${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);
     }
   }

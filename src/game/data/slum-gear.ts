@@ -34,7 +34,7 @@ export const slumEnemies = {
   psycho: { name: 'Киберпсихопат', hp: 101, speed: 109, range: 35, windup: .34, recovery: .67, damage: 19, radius: 9, tint: 0xff657e },
   merc: { name: 'Тяжёлый наёмник', hp: 152, speed: 40, range: 144, windup: .78, recovery: 1.52, damage: 20, radius: 11, tint: 0xffcd6e },
   turret: { name: 'Станковая турель', hp: 41, speed: 0, range: 154, windup: .5, recovery: 1.07, damage: 12, radius: 7, tint: 0x8ddbef },
-  butcher: { name: 'МЯСНИК', hp: 1050, speed: 54, range: 160, windup: .86, recovery: 1.35, damage: 23, radius: 18, tint: 0xff6598 }
+  butcher: { name: 'МЯСНИК', hp: 950, speed: 54, range: 160, windup: .86, recovery: 1.35, damage: 23, radius: 18, tint: 0xff6598 }
 } as const;
 
 export const gangs = { samurai: 'thorns', bandit: 'frame', runner: 'thorns', smuggler: 'frame',

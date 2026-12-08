@@ -25,7 +25,7 @@ export function isUnlockableStarter(value: unknown): value is UnlockableStarter 
 }
 
 export const supplies = {
-  heal: { title: 'Медицинская помощь', description: 'Восстанавливает до 38 HP.', cost: 26, amount: 38 },
+  heal: { title: 'Медицинская помощь', description: 'Восстанавливает до 38 HP.', cost: 21, amount: 38 },
   jam: { title: 'Сброс тревоги', description: 'Снижает угрозу на 40 пунктов.', cost: 16, amount: 40 }
 } as const;
 export type SupplyService = keyof typeof supplies;

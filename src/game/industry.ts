@@ -104,8 +104,16 @@ export class Industry {
     this.hooks.sound('mill-grid');
   }
 
+  private cellAt(x: number, y: number) {
+    return this.active.find(item => item.kind === 'cell' && !item.spent && Math.hypot(item.x - x, item.y - y) < 11);
+  }
+
+  blocksBeam(x: number, y: number) {
+    return this.cellAt(x, y) !== undefined;
+  }
+
   hitCell(x: number, y: number, elapsed: number) {
-    const cell = this.active.find(item => item.kind === 'cell' && !item.spent && Math.hypot(item.x - x, item.y - y) < 11);
+    const cell = this.cellAt(x, y);
     if (!cell) return false;
     this.arm(cell, elapsed);
     return true;

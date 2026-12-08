@@ -138,7 +138,7 @@ function isWeaponEffects(value: unknown) {
 
 function isSecurity(value: unknown) {
   const security = asObject<SecurityCheckpoint>(value);
-  if (!security || !finite(security.score) || security.score < 0 || security.score > 100 ||
+  if (!security || !finite(security.score) || security.score < -100 || security.score > 100 ||
       !natural(security.sent) || security.sent > WAVE_THRESHOLDS.length ||
       !finite(security.nextNoise) || security.nextNoise < 0) return false;
   if (security.warning === undefined) return true;
@@ -229,7 +229,10 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
     return !!room && roomId(room.id) && typeof room.discovered === 'boolean' && typeof room.cleared === 'boolean' &&
       (room.relay === undefined || room.relay === 'offline' || room.relay === 'online');
   })) return null;
-  return c as RunCheckpoint;
+  const checkpoint = c as RunCheckpoint;
+  const security = checkpoint.security;
+  // Versions before 0.5.1 could write a negative score after a peaceful event.
+  return security && security.score < 0 ? { ...checkpoint, security: { ...security, score: 0, warning: undefined } } : checkpoint;
 }
 
 export function isRunRecord(value: unknown): value is RunRecord {

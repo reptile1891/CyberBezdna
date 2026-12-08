@@ -95,8 +95,15 @@ export class Controls {
       }
     }
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-touch-command]')) {
-      button.addEventListener('click', () => {
-        if (this.running) onCommand(button.dataset.touchCommand as Command);
+      const command = button.dataset.touchCommand as Command;
+      button.addEventListener('pointerdown', event => {
+        if (!this.running || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return;
+        event.preventDefault();
+        onCommand(command);
+      });
+      button.addEventListener('click', event => {
+        if (!this.running || ('pointerType' in event && (event.pointerType === 'touch' || event.pointerType === 'pen'))) return;
+        onCommand(command);
       });
     }
   }

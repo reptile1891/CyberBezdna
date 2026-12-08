@@ -42,5 +42,5 @@ export const ironEnemies = {
   replicator: {name:'Репликатор',hp:127,speed:49,range:160,windup:.92,recovery:1.9,damage:15,radius:11,tint:0xffc473},
   ironSentry: {name:'Заклёпочная турель',hp:40,speed:0,range:135,windup:.51,recovery:1.4,damage:10,radius:7,tint:0xffcc79},
   ironMite: {name:'Резьбовой дрон',hp:31,speed:117,range:27,windup:.35,recovery:1.07,damage:11,radius:7,tint:0x83eaff},
-  architect: {name:'АРХИТЕКТОР',hp:1450,speed:36,range:210,windup:1.02,recovery:1.58,damage:27,radius:23,tint:0xffa45b}
+  architect: {name:'АРХИТЕКТОР',hp:1320,speed:36,range:210,windup:1.02,recovery:1.58,damage:27,radius:23,tint:0xffa45b}
 } as const;

@@ -8,7 +8,7 @@ import type { EnemyId } from './catalog';
 import type { ShotSpec, Target } from './combat';
 import type { Sound } from './audio';
 import { blocked, canSee, FlowField, move } from './motion';
-import { center, inRoom } from './world';
+import { center, inRoom, TILE } from './world';
 import type { Metro, Point, Room } from './world';
 
 type State = 'idle' | 'chase' | 'windup' | 'attack' | 'recover' | 'dead';
@@ -72,6 +72,7 @@ export class EnemyForce {
   private readonly sectors = new Map<number, Enemy[]>();
   private readonly encounters: Room[];
   private readonly flow = new FlowField();
+  private readonly heavyFlow = new FlowField(12);
   private readonly ground: Phaser.GameObjects.Graphics;
   private readonly tell: Phaser.GameObjects.Graphics;
   private readonly bars: Phaser.GameObjects.Graphics;
@@ -117,6 +118,13 @@ export class EnemyForce {
     this.bars.clear();
   }
 
+  private fitSpawn(point: Point, room: Room, radius: number, occupied: readonly Enemy[] = []) {
+    if (!blocked(this.metro, point.x, point.y, radius) && !occupied.some(e => e.hp > 0 && distance(point, e) < radius + e.radius)) return point;
+    return room.spawns.filter(p => !blocked(this.metro, p.x, p.y, radius) &&
+      !occupied.some(e => e.hp > 0 && distance(p, e) < radius + e.radius))
+      .sort((a, b) => distance(a, point) - distance(b, point))[0] ?? center(room);
+  }
+
   private spawn(kind: EnemyId, point: Point, room: Room, elite = false) {
     const def = enemies[kind];
     const sprite = this.scene.add.image(point.x, point.y,
@@ -147,8 +155,12 @@ export class EnemyForce {
         composition[2] = 'bandit';
       }
     }
-    const sector = composition.slice(0, room.kind === 'boss' ? 1 : room.spawns.length).map((kind, i) => this.spawn(kind,
-      room.kind === 'boss' ? center(room) : room.spawns[i], room));
+    const sector: Enemy[] = [];
+    for (const [i, kind] of composition.entries()) {
+      const preferred = room.kind === 'boss' ? center(room) : room.spawns[i] ?? center(room);
+      const point = this.fitSpawn(preferred, room, enemies[kind].radius, sector);
+      sector.push(this.spawn(kind, point, room));
+    }
     this.sectors.set(room.id, sector);
     return sector;
   }
@@ -164,7 +176,9 @@ export class EnemyForce {
     const ids: number[] = [];
     for (const [index, point] of points.entries()) {
       if (this.alive >= 8 || index >= lineup.length) break;
-      const enemy = this.spawn(lineup[index], point, this.sector, eliteFirst && index === 0);
+      const kind = lineup[index];
+      const position = this.fitSpawn(point, this.sector, enemies[kind].radius, this.active);
+      const enemy = this.spawn(kind, position, this.sector, eliteFirst && index === 0);
       sector.push(enemy);
       this.active.push(enemy);
       ids.push(enemy.id);
@@ -185,8 +199,9 @@ export class EnemyForce {
       const room = this.metro.rooms.find(candidate => candidate.id === sector.roomId);
       if (!room || room.safe || this.sectors.has(room.id)) continue;
       const restored = sector.enemies.map(state => {
-        const enemy = this.spawn(state.kind, state, room, state.elite);
-        Object.assign(enemy, state, { laserEnd: { ...state.laserEnd } });
+        const point = state.hp > 0 ? this.fitSpawn(state, room, state.radius) : state;
+        const enemy = this.spawn(state.kind, point, room, state.elite);
+        Object.assign(enemy, state, { x: point.x, y: point.y, laserEnd: { ...state.laserEnd } });
         enemy.sprite.setVisible(false).setRotation(state.angle);
         return enemy;
       });
@@ -493,7 +508,8 @@ export class EnemyForce {
     this.tell.clear();
     this.bars.clear();
     if (this.sector && (this.sector.kind === 'boss' || this.metro.biome !== 'metro')) this.removeDestroyedDrones(this.sector, time);
-    if (this.alive) this.flow.update(this.metro, player, time);
+    if (this.active.some(enemy => enemy.hp > 0 && enemy.radius <= 8 && enemies[enemy.kind].speed)) this.flow.update(this.metro, player, time);
+    if (this.active.some(enemy => enemy.hp > 0 && enemy.radius > 8 && enemies[enemy.kind].speed)) this.heavyFlow.update(this.metro, player, time);
 
     for (const enemy of this.active) {
       if (enemy.state === 'dead') {
@@ -539,14 +555,9 @@ export class EnemyForce {
           enemy.lockAt = enemy.until - (enemy.attack === 1 ? 0.40 : 0.30);
           if (enemy.kind === 'warden' || enemy.kind === 'butcher') this.hooks.sound('warden-charge', enemy.kind === 'butcher' ? 0.76 + phase * 0.12 : phase ? 1.24 : 1);
         } else {
-          const waypoint = !inRoom(enemy.room, enemy.x, enemy.y, 1.5) ? center(enemy.room) :
-            seen ? target : this.flow.next(enemy);
-          if (waypoint) {
-            const direction = Math.atan2(waypoint.y - enemy.y, waypoint.x - enemy.x);
-            const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) *
-              (enemy.kind === 'psycho' && ratio < .45 ? 1.28 : phase ? 1 + .25 * phase : enemy.elite ? 1.12 : 1);
-            move(this.metro, enemy, Math.cos(direction) * speed * dt, Math.sin(direction) * speed * dt, enemy.radius);
-          }
+          const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) *
+            (enemy.kind === 'psycho' && ratio < .45 ? 1.28 : phase ? 1 + .25 * phase : enemy.elite ? 1.12 : 1);
+          if (speed) this.chase(enemy, target, seen, speed * dt);
         }
       }
       if (enemy.state === 'windup') {
@@ -589,6 +600,31 @@ export class EnemyForce {
         this.bars.fillStyle(def.tint, 0.9).fillRect(enemy.x - 8, enemy.y - 16, 16 * enemy.hp / maximumHealth, 1);
       }
     }
+  }
+
+  private chase(enemy: Enemy, target: Point, seen: boolean, step: number) {
+    const direct = (point: Point) => {
+      const length = distance(enemy, point);
+      if (length < .25) return 0;
+      const stride = Math.min(step, length) / length;
+      const { x, y } = enemy;
+      move(this.metro, enemy, (point.x - x) * stride, (point.y - y) * stride, enemy.radius);
+      return Math.hypot(enemy.x - x, enemy.y - y);
+    };
+    if (!inRoom(enemy.room, enemy.x, enemy.y, 1.5)) {
+      direct(center(enemy.room));
+      return;
+    }
+    const flow = enemy.radius > 8 ? this.heavyFlow : this.flow;
+    if (seen) {
+      // A clear shot can pass along edges that a large chassis cannot clear.
+      const distance = direct(target);
+      if (distance > .01) return;
+    }
+    const next = flow.next(enemy);
+    if (next && direct(next) > .01) return;
+    // Recenter inside a tile to turn past the outside corner of an obstacle.
+    direct(center({ x: Math.floor(enemy.x / TILE), y: Math.floor(enemy.y / TILE) }));
   }
 
   private render(enemy: Enemy, time: number) {

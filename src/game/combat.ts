@@ -65,10 +65,12 @@ interface ProjectileHandlers {
 }
 
 export class Projectiles {
-  private readonly pool: Projectile[];
+  private readonly free: Projectile[];
+  private readonly flying = new Set<Projectile>();
+  private secondaryCount = 0;
 
   constructor(scene: Phaser.Scene, private readonly handlers: ProjectileHandlers) {
-    this.pool = Array.from({ length: 164 }, () => ({
+    this.free = Array.from({ length: 164 }, () => ({
       sprite: scene.add.image(0, 0, 'effects', 'slug').setVisible(false).setDepth(14),
       hit: [], x: 0, y: 0, left: 0, vx: 0, vy: 0, damage: 0, pierce: 0,
       bounce: 0, tint: 0, hostile: false, radius: 2
@@ -76,14 +78,11 @@ export class Projectiles {
   }
 
   spawn(origin: Point, spec: ShotSpec) {
-    if (spec.secondary) {
-      let active = 0;
-      for (const shot of this.pool) {
-        if (shot.left > 0 && shot.secondary && ++active >= 24) return;
-      }
-    }
-    const shot = this.pool.find(item => item.left <= 0);
+    if (spec.secondary && this.secondaryCount >= 24) return;
+    const shot = this.free.pop();
     if (!shot) return;
+    this.flying.add(shot);
+    if (spec.secondary) this.secondaryCount++;
     shot.hit.length = 0;
     shot.x = origin.x;
     shot.y = origin.y;
@@ -110,7 +109,7 @@ export class Projectiles {
   }
 
   checkpoint(): ProjectileCheckpoint[] {
-    return this.pool.filter(shot => shot.left > 0).map(({ sprite: _sprite, hit, ...values }) =>
+    return [...this.flying].map(({ sprite: _sprite, hit, ...values }) =>
       ({ ...values, hit: [...hit] }));
   }
 
@@ -126,19 +125,17 @@ export class Projectiles {
   }
 
   private remove(shot: Projectile, resolvePayload = true) {
-    if (shot.left <= 0) return;
+    if (!this.flying.delete(shot)) return;
+    if (shot.secondary) this.secondaryCount--;
     shot.left = 0;
     shot.sprite.setVisible(false);
     if (resolvePayload && shot.payload && shot.payload !== 'infection' && shot.payload !== 'corrosion') this.handlers.field(shot, shot.payload);
+    this.free.push(shot);
   }
 
   private steer(shot: Projectile, metro: Metro, player: Point, targets: readonly Target[], dt: number) {
     if (!shot.flight) return;
-    if (shot.flight === 'return' && !shot.returning && shot.left <= 180) {
-      shot.returning = true;
-      shot.hit.length = 0;
-      shot.pierce = Math.max(2, shot.pierce);
-    }
+    if (shot.flight === 'return' && !shot.returning && shot.left <= 180) this.beginReturn(shot);
     const angle = Math.atan2(shot.vy, shot.vx);
     let goal: Point | undefined = shot.returning ? player : undefined;
     if (shot.flight === 'homing') {
@@ -164,17 +161,26 @@ export class Projectiles {
     shot.sprite.setRotation(next);
   }
 
+  private beginReturn(shot: Projectile) {
+    shot.returning = true;
+    shot.left = Math.max(180, shot.left);
+    shot.hit.length = 0;
+    shot.pierce = Math.max(2, shot.pierce);
+  }
+
   update(metro: Metro, player: Point, targets: readonly Target[], dt: number) {
-    for (const shot of this.pool) {
-      if (shot.left <= 0) continue;
-      if (Math.hypot(shot.x - player.x, shot.y - player.y) > 500) { this.remove(shot, false); continue; }
+    for (const shot of this.flying) {
+      const px = shot.x - player.x, py = shot.y - player.y;
+      const playerGap = px * px + py * py;
+      if (playerGap > 250000) { this.remove(shot, false); continue; }
       this.steer(shot, metro, player, targets, dt);
-      if (shot.returning && Math.hypot(shot.x - player.x, shot.y - player.y) < 11) { this.remove(shot, false); continue; }
-      const travel = Math.min(shot.left, Math.hypot(shot.vx, shot.vy) * dt);
+      if (shot.returning && playerGap < 121) { this.remove(shot, false); continue; }
+      const speed = Math.hypot(shot.vx, shot.vy);
+      const travel = Math.min(shot.left, speed * dt);
       const steps = Math.max(1, Math.ceil(travel / 5));
       let stepTime = dt / steps;
-      if (travel === shot.left) stepTime = travel / (steps * Math.hypot(shot.vx, shot.vy));
-      for (let step = 0; step < steps && shot.left > 0; step++) {
+      if (travel === shot.left) stepTime = travel / (steps * speed);
+      travelSteps: for (let step = 0; step < steps && shot.left > 0; step++) {
         const nextX = shot.x + shot.vx * stepTime;
         const nextY = shot.y + shot.vy * stepTime;
         if (this.handlers.cell(nextX, nextY)) {
@@ -186,7 +192,7 @@ export class Projectiles {
         if (blocked(metro, nextX, nextY, 1)) {
           this.handlers.impact(shot.x, shot.y, shot.tint);
           if (shot.bounce <= 0) {
-            if (shot.flight === 'return' && !shot.returning) shot.left = Math.min(180, shot.left);
+            if (shot.flight === 'return' && !shot.returning) this.beginReturn(shot);
             else this.remove(shot);
             break;
           }
@@ -201,19 +207,26 @@ export class Projectiles {
         shot.x = nextX;
         shot.y = nextY;
         if (shot.hostile) {
-          if (Math.hypot(shot.x - player.x, shot.y - player.y) <= 7 + shot.radius) {
+          const dx = shot.x - player.x, dy = shot.y - player.y;
+          const radius = 7 + shot.radius;
+          if (dx * dx + dy * dy <= radius * radius) {
             this.handlers.hurt(shot.damage);
             this.remove(shot);
           }
           if (!shot.gang || shot.left <= 0) continue;
         }
         for (const target of targets) {
-          if ((shot.hostile && (!target.gang || target.gang === shot.gang)) || target.hp <= 0 || shot.hit.includes(target.id) ||
-              Math.hypot(shot.x - target.x, shot.y - target.y) > target.radius + shot.radius) continue;
+          if (target.hp <= 0 || (shot.hostile && (!target.gang || target.gang === shot.gang))) continue;
+          const dx = shot.x - target.x, dy = shot.y - target.y;
+          const radius = target.radius + shot.radius;
+          if (dx * dx + dy * dy > radius * radius || shot.hit.includes(target.id)) continue;
           this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload, shot.secondary, shot.hostile);
           shot.hit.push(target.id);
           if (shot.pierce > 0) shot.pierce--;
-          else if (shot.flight === 'return' && !shot.returning) shot.left = Math.min(180, shot.left);
+          else if (shot.flight === 'return' && !shot.returning) {
+            this.beginReturn(shot);
+            break travelSteps;
+          }
           else this.remove(shot);
           break;
         }
@@ -227,13 +240,13 @@ export class Projectiles {
   }
 
   clearHostile() {
-    for (const shot of this.pool) {
-      if (shot.hostile && shot.left > 0) this.remove(shot, false);
+    for (const shot of this.flying) {
+      if (shot.hostile) this.remove(shot, false);
     }
   }
 
   get count() {
-    return this.pool.reduce((count, item) => count + Number(item.left > 0), 0);
+    return this.flying.size;
   }
 }
 
