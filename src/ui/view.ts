@@ -14,10 +14,12 @@ import type { ExpeditionEvent } from '../game/expedition-events';
 import type { EventCost, EventDefinition } from '../game/data/events';
 import { records } from '../game/data/records';
 import type { RecordId } from '../game/data/records';
+import type { CyberProfile } from '../game/cybernetics';
+import { cyberSummary, loadPreview } from './cybernetics';
 
 export interface Hud {
   hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
-  dash: number; ability: number; credits: number; cores: number; room: string; progress: string;
+  dash: number; ability: number; cyber: CyberProfile; heat: number; credits: number; cores: number; room: string; progress: string;
   objective: string; interaction: string; boss: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
@@ -34,7 +36,8 @@ export interface RunView {
   paused: boolean;
   setPaused: (paused: boolean) => void;
   implants: ReadonlySet<ImplantId>;
-  cyberLoad: number;
+  cyber: CyberProfile;
+  implantPreview: (id?: ImplantId, calibrate?: boolean) => CyberProfile;
   gunIds: WeaponId[];
   equip: (id: WeaponId) => void;
   elapsed: number;
@@ -43,7 +46,7 @@ export interface RunView {
   kills: number;
 }
 
-interface ServiceStatus { credits: number; hp: number; maxHp: number; threat: number }
+interface ServiceStatus { credits: number; hp: number; maxHp: number; healAmount: number; threat: number }
 const threatNames = ['Тихо', 'Поиск', 'Тревога', 'Блокировка'] as const;
 
 const arrow = '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" aria-hidden="true"><path d="M1 7h18m-6-5 6 5-6 5" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -136,6 +139,10 @@ export class View {
           <canvas width="112" height="104" aria-label="Мини-карта"></canvas>
           <div class="hud-kicker credits">КРЕДИТЫ <strong data-field="credits"></strong></div>
           <div class="hud-kicker cargo">ЯДРА <strong data-field="cores"></strong></div>
+          <div class="hud-cyber" data-field="cyber">
+            <div>НАГРУЗКА <b data-field="load-value"></b></div>
+            <span data-field="load-band"></span><span class="heat" data-field="heat" hidden></span>
+          </div>
         </div>
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span>WARDEN-09</span><b>СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
         <div class="hud-weapon">
@@ -428,6 +435,17 @@ export class View {
         (this.fields[item].parentElement as HTMLButtonElement).disabled = count === 0;
       }
     }
+    if (old?.cyber !== hud.cyber) {
+      this.fields.cyber.dataset.tier = String(hud.cyber.tier);
+      set('load-value', hud.cyber.load + ' / ' + hud.cyber.capacity);
+      set('load-band', hud.cyber.title);
+      const medkit = this.fields.medkit.parentElement!;
+      medkit.title = 'Лечение до ' + Math.floor(consumables.medkit.amount * hud.cyber.healingFactor) + ' HP';
+    }
+    if (old?.heat !== hud.heat) {
+      this.fields.heat.hidden = hud.heat === 0;
+      set('heat', 'НАГРЕВ ' + hud.heat + '%');
+    }
     if (old?.weapon !== hud.weapon) set('weapon', weapons[hud.weapon].name);
     if (old?.ammo !== hud.ammo || old.magazine !== hud.magazine) set('ammo', hud.ammo + ' / ' + hud.magazine);
     if (old?.reload !== hud.reload) set('reload', hud.reload ? 'ПЕРЕЗАРЯДКА' : '');
@@ -461,7 +479,7 @@ export class View {
 
   serviceTerminal(status: () => ServiceStatus, buy: (service: SupplyService) => void) {
     if (!this.run || (this.panel && this.panel !== 'service')) return;
-    const { credits, hp, maxHp, threat } = status();
+    const { credits, hp, maxHp, healAmount, threat } = status();
     const available = { heal: hp < maxHp, jam: threat > 0 };
     const services: SupplyService[] = ['heal', 'jam'];
     this.open('service', `
@@ -473,7 +491,7 @@ export class View {
         ${services.map(id => {
           const service = supplies[id];
           return `<article>
-            <div><h3>${service.title}</h3><p>${service.description}</p></div>
+            <div><h3>${service.title}</h3><p>${id === 'heal' ? 'Восстановит до ' + healAmount + ' HP.' : service.description}</p></div>
             <button type="button" class="btn primary" data-service="${id}" aria-label="${service.title} за ${service.cost} кредитов"
               ${credits < service.cost || !available[id] ? 'disabled' : ''}>${service.cost} кр.</button>
           </article>`;
@@ -507,7 +525,7 @@ export class View {
     }, { once: true });
   }
 
-  clinic(status: () => ClinicStatus, install: (implant: ClinicImplantId) => void) {
+  clinic(status: () => ClinicStatus, install: (implant: ClinicImplantId) => void, calibrate: () => void) {
     if (!this.run || (this.panel && this.panel !== 'clinic')) return;
     this.open('clinic', clinicMarkup(status()));
     this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
@@ -515,18 +533,28 @@ export class View {
       option.addEventListener('click', () => {
         if (this.panel !== 'clinic') return;
         install(option.dataset.treatment as ClinicImplantId);
-        this.clinic(status, install);
+        this.clinic(status, install, calibrate);
       }, { once: true });
     }
+    this.modal.querySelector('[data-calibrate]')!.addEventListener('click', () => {
+      if (this.panel !== 'clinic') return;
+      calibrate();
+      this.clinic(status, install, calibrate);
+    }, { once: true });
   }
 
   expeditionEvent(definition: EventDefinition, canPay: (cost?: EventCost) => boolean, choose: (index: number) => void) {
     if (!this.run || this.panel) return;
+    const run = this.run;
     this.open('expedition-event', `
       <h2>${definition.title}</h2><p>${definition.prompt}</p>
-      <div class="event-options">${definition.choices.map((choice, index) =>
-        `<button class="btn" data-event-choice="${index}" ${canPay(choice.cost) ? '' : 'disabled'}>
-          ${choice.label}</button>`).join('')}</div>
+      <div class="event-options">${definition.choices.map((choice, index) => {
+        const implant = choice.outcomes[0]?.rewards.find(reward => reward.kind === 'implant');
+        const guaranteedImplant = implant && choice.outcomes.every(outcome =>
+          outcome.rewards.some(reward => reward.kind === 'implant' && reward.id === implant.id));
+        return `<button class="btn" data-event-choice="${index}" ${canPay(choice.cost) ? '' : 'disabled'}>
+          ${choice.label}${guaranteedImplant ? loadPreview(run.cyber, run.implantPreview(implant.id)) : ''}</button>`;
+      }).join('')}</div>
       ${button('Уйти', 'close', 'quiet')}
     `);
     for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-event-choice]')) {
@@ -539,15 +567,20 @@ export class View {
   }
 
   chooseImplant(options: ImplantId[], receive: (id: ImplantId) => void) {
-    if (!options.length) return;
+    const run = this.run;
+    if (!run || !options.length) return;
     this.open('implants', `
       <div class="dialog-kicker">ТЕХНОЛОГИЯ ОБНАРУЖЕНА</div><h2>Выбери имплант</h2>
-      <div class="implant-grid" aria-label="Три доступных импланта">${options.map(id => {
+      ${cyberSummary(run.cyber)}
+      <div class="implant-grid" aria-label="Доступные импланты">${options.map(id => {
         const item = implants[id];
         return `<button class="implant" data-implant="${id}" style="--implant:${item.color}"><small>${item.family}</small>
-          <b>${item.name}</b><span>${item.text}</span><em>+${item.load} к нагрузке</em></button>`;
+          <b>${item.name}</b><span>${item.text}</span><em>+${item.load} к исходной нагрузке</em>
+          ${loadPreview(run.cyber, run.implantPreview(id))}</button>`;
       }).join('')}</div>
+      ${button('Отложить', 'close', 'quiet')}
     `);
+    this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     for (const button of this.modal.querySelectorAll<HTMLButtonElement>('[data-implant]')) {
       button.addEventListener('click', () => {
         if (this.panel !== 'implants') return;
@@ -637,7 +670,7 @@ export class View {
         <div class="map-footer">${close}<small class="seed">SEED ${this.run.metro.seed}</small></div>`);
       drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true, this.run.serviceRooms, this.run.facilities, this.run.eventSites);
     } else if (panel === 'inventory' && this.run) {
-      this.open(panel, `<div class="dialog-kicker">НАГРУЗКА ${this.run.cyberLoad}</div><h2>Снаряжение</h2>
+      this.open(panel, `<h2>Снаряжение</h2>${cyberSummary(this.run.cyber)}
         <div class="gear-list">${this.run.gunIds.map((id, i) => button(String(i + 1) + ' · ' + weapons[id].name, 'equip/' + id)).join('')}</div>
         <div class="inventory-list">${[...this.run.implants].map(id => `<div><b style="color:${implants[id].color}">${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);
     }
@@ -649,7 +682,7 @@ export class View {
       saveSettings(this.settings);
       return;
     }
-    if (this.panel === 'implants' || this.panel === 'result') return;
+    if (this.panel === 'result') return;
     if (command === 'pause') {
       if (this.panel) this.close();
       else this.show('pause');

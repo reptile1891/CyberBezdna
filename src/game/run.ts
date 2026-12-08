@@ -22,6 +22,7 @@ import type { Clinic, Facility, Merchant, MerchantOffer } from './facilities';
 import { copyEvents, eventDefinition, EventFlow, planEvents } from './expedition-events';
 import type { ExpeditionEvent } from './expedition-events';
 import type { EventCost, EventOutcome, EventReward, EventSprite } from './data/events';
+import { CALIBRATION_COST } from './cybernetics';
 import { records } from './data/records';
 import type { MobileDisplay } from '../ui/mobile';
 
@@ -78,6 +79,7 @@ export class Run extends Phaser.Scene implements RunView {
   private security?: Security;
   private exploration!: EventFlow;
   private readonly trains = new Map<number, Phaser.GameObjects.Image>();
+  private droneSprites: Phaser.GameObjects.Image[] = [];
   private guns!: Gun[];
   private loot: Loot[] = [];
   private activeSlot = 0;
@@ -86,10 +88,12 @@ export class Run extends Phaser.Scene implements RunView {
   private pouch: Pouch = { medkit: 0, jammer: 0 };
   private aim = 0;
   private dashAt = 0;
+  private dashDuration = 1.3;
   private dashEnd = 0;
   private dashDirection = 0;
   private dashTrailAt = 0;
   private abilityAt = 0;
+  private abilityDuration = 8.5;
   private protectedUntil = 0;
   private diagnostic = '';
   private diagnosticAt = 0;
@@ -138,10 +142,12 @@ export class Run extends Phaser.Scene implements RunView {
     this.activeSlot = 0;
     this.aim = 0;
     this.dashAt = 0;
+    this.dashDuration = 1.3;
     this.dashEnd = 0;
     this.dashDirection = 0;
     this.dashTrailAt = 0;
     this.abilityAt = 0;
+    this.abilityDuration = 8.5;
     this.protectedUntil = 0;
     this.nearby = undefined;
     this.loot = [];
@@ -161,9 +167,9 @@ export class Run extends Phaser.Scene implements RunView {
         this.options.view.notice('Подкрепление приближается', 1800);
       }) : undefined;
     this.projectiles = new Projectiles(this, {
-      hit: (target, amount, x, y, payload) => {
+      hit: (target, amount, x, y, payload, secondary) => {
         if (payload === 'infection') this.weaponEffects.infect(target);
-        this.damage(target, amount, 'shot', { x, y });
+        this.damage(target, amount, secondary === 'support' ? 'support' : 'shot', { x, y });
       },
       hurt: amount => this.hurt(amount),
       impact: (x, y, tint) => this.fx.burst({ x, y }, tint, 3, 37),
@@ -179,14 +185,20 @@ export class Run extends Phaser.Scene implements RunView {
     this.combat = new Combat({
       targets: () => this.force.active,
       damage: (target, amount, source) => this.damage(target, amount, source),
-      heal: amount => { this.hp = Math.min(this.maxHp, this.hp + amount); },
-      launch: (origin, spec) => this.projectiles.spawn(origin, spec),
+      heal: amount => this.heal(amount),
+      infect: target => this.weaponEffects.infect(target),
+      gravity: origin => this.weaponEffects.field(origin, 'gravity'),
+      launch: (origin, spec) => {
+        const point = spec.secondary === 'support' && blocked(this.metro, origin.x, origin.y, 1) ? this.player : origin;
+        this.projectiles.spawn(point, spec);
+      },
       arc: (from, to) => { this.fx.beam(from, to, 0x00e5ff, 0.18, 2); this.fx.burst(to, 0x00e5ff, 5); },
       burst: (point, radius, tint) => { this.fx.ring(point, tint, radius); this.fx.burst(point, tint, 14, radius * 2); },
       visible: (a, b) => canSee(this.metro, a, b)
     });
     this.weaponEffects = new WeaponEffects({
       targets: () => this.force.active,
+      modifiers: () => this.combat.profile.modifiers,
       visible: (a, b) => canSee(this.metro, a, b),
       damage: (target, amount, source) => this.damage(target, amount, source),
       pull: (target, dx, dy) => {
@@ -223,6 +235,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.drawTrains();
     this.pilot = this.add.image(this.player.x, this.player.y, 'actors', 'pilot').setRotation(this.aim).setDepth(13);
     this.aimMark = this.add.graphics().setDepth(16);
+    this.droneSprites = Array.from({ length: 2 }, () => this.add.image(0, 0, 'actors', 'drone')
+      .setScale(0.65).setTint(0x79ffdb).setDepth(12).setVisible(false));
     const camera = this.cameras.main;
     camera.setZoom(1.72).setRoundPixels(true).setBackgroundColor('#090b14')
       .setBounds(0, 0, Scenery.width, Scenery.height).startFollow(this.pilot, true, 0.16, 0.16);
@@ -232,6 +246,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.sceneReady = false;
       this.loot.length = 0;
       this.trains.clear();
+      this.droneSprites.length = 0;
       this.options.controls.enable(false);
     });
     this.options.controls.enable(true);
@@ -247,7 +262,8 @@ export class Run extends Phaser.Scene implements RunView {
       format: 1, id: this.expeditionId, seed: this.metro.seed, player: { ...this.player },
       roomId: this.room.id, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
       facilities: copyFacilities(this.facilities), events: copyEvents(this.eventSites), elapsed: this.elapsed, credits: this.credits, cores: this.cores,
-      kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, dashAt: this.dashAt, dashEnd: this.dashEnd,
+      kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, abilityDuration: this.abilityDuration,
+      dashAt: this.dashAt, dashDuration: this.dashDuration, dashEnd: this.dashEnd,
       dashDirection: this.dashDirection, protectedUntil: this.protectedUntil,
       activeSlot: this.activeSlot === 1 ? 1 : 0, bossDown: this.bossDown, guns: this.guns.map(gun => ({ ...gun })),
       rooms: this.metro.rooms.map(({ id, cleared, discovered, relay }) => ({ id, cleared, discovered, relay })),
@@ -297,6 +313,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.player = blocked(this.metro, saved.player.x, saved.player.y, 7) ? center(this.room) : { ...saved.player };
     this.combat.restore(saved.combat);
     this.combat.setTime(this.elapsed);
+    this.abilityDuration = saved.abilityDuration ?? this.combat.abilityCooldown;
+    this.dashDuration = saved.dashDuration ?? this.combat.dashCooldown;
     this.force.restore(saved.force);
     this.projectiles.restore(saved.projectiles);
     if (saved.weaponEffects) this.weaponEffects.restore(saved.weaponEffects);
@@ -429,7 +447,8 @@ export class Run extends Phaser.Scene implements RunView {
     }
     if (!item.room?.cleared) return 'Контейнер заблокирован';
     if (item.kind === 'cache' && item.weapon) return 'Подобрать «' + weapons[item.weapon].name + '»';
-    if (item.kind === 'med') return this.hp === this.maxHp ? 'Аптечка · HP полное' : 'Аптечка · +28 HP';
+    if (item.kind === 'med') return this.hp === this.maxHp ? 'Аптечка · HP полное' :
+      'Аптечка · +' + this.combat.healing(28) + ' HP';
     return 'Установить имплант';
   }
 
@@ -486,7 +505,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.options.view.notice(weapons[loot.weapon].name + ' · ' + weapons[loot.weapon].type);
       this.options.audio.play('reward');
     } else if (loot.kind === 'med' && this.hp < this.maxHp) {
-      this.hp = Math.min(this.maxHp, this.hp + 28);
+      this.heal(28);
       loot.used = true;
       this.fx.ring(this.player, 0x46ff91, 24);
       this.options.audio.play('reward');
@@ -562,8 +581,12 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.audio.play('reward');
   }
 
+  private heal(amount: number) {
+    this.hp = Math.min(this.maxHp, this.hp + this.combat.healing(amount));
+  }
+
   private serviceStatus() {
-    return { credits: this.credits, hp: this.hp, maxHp: this.maxHp, threat: Math.floor(this.security?.score ?? 0) };
+    return { credits: this.credits, hp: this.hp, maxHp: this.maxHp, healAmount: this.combat.healing(supplies.heal.amount), threat: Math.floor(this.security?.score ?? 0) };
   }
 
   private buyService(service: SupplyService) {
@@ -571,7 +594,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.credits < cost || this.ended) return;
     if (service === 'heal') {
       if (this.hp >= this.maxHp) return;
-      this.hp = Math.min(this.maxHp, this.hp + amount);
+      this.heal(amount);
       this.fx.ring(this.player, 0x46ff91, 24);
     } else {
       if (!this.security || this.security.score < 1) return;
@@ -595,7 +618,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.view.merchant(() => ({
       stock: site.stock, credits: this.credits, refresh: restockPrice(site),
       rotation: site.rotation, weapon: weapons[this.guns[this.activeSlot].id].name,
-      blocked: site.stock.map(offer => this.marketBlock(offer))
+      blocked: site.stock.map(offer => this.marketBlock(offer)),
+      cyber: this.cyber, previews: site.stock.map(offer => offer.kind === 'implant' ? this.implantPreview(offer.id) : undefined)
     }), action => {
       if (action === 'restock') {
         const cost = restockPrice(site);
@@ -626,13 +650,21 @@ export class Run extends Phaser.Scene implements RunView {
   private openClinic(site: Clinic) {
     this.options.view.clinic(() => ({
       offers: site.offers, installed: site.installed, maxHp: this.maxHp,
-      blocked: site.offers.map(implant => this.clinicBlock(site, implant))
+      blocked: site.offers.map(implant => this.clinicBlock(site, implant)),
+      cyber: this.cyber, previews: site.offers.map(implant => this.implantPreview(implant)),
+      calibration: { done: this.combat.isCalibrated, available: this.credits >= CALIBRATION_COST,
+        preview: this.implantPreview(undefined, true) }
     }), implant => {
       if (!site.offers.includes(implant) || this.clinicBlock(site, implant)) return;
       this.maxHp -= clinicCosts[implant];
       this.hp = Math.min(this.hp, this.maxHp);
       this.combat.add(implant);
       site.installed = implant;
+      this.finishTransaction();
+    }, () => {
+      if (this.combat.isCalibrated || this.credits < CALIBRATION_COST) return;
+      this.combat.calibrate();
+      this.credits -= CALIBRATION_COST;
       this.finishTransaction();
     });
   }
@@ -647,7 +679,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.pouch[item] === 0) return;
     if (item === 'medkit') {
       if (this.hp >= this.maxHp) return;
-      this.hp = Math.min(this.maxHp, this.hp + consumables[item].amount);
+      this.heal(consumables[item].amount);
     } else {
       if (!this.security || this.security.score <= 0) return;
       this.security.reduce(consumables[item].amount);
@@ -747,7 +779,8 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   get implants() { return this.combat.augments; }
-  get cyberLoad() { return this.combat.load; }
+  get cyber() { return this.combat.profile; }
+  implantPreview(id?: ImplantId, calibrate = false) { return this.combat.preview(id, calibrate); }
   get gunIds() { return this.guns.map(gun => gun.id); }
 
   equip(id: WeaponId) {
@@ -787,11 +820,12 @@ export class Run extends Phaser.Scene implements RunView {
     const magnitude = Math.hypot(input.x, input.y);
     const direction = magnitude > 0.12 ? Math.atan2(input.y, input.x) : this.aim;
     if (controls.take('dash') && this.elapsed >= this.dashAt) {
-      this.dashAt = this.elapsed + this.combat.dashCooldown;
+      this.dashDuration = this.combat.dashCooldown;
+      this.dashAt = this.elapsed + this.dashDuration;
       this.dashEnd = this.elapsed + DASH_TIME;
       this.dashDirection = direction;
       this.dashTrailAt = this.elapsed;
-      this.combat.startDash();
+      this.combat.startDash(this.player, direction);
       this.fx.ring(this.player, 0x00e5ff, 22, 0.18);
       this.options.audio.play('dash');
     }
@@ -846,9 +880,9 @@ export class Run extends Phaser.Scene implements RunView {
       }
     }
     if (controls.take('ability') && this.elapsed >= this.abilityAt) {
-      this.abilityAt = this.elapsed + this.combat.abilityCooldown;
+      this.abilityDuration = this.combat.ability(this.player);
+      this.abilityAt = this.elapsed + this.abilityDuration;
       audio.play('pulse');
-      this.combat.ability(this.player);
     }
   }
 
@@ -869,7 +903,13 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.options.controls.take('medkit')) this.useConsumable('medkit');
     if (this.options.controls.take('jammer')) this.useConsumable('jammer');
 
+    this.combat.tickSupport(this.player, dt);
     this.shoot(dt);
+    for (const [slot, sprite] of this.droneSprites.entries()) {
+      const point = this.combat.dronePosition(slot, this.player);
+      sprite.setVisible(!!point);
+      if (point) sprite.setPosition(point.x, point.y).setRotation(this.aim);
+    }
     this.force.update(this.player, this.elapsed, dt);
     this.projectiles.update(this.metro, this.player, this.force.active, dt);
     if (!this.ended) {
@@ -923,7 +963,8 @@ export class Run extends Phaser.Scene implements RunView {
     }
     this.options.view.update({
       hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch }, weapon: gun.id, ammo: gun.rounds, magazine: this.combat.magazine(gun.id), reload: !!gun.reloadAt,
-      dash: ready(this.elapsed, this.dashAt, this.combat.dashCooldown), ability: ready(this.elapsed, this.abilityAt, this.combat.abilityCooldown),
+      dash: ready(this.elapsed, this.dashAt, this.dashDuration), ability: ready(this.elapsed, this.abilityAt, this.abilityDuration),
+      cyber: this.combat.profile, heat: Math.floor(this.combat.heat),
       credits: this.credits, cores: this.cores, room: this.room.name, interaction: this.interactionLabel(),
       boss: boss ? Math.round(boss.hp * 100 / enemies.warden.hp) : -1,
       bossAttack: boss?.state === 'windup' ? ['Веерный залп', 'Лазер', 'Вызов дронов'][boss.attack] : '',

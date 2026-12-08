@@ -40,7 +40,9 @@ export interface RunCheckpoint {
   kills: number;
   aim: number;
   abilityAt: number;
+  abilityDuration?: number;
   dashAt: number;
+  dashDuration?: number;
   dashEnd: number;
   dashDirection: number;
   protectedUntil: number;
@@ -99,6 +101,7 @@ function isProjectile(value: unknown) {
   return !!p && position(p) && list(p.hit, 32, natural) && typeof p.hostile === 'boolean' &&
     (p.radius === 2 || p.radius === 4) && finite(p.left) && p.left > 0 &&
     (p.payload === undefined || p.payload === 'infection' || p.payload === 'gravity' || p.payload === 'plasma') &&
+    (p.secondary === undefined || p.secondary === 'echo' || p.secondary === 'support') &&
     [p.vx, p.vy, p.damage, p.pierce, p.bounce, p.tint].every(finite);
 }
 
@@ -111,7 +114,8 @@ function isWeaponEffects(value: unknown) {
       infection.delay >= 0 && infection.delay <= 10 && typeof infection.spreads === 'boolean';
   }) && list(effects.wells, MAX_WELLS, item => {
     const well = asObject<WeaponEffectsCheckpoint['wells'][number]>(item);
-    return !!well && position(well) && finite(well.left) && well.left > 0 && well.left <= 10;
+    return !!well && position(well) && finite(well.left) && well.left > 0 && well.left <= 10 &&
+      [well.radius, well.damage, well.pull].every(value => value === undefined || finite(value) && value > 0 && value <= 200);
   }) && (effects.plasma === undefined || list(effects.plasma, MAX_PLASMA, item => {
     const pool = asObject<NonNullable<WeaponEffectsCheckpoint['plasma']>[number]>(item);
     return !!pool && position(pool) && finite(pool.left) && pool.left > 0 && pool.left <= 10 &&
@@ -155,6 +159,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
       ![c.aim, c.abilityAt, c.dashAt, c.dashEnd, c.dashDirection, c.protectedUntil].every(finite) ||
       (c.activeSlot !== 0 && c.activeSlot !== 1) || typeof c.bossDown !== 'boolean') return null;
 
+  if (![c.abilityDuration, c.dashDuration].every(value => value === undefined || finite(value) && value > 0 && value < 60)) return null;
   if (c.maxHp !== undefined && (!natural(c.maxHp) || c.maxHp < 1 || c.maxHp > 100 || c.hp > c.maxHp)) return null;
   if (c.pouch !== undefined && (!c.pouch || !natural(c.pouch.medkit) || !natural(c.pouch.jammer))) return null;
   if (c.facilities !== undefined &&
@@ -184,6 +189,16 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
         const sector = asObject<ForceCheckpoint['sectors'][number]>(item);
         return !!sector && roomId(sector.roomId) && list(sector.enemies, 32, isEnemy);
       })) return null;
+
+  if (combat.calibrated !== undefined && typeof combat.calibrated !== 'boolean') return null;
+  if (combat.heat !== undefined && (!finite(combat.heat) || combat.heat < 0 || combat.heat > 100)) return null;
+  if (combat.hitSerial !== undefined && !natural(combat.hitSerial)) return null;
+  if (combat.siphonAt !== undefined && (!finite(combat.siphonAt) || combat.siphonAt < 0)) return null;
+  if (combat.drones !== undefined && !list(combat.drones, 2, item => {
+    const drone = asObject<NonNullable<CombatCheckpoint['drones']>[number]>(item);
+    return !!drone && (drone.slot === 0 || drone.slot === 1) && natural(drone.shots) && drone.shots > 0 &&
+      drone.shots <= 4 && finite(drone.next) && drone.next >= 0 && finite(drone.damage) && drone.damage > 0;
+  })) return null;
 
   if (!list(c.rooms, 16, item => {
     const room = asObject<RunCheckpoint['rooms'][number]>(item);

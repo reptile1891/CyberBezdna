@@ -1,5 +1,6 @@
 import type { WeaponPayload } from './catalog';
 import type { DamageSource, Target } from './combat';
+import type { CyberModifiers } from './cybernetics';
 import type { Point } from './world';
 
 interface Infection {
@@ -9,8 +10,8 @@ interface Infection {
   spreads: boolean;
 }
 
-interface Well extends Point { left: number }
-interface Plasma extends Well { nextTick: number }
+interface Well extends Point { left: number; radius?: number; damage?: number; pull?: number }
+interface Plasma extends Point { left: number; nextTick: number }
 type FieldPayload = Exclude<WeaponPayload, 'infection'>;
 
 export interface WeaponEffectsCheckpoint {
@@ -35,6 +36,7 @@ export class WeaponEffects {
 
   constructor(private readonly hooks: {
     targets: () => readonly Target[];
+    modifiers: () => CyberModifiers;
     visible: (a: Point, b: Point) => boolean;
     damage: (target: Target, amount: number, source: DamageSource) => void;
     pull: (target: Target, dx: number, dy: number) => void;
@@ -65,7 +67,7 @@ export class WeaponEffects {
       .map(other => ({ other, distance: Math.hypot(other.x - target.x, other.y - target.y) }))
       .filter(({ distance }) => distance <= 65)
       .sort((a, b) => a.distance - b.distance);
-    let remaining = 2;
+    let remaining = Math.min(4, 2 + this.hooks.modifiers().infectionSpread);
     for (const { other } of neighbors) {
       if (!this.hooks.visible(target, other)) continue;
       this.infect(other, false);
@@ -77,8 +79,11 @@ export class WeaponEffects {
   field(point: Point, payload: FieldPayload) {
     if (payload === 'gravity') {
       if (this.wells.length >= MAX_WELLS) return;
-      this.wells.push({ x: point.x, y: point.y, left: WELL_DURATION });
-      this.hooks.field(point, WELL_RADIUS, WELL_DURATION, payload);
+      const mods = this.hooks.modifiers();
+      const radius = WELL_RADIUS + mods.fieldRadius;
+      this.wells.push({ x: point.x, y: point.y, left: WELL_DURATION, radius,
+        damage: 25 + mods.fieldDamage, pull: 1 + mods.fieldPull / 100 });
+      this.hooks.field(point, radius, WELL_DURATION, payload);
     } else {
       if (this.plasma.length >= MAX_PLASMA) return;
       this.plasma.push({ x: point.x, y: point.y, left: PLASMA_DURATION, nextTick: PLASMA_TICK });
@@ -88,6 +93,7 @@ export class WeaponEffects {
 
   update(dt: number) {
     const targets = this.hooks.targets();
+    const infectionDamage = 7 + this.hooks.modifiers().infectionDamage;
     for (const target of targets) {
       const infection = this.infections.get(target.id);
       if (!infection || target.hp <= 0) continue;
@@ -95,27 +101,28 @@ export class WeaponEffects {
       if (infection.delay > 0) continue;
       infection.ticks--;
       infection.delay += INFECTION_TICK;
-      this.hooks.damage(target, 7, 'infection');
+      this.hooks.damage(target, infectionDamage, 'infection');
       if (infection.ticks <= 0) this.infections.delete(target.id);
     }
 
     for (let i = this.wells.length - 1; i >= 0; i--) {
       const well = this.wells[i];
       well.left -= dt;
+      const radius = well.radius ?? WELL_RADIUS;
       for (const target of targets) {
         const dx = well.x - target.x;
         const dy = well.y - target.y;
         const distance = Math.hypot(dx, dy);
-        if (target.hp <= 0 || distance > WELL_RADIUS || !this.hooks.visible(well, target)) continue;
+        if (target.hp <= 0 || distance > radius || !this.hooks.visible(well, target)) continue;
         if (well.left <= 0) {
-          this.hooks.damage(target, 25, 'gravity');
+          this.hooks.damage(target, well.damage ?? 25, 'gravity');
         } else if (distance > 3) {
-          const pull = Math.min(distance - 3, (49 + distance * 0.88) * dt) / distance;
+          const pull = Math.min(distance - 3, (49 + distance * 0.88) * dt * (well.pull ?? 1)) / distance;
           this.hooks.pull(target, dx * pull, dy * pull);
         }
       }
       if (well.left <= 0) {
-        this.hooks.burst(well, WELL_RADIUS);
+        this.hooks.burst(well, radius);
         this.wells.splice(i, 1);
       }
     }
@@ -146,7 +153,7 @@ export class WeaponEffects {
     for (const item of saved.infections) this.infections.set(item.enemyId, { ...item });
     for (const item of saved.wells) {
       this.wells.push({ ...item });
-      this.hooks.field(item, WELL_RADIUS, item.left, 'gravity');
+      this.hooks.field(item, item.radius ?? WELL_RADIUS, item.left, 'gravity');
     }
     for (const item of saved.plasma ?? []) {
       this.plasma.push({ ...item });

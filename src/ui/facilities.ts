@@ -1,6 +1,9 @@
 import { clinicCosts, consumables, implants, weapons } from '../game/catalog';
 import type { ClinicImplantId } from '../game/catalog';
 import type { MerchantOffer } from '../game/facilities';
+import { CALIBRATION_COST } from '../game/cybernetics';
+import type { CyberProfile } from '../game/cybernetics';
+import { cyberSummary, loadPreview } from './cybernetics';
 
 export interface MerchantStatus {
   credits: number;
@@ -9,6 +12,8 @@ export interface MerchantStatus {
   rotation: number;
   weapon: string;
   blocked: string[];
+  cyber: CyberProfile;
+  previews: (CyberProfile | undefined)[];
 }
 
 export interface ClinicStatus {
@@ -16,6 +21,9 @@ export interface ClinicStatus {
   offers: ClinicImplantId[];
   installed?: ClinicImplantId;
   blocked: string[];
+  cyber: CyberProfile;
+  previews: CyberProfile[];
+  calibration: { done: boolean; available: boolean; preview: CyberProfile };
 }
 
 function merchandise(offer: MerchantOffer) {
@@ -41,8 +49,10 @@ export function merchantMarkup(state: MerchantStatus) {
     <div class="starter-grid facility-stock">${state.stock.map((offer, index) => {
       const item = merchandise(offer);
       const blocked = state.blocked[index];
+      const preview = state.previews[index];
       return `<article class="starter-card" data-stock-kind="${offer.kind}" data-stock-id="${offer.id}">
         <small>${item.group}</small><h3>${item.title}</h3><p>${item.description}</p>
+        ${preview ? loadPreview(state.cyber, preview) : ''}
         <button type="button" class="btn primary" data-offer="${index}" ${blocked ? 'disabled' : ''}>
           ${blocked || 'Купить'} <span>${offer.sold ? '' : offer.price + ' кр.'}</span>
         </button>
@@ -65,13 +75,25 @@ export function clinicMarkup(state: ClinicStatus) {
     </div>
     <p>${state.installed ? 'Установлен имплант «' + implants[state.installed].name + '».' :
       'Врач выполнит одну операцию. Цена — часть максимального здоровья до конца экспедиции.'}</p>
+    ${cyberSummary(state.cyber)}
     <div class="starter-grid clinic-stock">${state.offers.map((id, index) => `<article class="starter-card ${state.installed === id ? 'selected' : ''}">
       <small>ЭКСПЕРИМЕНТАЛЬНЫЙ ИМПЛАНТ</small><h3>${implants[id].name}</h3><p>${implants[id].text}</p>
+      ${state.installed ? '' : loadPreview(state.cyber, state.previews[index])}
       <button type="button" class="btn clinic-buy" data-treatment="${id}" ${state.blocked[index] ? 'disabled' : ''}>
         ${state.installed === id ? 'Установлен' : state.blocked[index] || 'Установить'}
         ${state.installed ? '' : '<span>−' + clinicCosts[id] + ' макс. HP</span>'}
       </button>
     </article>`).join('')}</div>
+    <div class="clinic-calibration">
+      <div>
+        <h3>Калибровка</h3>
+        ${state.calibration.done ? '<p>Безопасный предел уже повышен в этой экспедиции.</p>' :
+          loadPreview(state.cyber, state.calibration.preview)}
+      </div>
+      <button type="button" class="btn" data-calibrate ${state.calibration.done || !state.calibration.available ? 'disabled' : ''}>
+        ${state.calibration.done ? 'Выполнено' : 'Калибровать · ' + CALIBRATION_COST + ' кр.'}
+      </button>
+    </div>
     <div class="dialog-actions facility-footer">
       <button type="button" class="btn quiet" data-action="close">${state.installed ? 'Уйти' : 'Отказаться'}</button>
     </div>
