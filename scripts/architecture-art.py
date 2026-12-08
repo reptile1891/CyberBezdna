@@ -100,6 +100,40 @@ for y in range(108):
             lights.putpixel((x,y),(255,255,255,round(104*(1-v)**2)))
 sprites['lamp-glow']=lights
 
+def hardware(frame, w, h):
+    image=Image.new('RGBA',(w,h))
+    sprites[frame]=image
+    draw=ImageDraw.Draw(image)
+    draw.rectangle((0,0,w-1,h-1),fill='#1d2531',outline='#0c1522',width=2)
+    draw.rectangle((2,2,w-3,h-3),fill='#343d4a',outline='#686b72')
+    return draw
+
+d=hardware('factory-belt',160,44)
+d.rectangle((5,9,154,35),fill='#201f2b',outline='#141926')
+for x in range(7,154,10):
+    d.rectangle((x,10,x+5,33),fill='#606169',outline='#2d313c')
+    d.line((x+1,12,x+1,30),fill='#7c7265')
+d.line((3,4,155,4),fill='#d09457',width=2)
+d.line((3,38,155,38),fill='#7d553d',width=2)
+for x in range(9,154,20):
+    d.line((x,6,x+5,1),fill='#523d37',width=2)
+    d.point((x,40),fill='#ffe4b2')
+
+d=hardware('factory-laser',208,27)
+d.line((3,13,204,13),fill='#713c52',width=4)
+for x in range(7,202,15):
+    d.line((x,21,x+7,17),fill='#a5825a',width=2)
+for x in (4,197):
+    d.rectangle((x,3,x+6,21),fill='#5a5766',outline='#25242a')
+    d.line((x+2,4,x+2,17),fill='#dc8b9b',width=2)
+
+d=hardware('factory-pad',96,70)
+d.rectangle((7,7,88,62),fill='#283942',outline='#69747a')
+for x in (9,83):
+    d.line((x,11,x,57),fill='#6b777d',width=2)
+for x in range(8,80,11):
+    d.line((x,59,x+6,54),fill='#bd8c55',width=3)
+
 atlas=Image.new('RGBA',(1024,1024))
 frames={}
 x=y=1

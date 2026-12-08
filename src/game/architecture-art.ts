@@ -3,6 +3,7 @@ import fixtures from '../art/architecture/fixtures.png';
 import frames from '../art/architecture/fixtures.json';
 import materials from '../art/architecture/materials.png';
 import { architecture } from './data/architecture';
+import { industryMachineSpecs } from './industry';
 import { stationDoors } from './metro-station';
 import { center, solid, TILE, Tile } from './world';
 import type { Metro, Room } from './world';
@@ -128,6 +129,22 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
     }
   }
 
+  if (world.biome === 'iron' && !room.safe && (room.kind === 'combat' || room.kind === 'boss')) {
+    for (const [kind, x, y] of industryMachineSpecs(room)) {
+      const frame = kind === 'belt' ? 'factory-belt' : kind === 'laser' ? 'factory-laser' : 'factory-pad';
+      const width = kind === 'belt' ? 77 : kind === 'laser' ? 101 : kind === 'press' ? 35 : 44;
+      const height = kind === 'belt' ? 19 : kind === 'laser' ? 12 : kind === 'press' ? 32 : 32;
+      cell(frame, x, y, 1.3).setDisplaySize(width + 4, height + 4);
+    }
+  }
+
+  if (world.biome === 'slums') {
+    for (const side of [-1, 1]) {
+      const x = side * Math.min(7, rx - 1);
+      const y = -.4;
+      if (!solid(at(x, 0))) cell('station-wet', x - side * .65, y, 1.08).setTint(family.colors[side > 0 ? 1 : 0]);
+    }
+  }
   for (const [index, fixture] of layout.fixtures.entries()) {
     if (!scene.textures.get(atlas).has(fixture.frame)) continue;
     const x = fixture.x + (fixture.width - 1) / 2;

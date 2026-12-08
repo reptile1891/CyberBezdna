@@ -34,6 +34,14 @@ const sounds = { press: 'mill-press', laser: 'mill-laser', steam: 'mill-steam', 
 const phaseLength = 4;
 const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
+export function industryMachineSpecs(room: Room) {
+  const kinds = ironPlans[room.style].machines;
+  const pairedCells = kinds.every(kind => kind === 'cell');
+  return room.kind === 'boss'
+    ? [['press', -5, -4], ['laser', 0, 4], ['grid', 5, -4], ['steam', -5, 4]] as const
+    : kinds.map((kind, index) => [kind, index ? 1 : pairedCells ? -2 : -1, index && !pairedCells ? 3 : -3] as const);
+}
+
 export class Industry {
   private readonly sectors = new Map<number, Machine[]>();
   private readonly terminals = new Map<number, Phaser.GameObjects.Image>();
@@ -56,11 +64,7 @@ export class Industry {
     this.field = scene.add.graphics().setDepth(5);
     for (const room of world.rooms) {
       if (room.safe || room.kind === 'entry' || room.kind === 'secret') continue;
-      const kinds = ironPlans[room.style].machines;
-      const pairedCells = kinds.every(kind => kind === 'cell');
-      const specs = room.kind === 'boss'
-        ? [['press', -5, -4], ['laser', 0, 4], ['grid', 5, -4], ['steam', -5, 4]] as const
-        : kinds.map((kind, index) => [kind, index ? 1 : pairedCells ? -2 : -1, index && !pairedCells ? 3 : -3] as const);
+      const specs = industryMachineSpecs(room);
       const machines = specs.map(([kind, dx, dy], index): Machine => {
         const point = center({ x: room.x + dx, y: room.y + dy });
         const width = kind === 'laser' ? 100 : kind === 'belt' ? 76 : kind === 'press' ? 34 : 43;

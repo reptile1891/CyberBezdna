@@ -21,7 +21,7 @@ export const architecture = {
   housing: family('slums', 'vault', 'slum-apartments', 'slum-bar-front', [0xe87fba, 0xf3b371], [4, 2]),
   bar: family('slums', 'passenger', 'slum-bar-front', 'slum-stall', [0xff6bab, 0xffac66], [4, 3]),
   workshop: family('slums', 'work', 'slum-stall', 'metro-pallet', [0xfdb474, 0xcc77fc], [3, 2]),
-  operating: family('slums', 'medical', 'metro-surgery', 'slum-bar-front', [0xf96ca8, 0x70e2ed], [3, 2]),
+  operating: family('slums', 'medical', 'metro-surgery', 'metro-transformer', [0xf96ca8, 0x70e2ed], [3, 2]),
   forge: family('iron', 'work', 'iron-press', 'iron-arm', [0xf49b53, 0x5cd2ee], [4, 3]),
   assembly: family('iron', 'passenger', 'iron-arm', 'iron-press', [0xd79c55, 0x63c6ec], [4, 3]),
   reactor: family('iron', 'vault', 'iron-reactor', 'iron-press', [0x6cdbf4, 0xf69b5a], [4, 2]),
@@ -46,4 +46,4 @@ export const architecture = {
 export type ArchitectureFamily = keyof typeof architecture;
 export const architectureFamilies: readonly string[] = Object.keys(architecture);
 
-export const architectureBiomes: readonly BiomeId[] = ['metro'];
+export const architectureBiomes: readonly BiomeId[] = ['metro', 'slums', 'iron'];
