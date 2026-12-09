@@ -17,7 +17,8 @@ import { architectureDecor, architectureTile, ARCHITECTURE_GID, ARCHITECTURE_TIL
 import { stationDoors } from './metro-station';
 import { stationDecor, stationSurface, STATION_TILE_GID } from './metro-station-art';
 import { signTexture } from './signs';
-import type { GameLanguage } from '../ui/sign-text';
+import { NeonLighting } from './neon-lighting';
+import type { GameLanguage, SignId } from '../ui/sign-text';
 
 interface RoomLight {
   sprite: Phaser.GameObjects.Image;
@@ -126,6 +127,7 @@ export class Scenery {
   private readonly decor = new Map<number, MetroProp[]>();
   private readonly lights = new Map<number, RoomLight[]>();
   private readonly cycles = new Map<number, DecorMotion[]>();
+  private readonly neon?: NeonLighting;
   private readonly shutters: Phaser.GameObjects.Image[];
   private openingAt?: number;
   private animatedRoom?: number;
@@ -135,6 +137,7 @@ export class Scenery {
   private lightMode = false;
 
   constructor(scene: Phaser.Scene, private readonly metro: Metro, facilities: readonly Facility[], language: GameLanguage, metroPilot = false, trainRoom?: number) {
+    if (metroPilot && (metro.biome === 'metro' || metro.biome === 'slums')) this.neon = new NeonLighting(scene, metro, language);
     const authored = metroPilot && metro.rooms.some(room => room.architecture);
     const data = metro.tiles.map((row, y) => row.map((tile, x) => {
       const displayed = displayTile(metro, tile, x, y);
@@ -202,16 +205,12 @@ export class Scenery {
         room.kind === 'secret' ? 'sign-archive' : style.sign;
       if (metroPilot && room.station) {
         const { items, lights, board } = stationDecor(scene, metro, room, language);
-        this.signs.set(room.id, board);
-        this.decor.set(room.id, items);
-        this.lights.set(room.id, lights);
+        this.furnish(room, items, lights, board, 'sign-station');
         continue;
       }
       if (metroPilot && room.architecture) {
-        const { items, board, lights, covers } = architectureDecor(scene, metro, room, language, sign, businesses);
-        this.signs.set(room.id, board);
-        this.decor.set(room.id, items);
-        this.lights.set(room.id, lights);
+        const { items, board, lights, covers, label } = architectureDecor(scene, metro, room, language, sign, businesses);
+        this.furnish(room, items, lights, board, label);
         if (metro.biome === 'iron') {
           for (const cover of covers) this.ironCover.set(cover.y * MAP_W + cover.x, cover.image);
         }
@@ -297,6 +296,19 @@ export class Scenery {
     }
   }
 
+  private furnish(room: Room, items: MetroProp[], lights: RoomLight[], board: Phaser.GameObjects.Image,
+    label: SignId) {
+    this.signs.set(room.id, board);
+    if (this.neon?.mount(room, items, board, label)) {
+      const oldLights = new Set(lights.map(light => light.sprite));
+      this.decor.set(room.id, items.filter(item => item.type !== 'Image' || !oldLights.has(item as Phaser.GameObjects.Image)));
+      for (const { sprite } of lights) sprite.destroy();
+    } else {
+      this.decor.set(room.id, items);
+      this.lights.set(room.id, lights);
+    }
+  }
+
   private revealTile(x: number, y: number) {
     const tile = this.layer.getTileAt(x, y);
     if (!tile || tile.index < 0) return;
@@ -334,6 +346,7 @@ export class Scenery {
     }
     for (const item of this.decor.get(room.id) ?? []) item.setVisible(true);
     for (const light of this.lights.get(room.id) ?? []) light.sprite.setVisible(!this.lightMode);
+    this.neon?.reveal(room, this.lightMode);
   }
 
   revealedTiles() {
@@ -349,6 +362,7 @@ export class Scenery {
     this.lightMode = light;
     for (const room of this.metro.rooms) {
       for (const item of this.lights.get(room.id) ?? []) item.sprite.setVisible(!light && room.discovered);
+      if (room.discovered) this.neon?.reveal(room, light);
     }
   }
 
@@ -377,6 +391,7 @@ export class Scenery {
     }
     const sign = this.signs.get(room.id);
     living?.update(room.id, this.decor.get(room.id) ?? [], elapsed, this.lightMode, sign);
+    if (this.neon?.tick(room, elapsed, flashes && !this.lightMode)) return;
     const beat = elapsed + room.id * .61;
     // Keep an electrical flutter on the actual sign in both graphics modes.
     const fault = beat % (this.metro.biome === 'slums' ? 4.4 : 7.9);

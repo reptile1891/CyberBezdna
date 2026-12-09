@@ -1,0 +1,81 @@
+import Phaser from 'phaser';
+import { neonPalettes } from './data/neon';
+import { canSee } from './motion';
+import { blueprintSurface } from './room-blueprints';
+import { center, solid, TILE, Tile } from './world';
+import type { Metro, Point, Room } from './world';
+
+export type Spill = Point & { hue: number; reach: number; direction: 1 | -1 };
+
+export const colorChannels = (hue: number) => [hue >> 16 & 255, hue >> 8 & 255, hue & 255] as const;
+export const colorHex = (hue: number) => '#' + hue.toString(16).padStart(6, '0');
+
+export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: Room, lamps: readonly Spill[], light: boolean) {
+  const left = room.x - (room.width >> 1), top = room.y - (room.height >> 1);
+  const size = light ? 2 : 1;
+  const width = room.width * TILE / size, height = room.height * TILE / size;
+  const texture = scene.textures.createCanvas(key, width, height)! as Phaser.Textures.CanvasTexture;
+  const ctx = texture.getContext();
+  const image = ctx.createImageData(width, height);
+  const shadow = colorChannels(neonPalettes[world.biome].shadow);
+  const plan = room.architecture?.plan;
+  const sources = lamps.map(lamp => ({ ...lamp, color: colorChannels(lamp.hue) }));
+
+  for (let ty = 0; ty < room.height; ty++) for (let tx = 0; tx < room.width; tx++) {
+    const wx = left + tx, wy = top + ty;
+    const tile = world.tiles[wy]?.[wx] ?? Tile.Void;
+    if (solid(tile)) continue;
+    const point = center({ x: wx, y: wy });
+    const visible = sources.filter(lamp => Math.hypot(lamp.x - point.x, lamp.y - point.y) < lamp.reach + TILE &&
+      canSee(world, lamp, point));
+    const material = plan && blueprintSurface(plan, wx - room.x, wy - room.y);
+    const wet = material === 'wet' || world.biome === 'slums' && material === 'apron';
+    const metal = tile === Tile.Plate || tile === Tile.TrackX || tile === Tile.TrackY || tile === Tile.Grate;
+    const unit = TILE / size;
+    for (let py = 0; py < unit; py++) for (let px = 0; px < unit; px++) {
+      const x = wx * TILE + px * size, y = wy * TILE + py * size;
+      const offset = ((ty * unit + py) * width + tx * unit + px) * 4;
+      let strength = 0, red = 0, green = 0, blue = 0;
+      for (const lamp of visible) {
+        const dx = x - lamp.x, dy = (y - lamp.y) * lamp.direction;
+        const spread = lamp.reach * (dy < 0 ? .50 : .90);
+        const opening = lamp.reach * (dy < 0 ? .74 : .77 + Math.min(.23, dy / 175));
+        const distance = Math.hypot(dx / opening, dy / spread);
+        if (distance >= 1) continue;
+        const dither = ((x >> 1 & 1) * 2 + (y >> 1 & 1)) * .2;
+        const falloff = Math.floor((1 - distance) * 15 + dither) / 15;
+        let weight = falloff * falloff * (world.biome === 'slums' ? .77 : .63);
+        if (wet && dy > 2) {
+          // Broken horizontal streaks narrow and separate down the reflected image.
+          const row = y >> 1;
+          const width = lamp.reach * (.11 + (row * 13 & 15) / 61);
+          const streak = (row * 7 & 15) < (light ? 5 : 6) &&
+            Math.abs(dx + (row * 7 % 13 - 6)) < width * (1 - distance * .62);
+          const notch = light || ((x >> 2) + row * 3) % 13 > 2;
+          if (streak && notch) weight += falloff * (light ? .24 : .50);
+        } else if (metal && !light && (py === 1 || tile === Tile.Grate && py % 4 === 2) && (x + (y >> 2)) % 12 < 7) {
+          weight += falloff * .20;
+        }
+        strength += weight;
+        red += lamp.color[0] * weight;
+        green += lamp.color[1] * weight;
+        blue += lamp.color[2] * weight;
+      }
+      if (strength > .04) {
+        image.data[offset] = red / strength;
+        image.data[offset + 1] = green / strength;
+        image.data[offset + 2] = blue / strength;
+        image.data[offset + 3] = Math.min(128, strength * 159);
+      } else {
+        image.data[offset] = shadow[0];
+        image.data[offset + 1] = shadow[1];
+        image.data[offset + 2] = shadow[2];
+        image.data[offset + 3] = Math.round(63 * (1 - strength / .04));
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  texture.refresh();
+  return texture;
+}

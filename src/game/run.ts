@@ -259,12 +259,12 @@ export class Run extends Phaser.Scene implements RunView {
   create() {
     this.scenery = new Scenery(this, this.metro, this.facilities, this.options.view.language, this.metroPilot,
       this.eventSites.find(site => site.id === 'last-train')?.roomId);
-    this.scenery.reveal(this.room);
     this.fx = new Effects(this, this.metroPilot);
     this.fx.level = this.options.view.settings.effects;
     this.fx.flashes = this.options.view.settings.flashes;
     this.fx.light = this.options.view.settings.quality === 'light';
     this.scenery.quality(this.fx.light);
+    this.scenery.reveal(this.room);
     const audio = this.options.audio;
     this.living = new LivingRoom(this, this.metro.biome, (point, shape, color, bearing) => this.fx.atmosphere(point, shape, color, bearing),
       (sound, point, rate) => audio.at(sound, point, rate, true));

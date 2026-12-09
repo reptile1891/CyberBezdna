@@ -282,5 +282,5 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
     board.setScale(Math.min(.35, maxWidth / board.width));
   }
   items.push(board);
-  return { items, board, lights, covers };
+  return { items, board, lights, covers, label };
 }

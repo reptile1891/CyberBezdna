@@ -5,8 +5,9 @@ import type { BiomeId } from './biomes';
 
 const MAX_WIDTH = 106;
 
-export function signTexture(scene: Phaser.Scene, sign: SignId, biome: BiomeId, hue: number, language: GameLanguage, density = 1) {
-  const key = `sign:${language}:${biome}:${sign}:${hue}:${density}`;
+export function signTexture(scene: Phaser.Scene, sign: SignId, biome: BiomeId, hue: number, language: GameLanguage,
+  density = 1, neon = false) {
+  const key = `sign:${language}:${biome}:${sign}:${hue}:${density}${neon ? ':neon' : ''}`;
   if (scene.textures.exists(key)) return key;
 
   const label = signText[language][sign];
@@ -51,6 +52,23 @@ export function signTexture(scene: Phaser.Scene, sign: SignId, biome: BiomeId, h
   } else {
     ctx.fillRect(5, 7, 2, 4);
     ctx.fillRect(width - 7, 7, 2, 4);
+  }
+
+  if (neon) {
+    ctx.fillStyle = '#090b16';
+    ctx.fillRect(6, 5, width - 12, height - 10);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = .32;
+    ctx.fillRect(7, 4, width - 14, 2);
+    ctx.fillRect(7, height - 6, width - 14, 2);
+    ctx.globalAlpha = 1;
+    ctx.fillRect(6, 2, width - 12, 1);
+    ctx.fillRect(6, height - 3, width - 12, 1);
+    ctx.fillRect(2, 5, 2, height - 10);
+    ctx.fillRect(width - 4, 5, 2, height - 10);
+    ctx.fillStyle = '#faffff';
+    ctx.fillRect(8, 2, Math.floor(width / 3), 1);
+    ctx.fillRect(width - 11, height - 3, 3, 1);
   }
 
   // Quantize the text mask to the same pixel grid as the surrounding sprites.
