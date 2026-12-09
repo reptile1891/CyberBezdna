@@ -25,17 +25,58 @@ function labelLines(ctx: CanvasRenderingContext2D, value: string, width: number)
   return lines;
 }
 
+interface CameraMap { zoom: number; x: number; y: number }
+const viewDefault = (): CameraMap => ({ zoom: 1, x: 0, y: 0 });
+
+function layout(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas;
+  const cell = Math.min(width, height) / 4.65;
+  const ox = (width - cell * 3) / 2, oy = (height - cell * 3) / 2;
+  return { cell, position: (x: number, y: number) => [ox + x * cell, oy + y * cell] as const };
+}
+
+function marker(ctx: CanvasRenderingContext2D, shape: string, x: number, y: number, size: number, color: string) {
+  ctx.fillStyle = '#09111e';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = size > 5 ? 2 : 1;
+  ctx.beginPath();
+  if (shape === 'relay') {
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x + size, y);
+    ctx.lineTo(x, y + size);
+    ctx.lineTo(x - size, y);
+    ctx.closePath();
+  } else if (shape === 'event') ctx.arc(x, y, size, 0, Math.PI * 2);
+  else if (shape === 'merchant' || shape === 'pin') {
+    const direction = shape === 'merchant' ? 1 : -1;
+    ctx.moveTo(x, y - size * direction);
+    ctx.lineTo(x - size, y + size * direction);
+    ctx.lineTo(x + size, y + size * direction);
+    ctx.closePath();
+  } else ctx.rect(x - size, y - size, size * 2, size * 2);
+  ctx.fill();
+  ctx.stroke();
+  if (size > 5 && shape !== 'pin') {
+    ctx.fillStyle = color;
+    ctx.font = 'bold ' + Math.round(size * 1.5) + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(({ relay: 'Р', event: '!', service: 'Т', clinic: '+', exit: '↥', entry: '↧' })[shape] ?? '', x, y);
+    ctx.textBaseline = 'alphabetic';
+  }
+}
+
 export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false,
-  serviceRooms: readonly number[] = [], facilities: readonly Facility[] = [], events: readonly ExpeditionEvent[] = []) {
+  serviceRooms: readonly number[] = [], facilities: readonly Facility[] = [], events: readonly ExpeditionEvent[] = [], pin?: number, view = viewDefault()) {
   const ctx = canvas.getContext('2d')!;
   const width = canvas.width;
   const height = canvas.height;
-  const cell = Math.min(width, height) / 4.65;
-  const ox = (width - cell * 3) / 2;
-  const oy = (height - cell * 3) / 2;
+  const { cell, position } = layout(canvas);
   const rooms = metro.rooms.filter(room => room.discovered);
-  const position = (x: number, y: number) => [ox + x * cell, oy + y * cell] as const;
   ctx.clearRect(0, 0, width, height);
+  ctx.save();
+  ctx.translate(width * (1 - view.zoom) / 2 + view.x, height * (1 - view.zoom) / 2 + view.y);
+  ctx.scale(view.zoom, view.zoom);
   ctx.lineWidth = large ? 2 : 1;
   for (const room of rooms) {
     for (const nextId of room.neighbors) {
@@ -57,7 +98,7 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     const h = cell * room.height / 26;
     const color = room.kind === 'entry' ? '#46ff91' : room.kind === 'boss' ? '#ff438e' :
       room.kind === 'secret' ? '#b689ff' : room.cleared ? (metro.biome === 'zero' ? '#e5bcff' : metro.biome === 'data' ? '#b7afff' : metro.biome === 'rot' ? '#a4f674' : metro.biome === 'iron' ? '#f5ae60' : metro.biome === 'slums' ? '#b18bff' : '#00cde1') : '#ffb629';
-    ctx.fillStyle = color + '23';
+    ctx.fillStyle = color + '30';
     ctx.strokeStyle = color;
     ctx.fillRect(x - w / 2, y - h / 2, w, h);
     ctx.strokeRect(x - w / 2, y - h / 2, w, h);
@@ -67,23 +108,20 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
       ctx.textAlign = 'left';
       ctx.fillText(room.id.toString().padStart(2, '0'), x - w / 2 + 4, y + h / 2 - 5);
     }
-    if (serviceRooms.includes(room.id)) {
-      const size = large ? 8 : 3;
-      ctx.fillStyle = '#69a5ff';
-      ctx.fillRect(x + w / 2 - size, y - h / 2, size, size);
+    const mark = large ? 8 : 2.8;
+    if (room.kind === 'entry' || room.kind === 'boss') {
+      marker(ctx, room.kind === 'entry' ? 'entry' : 'exit', x - w / 2 + mark, y + h / 2 - mark, mark,
+        room.kind === 'entry' ? '#83fec3' : '#f392b4');
     }
-    const sites = facilities.filter(site => site.roomId === room.id);
-    for (const [index, site] of sites.entries()) {
-      const size = large ? 9 : 3.5;
-      ctx.fillStyle = site.kind === 'merchant' ? '#ffd670' : '#ff84bd';
-      ctx.fillRect(x - w / 2 + index * (size + 2), y - h / 2, size, size);
+    if (serviceRooms.includes(room.id)) marker(ctx, 'service', x + w / 2 - mark, y - h / 2 + mark, mark, '#69a5ff');
+    for (const [index, site] of facilities.filter(site => site.roomId === room.id).entries()) {
+      marker(ctx, site.kind, x - w / 2 + mark + index * (mark * 2 + 3), y - h / 2 + mark, mark,
+        site.kind === 'merchant' ? '#ffd670' : '#ff84bd');
     }
     if (events.some(site => site.roomId === room.id && site.phase !== 'done')) {
-      ctx.fillStyle = '#dbb9ff';
-      ctx.beginPath();
-      ctx.arc(x + w / 2 - (large ? 5 : 2), y + h / 2 - (large ? 5 : 2), large ? 4 : 2, 0, Math.PI * 2);
-      ctx.fill();
+      marker(ctx, 'event', x + w / 2 - mark, y + h / 2 - mark, mark, '#dbb9ff');
     }
+    if (pin === room.id) marker(ctx, 'pin', x, y - h / 2 - mark * .6, mark, '#f2feff');
     if (large) {
       ctx.fillStyle = '#d6dbe9';
       ctx.font = '13px monospace';
@@ -101,21 +139,156 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
   }
   for (const room of metro.relays) {
     const [x, y] = position(room.gx, room.gy);
-    const size = large ? 8 : 3.4;
-    ctx.fillStyle = room.relay === 'online' ? '#46ff91' : '#ffb629';
-    ctx.strokeStyle = '#090b14';
-    ctx.beginPath();
-    ctx.moveTo(x, y - size);
-    ctx.lineTo(x + size, y);
-    ctx.lineTo(x, y + size);
-    ctx.lineTo(x - size, y);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.fill();
+    marker(ctx, 'relay', x, y, large ? 9 : 3.4, room.relay === 'online' ? '#46ff91' : '#ffb629');
   }
   const start = metro.entry;
   const [x, y] = position(start.gx + (player.x / TILE - start.x - 0.5) / SECTOR_W,
     start.gy + (player.y / TILE - start.y - 0.5) / SECTOR_H);
   ctx.fillStyle = '#f2feff';
   ctx.fillRect(x - 2, y - 2, 4, 4);
+  ctx.restore();
+}
+
+interface MapRun {
+  metro: Metro;
+  player: Point;
+  serviceRooms: readonly number[];
+  facilities: readonly Facility[];
+  eventSites: readonly ExpeditionEvent[];
+  mapPin?: number;
+  pinRoom: (id?: number) => void;
+}
+
+export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => void) {
+  const canvas = container.querySelector<HTMLCanvasElement>('.full-map')!;
+  const view = viewDefault();
+  const pointers = new Map<number, Point>();
+  let pinMode = false, dragged = false;
+  const button = container.querySelector<HTMLButtonElement>('[data-map-pin]')!;
+  const status = container.querySelector<HTMLElement>('[data-map-status]')!;
+  const resetPinMode = () => {
+    pinMode = false;
+    button.setAttribute('aria-pressed', 'false');
+    canvas.classList.remove('pin-mode');
+  };
+  const paint = () => {
+    drawMap(canvas, run.metro, run.player, true, run.serviceRooms, run.facilities, run.eventSites, run.mapPin, view);
+    canvas.dataset.zoom = String(view.zoom);
+  };
+  const constrain = () => {
+    const guard = (value: number, size: number) => Math.max(-size * view.zoom * .47, Math.min(size * view.zoom * .47, value));
+    view.x = guard(view.x, canvas.width);
+    view.y = guard(view.y, canvas.height);
+  };
+  function zoom(factor: number, at: Point) {
+    const before = view.zoom;
+    view.zoom = Math.max(.85, Math.min(3.2, view.zoom * factor));
+    const dx = at.x - canvas.width / 2, dy = at.y - canvas.height / 2;
+    view.x = dx - (dx - view.x) * view.zoom / before;
+    view.y = dy - (dy - view.y) * view.zoom / before;
+    constrain();
+    paint();
+  }
+  const position = (event: PointerEvent | WheelEvent) => {
+    const bounds = canvas.getBoundingClientRect();
+    return { x: (event.clientX - bounds.left) * canvas.width / bounds.width,
+      y: (event.clientY - bounds.top) * canvas.height / bounds.height };
+  };
+  const mark = (p: Point) => {
+    const { cell, position } = layout(canvas);
+    const ox = canvas.width * (1 - view.zoom) / 2 + view.x, oy = canvas.height * (1 - view.zoom) / 2 + view.y;
+    const x = (p.x - ox) / view.zoom, y = (p.y - oy) / view.zoom;
+    const room = run.metro.rooms.find(room => {
+      if (!room.discovered) return false;
+      const [rx, ry] = position(room.gx, room.gy);
+      return Math.abs(x - rx) <= cell * room.width / 76 && Math.abs(y - ry) <= cell * room.height / 52;
+    });
+    if (!room) {
+      status.textContent = 'Выбери открытый сектор.';
+      return;
+    }
+    run.pinRoom(room.id);
+    status.textContent = 'Отметка · ' + room.name;
+    resetPinMode();
+    updateMini();
+    paint();
+  };
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || pointers.size >= 2) return;
+    if (!pointers.size) dragged = false;
+    else dragged = true;
+    pointers.set(event.pointerId, position(event));
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    const before = pointers.get(event.pointerId);
+    if (!before) return;
+    const current = position(event);
+    const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
+    if (Math.hypot(current.x - before.x, current.y - before.y) > 2) dragged = true;
+    if (other) {
+      const was = Math.hypot(before.x - other.x, before.y - other.y);
+      if (was > 3) zoom(Math.hypot(current.x - other.x, current.y - other.y) / was,
+        { x: (other.x + current.x) / 2, y: (other.y + current.y) / 2 });
+    } else if (dragged) {
+      view.x += current.x - before.x;
+      view.y += current.y - before.y;
+      constrain();paint();
+    }
+    pointers.set(event.pointerId, current);
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    canvas.addEventListener(name, raw => {
+      const event = raw as PointerEvent;
+      if (!pointers.delete(event.pointerId)) return;
+      if (name === 'pointerup' && pinMode && !dragged) mark(position(event));
+    });
+  }
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    zoom(event.deltaY > 0 ? 1 / 1.18 : 1.18, position(event));
+  }, { passive: false });
+  canvas.addEventListener('contextmenu', event => { event.preventDefault(); mark(position(event as PointerEvent)); });
+  for (const control of container.querySelectorAll<HTMLButtonElement>('[data-map-zoom]')) {
+    control.addEventListener('click', () => {
+      if (control.dataset.mapZoom === 'reset') { Object.assign(view, viewDefault()); paint(); }
+      else zoom(control.dataset.mapZoom === 'in' ? 1.25 : .8, { x: canvas.width / 2, y: canvas.height / 2 });
+    });
+  }
+  button.addEventListener('click', () => {
+    if (pinMode) resetPinMode();
+    else {
+      pinMode = true;
+      button.setAttribute('aria-pressed', 'true');
+      canvas.classList.add('pin-mode');
+    }
+    status.textContent = pinMode ? 'Коснись открытого сектора.' : 'Установка отметки отменена.';
+  });
+  container.querySelector('[data-map-clear]')!.addEventListener('click', () => {
+    resetPinMode();
+    run.pinRoom();
+    status.textContent = 'Отметка снята.';
+    updateMini();
+    paint();
+  });
+  for (const control of container.querySelectorAll<HTMLButtonElement>('[data-room-pin]')) {
+    control.addEventListener('click', () => {
+      const room = run.metro.rooms.find(room => room.id === Number(control.dataset.roomPin) && room.discovered);
+      if (!room) return;
+      run.pinRoom(room.id);
+      status.textContent = 'Отметка · ' + room.name;
+      resetPinMode();
+      updateMini();
+      paint();
+    });
+  }
+  canvas.addEventListener('keydown', event => {
+    const delta = {ArrowLeft:[-32,0],ArrowRight:[32,0],ArrowUp:[0,-32],ArrowDown:[0,32]}[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    view.x += delta[0];view.y += delta[1];constrain();paint();
+  });
+  const pinned = run.metro.rooms.find(room => room.id === run.mapPin && room.discovered);
+  if (pinned) status.textContent = 'Отметка · ' + pinned.name;
+  paint();
 }

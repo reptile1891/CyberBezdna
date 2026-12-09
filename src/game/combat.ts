@@ -652,6 +652,7 @@ export class Combat {
   get profile() { return this.cyber; }
   get heat() { return this.temperature; }
   get armor() { return this.plating; }
+  get droneCount() { return this.drones.length; }
   get techOnline() { return this.time >= this.mutedUntil; }
   get lure() { return this.hologram && this.hologram.until > this.time ? this.hologram : undefined; }
 

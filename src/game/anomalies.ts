@@ -51,6 +51,9 @@ export class Anomalies {
   private time = 0;
   private arenaUntil = 0;
   private nextHurt = 0;
+  private warningFrame = -1;
+  private changed = true;
+  private lightMode?: boolean;
 
   constructor(scene: Phaser.Scene, private readonly world: Metro, private readonly hooks: {
     hurt: (amount: number) => void; hit: (enemy: Enemy, amount: number) => void; sound: (sound: Sound, at?: Point) => void;
@@ -79,6 +82,7 @@ export class Anomalies {
     if (!zone.cell || zone.closed === closed) return;
     this.world.tiles[zone.cell.y][zone.cell.x] = closed ? Tile.Door : zone.cell.original;
     zone.closed = closed;
+    this.changed = true;
   }
 
   enter(room: Room, time: number) {
@@ -98,6 +102,7 @@ export class Anomalies {
       zone.next = time + 1.30 + index * .67;
     }
     this.marks.clear();
+    this.changed = true;
   }
 
   terminalPosition() {
@@ -121,6 +126,7 @@ export class Anomalies {
       zone.next = Math.max(zone.next, this.arenaUntil + 1);
     }
     this.distortions.length = 0;
+    this.changed = true;
     this.hooks.sound('zero-stable');
   }
 
@@ -128,17 +134,18 @@ export class Anomalies {
     if (this.transient.length >= 3 || blocked(this.world, point.x, point.y, 3)) return;
     this.transient.push({ ...point, kind, radius: style[kind].radius, tell: this.time + .80,
       end: this.time + .80 + style[kind].duration, next: Infinity, cycle: 0, closed: false });
+    this.changed = true;
     this.hooks.sound('zero-warning', point);
   }
 
   update(player: Point, foes: readonly Enemy[], time: number, dt: number, bossPhase: number, light: boolean) {
+    const previous = this.time;
     this.time = time;
     const room = this.room;
     if (!room) return;
     const arena = room.kind === 'boss';
     const off = this.stabilized.has(room.id) || arena && (bossPhase < 0 || time < this.arenaUntil);
     this.distortions.length = 0;
-    this.marks.clear();
     const terminal = this.terminals.get(room.id);
     if (terminal) animate(terminal, 'zero-stabilizer', time * (off ? .32 : .88), true);
     for (const [index, zone] of this.active.entries()) {
@@ -148,6 +155,7 @@ export class Anomalies {
       if (zone.sprite) animate(zone.sprite, `zero-zone-${zone.kind}`, flash ? time * 2.6 : .12, flash);
       if (!scheduled) {
         this.switch(zone, false);
+        if (zone.end) this.changed = true;
         zone.tell = zone.end = 0;
         continue;
       }
@@ -155,22 +163,35 @@ export class Anomalies {
         zone.tell = time + (bossPhase === 3 ? .75 : .90);
         zone.end = zone.tell + style[zone.kind].duration;
         zone.cycle++;
+        this.changed = true;
         this.hooks.sound('zero-warning', zone);
       } else if (zone.end && time >= zone.end) {
         this.switch(zone, false);
         zone.tell = zone.end = 0;
+        this.changed = true;
         zone.next = time + ((arena ? 3.65 - Math.max(0, bossPhase) * .64 : 3.55) + index * .21) * this.spacing;
       }
-      if (zone.end) this.process(zone, player, foes, dt, light);
+      if (zone.end) this.process(zone, player, foes, dt, previous);
       else if (zone.kind === 'phase' && zone.cell) {
         if (!this.occupied(zone, player, foes)) this.switch(zone, true);
-        if (zone.closed) this.marks.fillStyle(style.phase.color, .55).fillRect(zone.x - 6, zone.y - 8, 12, 16);
       }
     }
     for (let i = this.transient.length - 1; i >= 0; i--) {
       const zone = this.transient[i];
-      if (time >= zone.end || arena && bossPhase < 0) this.transient.splice(i, 1);
-      else this.process(zone, player, foes, dt, light);
+      if (time >= zone.end || arena && bossPhase < 0) {
+        this.transient.splice(i, 1);
+        this.changed = true;
+      } else this.process(zone, player, foes, dt, previous);
+    }
+    const warning = (zone: Zone) => zone.end > 0 && time < zone.tell;
+    const frame = this.active.some(warning) || this.transient.some(warning) ? Math.floor(time * 30) : -1;
+    if (this.changed || frame !== this.warningFrame || light !== this.lightMode) {
+      this.changed = false;
+      this.lightMode = light;
+      this.warningFrame = frame;
+      this.marks.clear();
+      for (const zone of this.active) this.paint(zone, light);
+      for (const zone of this.transient) this.paint(zone, light);
     }
   }
 
@@ -180,14 +201,17 @@ export class Anomalies {
     return overlap(player, 7) || foes.some(foe => foe.hp > 0 && overlap(foe, foe.radius));
   }
 
-  private process(zone: Zone, player: Point, foes: readonly Enemy[], dt: number, light: boolean) {
+  private paint(zone: Zone, light: boolean) {
     const { x, y, kind, radius } = zone;
+    if (!zone.end) {
+      if (kind === 'phase' && zone.closed) this.marks.fillStyle(style.phase.color, .55).fillRect(x - 6, y - 8, 12, 16);
+      return;
+    }
     const active = this.time >= zone.tell;
     const color = isSwitch(kind) && !active ? 0xffbd81 : style[kind].color;
     const opacity = active ? .90 : .58 + Math.sin(this.time * 17) * .17;
     this.marks.lineStyle(active ? 2 : 1, color, opacity);
     if (isSwitch(kind)) {
-      if (active && (kind === 'phase' || !this.occupied(zone, player, foes))) this.switch(zone, kind !== 'phase');
       this.marks.strokeRect(x - 8, y - 8, 16, 16);
       if (zone.closed) this.marks.fillStyle(kind === 'platform' ? 0x090617 : color, .86).fillRect(x - 6, y - 8, 12, 16);
       return;
@@ -200,6 +224,16 @@ export class Anomalies {
       this.marks.lineBetween(x - 10 * way, y - 5, x + 8 * way, y + 3);
       this.marks.lineBetween(x + 8 * way, y + 3, x + 2 * way, y + 5);
     }
+  }
+
+  private process(zone: Zone, player: Point, foes: readonly Enemy[], dt: number, previous: number) {
+    const { x, y, kind } = zone;
+    const active = this.time >= zone.tell;
+    if (active && previous < zone.tell) this.changed = true;
+    if (isSwitch(kind)) {
+      if (active && (kind === 'phase' || !this.occupied(zone, player, foes))) this.switch(zone, kind !== 'phase');
+      return;
+    }
     if (!active) return;
     if (kind === 'slow' || kind === 'turn' || kind === 'gravity') this.distortions.push(zone);
     const gravityCore = kind === 'gravity' && Math.hypot(player.x - x, player.y - y) < 16;
@@ -208,10 +242,12 @@ export class Anomalies {
       this.hooks.hurt(gravityCore ? 13 : 17);
       this.hooks.sound(gravityCore ? 'zero-gravity' : 'zero-rift', zone);
     }
+    const riftTick = zone.sprite && kind === 'rift' && Math.floor(this.time * 3) !== Math.floor((this.time - dt) * 3);
+    if (!riftTick && kind !== 'gravity') return;
     for (const foe of foes) {
-      if (foe.hp <= 0 || !contains(zone, foe) || !canSee(this.world, zone, foe)) continue;
-      if (zone.sprite && kind === 'rift' && foe.kind !== 'zeroCore' && Math.floor(this.time * 3) !== Math.floor((this.time - dt) * 3)) this.hooks.hit(foe, 10);
-      if (kind === 'gravity' && foe.kind !== 'zeroCore') move(this.world, foe, (x - foe.x) * dt * 2.6, (y - foe.y) * dt * 2.6, foe.radius);
+      if (foe.hp <= 0 || foe.kind === 'zeroCore' || !contains(zone, foe) || !canSee(this.world, zone, foe)) continue;
+      if (riftTick) this.hooks.hit(foe, 10);
+      else move(this.world, foe, (x - foe.x) * dt * 2.6, (y - foe.y) * dt * 2.6, foe.radius);
     }
   }
 

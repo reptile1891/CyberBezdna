@@ -21,7 +21,7 @@ const command = (action: Command) => {
   }
   else if (!view.panel) controls.queue(action);
 };
-const controls = new Controls(app, command);
+const controls = new Controls(app, command, view.settings);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
@@ -61,7 +61,7 @@ view.bind((seed, checkpoint, plan) => {
 }, command, settings => audio.setMix(settings), (active, liveRun) => {
   if (active) audio.scene();
   else if (!liveRun) audio.scene('menu');
-});
+}, () => controls.applyBindings(), () => mobile?.fullscreen() ?? Promise.resolve(false));
 
 app.addEventListener('pointerdown', event => { if (event.isTrusted && event.pointerType === 'mouse') audio.unlock(); });
 app.addEventListener('pointerup', event => { if (event.isTrusted && event.pointerType !== 'mouse') audio.unlock(); });
@@ -76,6 +76,11 @@ app.addEventListener('click', event => {
 document.addEventListener('visibilitychange', () => {
   audio.setHidden(document.hidden);
   if (!document.hidden || !view.run) return;
+  if (view.panel) view.saveActive();
+  else view.show('pause');
+});
+window.addEventListener('blur', () => {
+  if (!view.run) return;
   if (view.panel) view.saveActive();
   else view.show('pause');
 });

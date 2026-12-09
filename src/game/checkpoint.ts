@@ -54,6 +54,7 @@ export interface RunCheckpoint {
   architecture?: ArchitecturePlacement[];
   player: Point;
   roomId: number;
+  mapPin?: number;
   hp: number;
   maxHp?: number;
   pouch?: Pouch;
@@ -324,6 +325,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
     return !!room && roomId(room.id) && typeof room.discovered === 'boolean' && typeof room.cleared === 'boolean' &&
       (room.relay === undefined || room.relay === 'offline' || room.relay === 'online');
   })) return null;
+  if (c.mapPin !== undefined && (!roomId(c.mapPin) || !c.rooms?.some(room => room.id === c.mapPin && room.discovered))) return null;
   const expedition = readExpedition(c.expedition);
   if (c.expedition !== undefined && (!expedition || expedition.plan.mode === 'dive' && expedition.plan.biome !== (c.biome ?? 'metro'))) return null;
   const checkpoint = { ...c, expedition } as RunCheckpoint;

@@ -1,3 +1,4 @@
+import type { Point } from '../game/world';
 const WORLD_HEIGHT = 248;
 const query = new URLSearchParams(location.search);
 
@@ -10,10 +11,13 @@ export class MobileDisplay {
   private portraitGame = false;
   private pilot = false;
   private readonly fit: () => void;
+  private bounds?: DOMRect;
+  private canvas: HTMLCanvasElement;
   cameraZoom = 1;
 
   constructor(private readonly app: HTMLElement, canvas: HTMLCanvasElement,
     resize: (width: number, height: number) => void, resetInput: () => void) {
+    this.canvas = canvas;
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = app;
       if (!width || !height) return;
@@ -32,6 +36,7 @@ export class MobileDisplay {
         canvas.style.width = width + 'px';
         canvas.style.height = height + 'px';
         canvas.style.left = canvas.style.top = '0px';
+        this.bounds = canvas.getBoundingClientRect();
         return;
       }
 
@@ -46,10 +51,14 @@ export class MobileDisplay {
       canvas.style.height = displayHeight / dpr + 'px';
       canvas.style.left = Math.floor((width * dpr - displayWidth) / 2) / dpr + 'px';
       canvas.style.top = Math.floor((height * dpr - displayHeight) / 2) / dpr + 'px';
+      this.bounds = canvas.getBoundingClientRect();
     };
 
     this.fit = fit;
     new ResizeObserver(fit).observe(app);
+    document.addEventListener('fullscreenchange', () => { fit(); resetInput(); });
+    window.visualViewport?.addEventListener('resize', fit);
+    window.visualViewport?.addEventListener('scroll', () => { this.bounds = canvas.getBoundingClientRect(); });
     this.phone.addEventListener('change', fit);
     let density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
     const refreshDensity = () => {
@@ -59,6 +68,21 @@ export class MobileDisplay {
     };
     density.addEventListener('change', refreshDensity, { once: true });
     fit();
+  }
+
+  toCanvas(point: Point): Point {
+    const rect = this.bounds ?? this.canvas.getBoundingClientRect();
+    return { x: (point.x - rect.left) * this.canvas.width / Math.max(1, rect.width),
+      y: (point.y - rect.top) * this.canvas.height / Math.max(1, rect.height) };
+  }
+
+  async fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.fullscreenEnabled) await this.app.requestFullscreen({ navigationUI: 'hide' });
+      else return false;
+      return true;
+    } catch { return false; }
   }
 
   get waitingForLandscape() { return this.portraitGame; }

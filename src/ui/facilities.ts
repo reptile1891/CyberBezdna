@@ -1,6 +1,6 @@
-import { weaponInfo } from './gear-info';
+import { implantSynergies, weaponInfo } from './gear-info';
 import { clinicCosts, consumables, implants, weapons } from '../game/catalog';
-import type { ClinicImplantId } from '../game/catalog';
+import type { ClinicImplantId, ImplantId } from '../game/catalog';
 import type { MerchantOffer } from '../game/facilities';
 import { CALIBRATION_COST } from '../game/cybernetics';
 import type { CyberProfile } from '../game/cybernetics';
@@ -12,7 +12,7 @@ export interface MerchantStatus {
   stock: MerchantOffer[];
   refresh: number;
   rotation: number;
-  weapon: string;
+  installed: ReadonlySet<ImplantId>;
   blocked: string[];
   cyber: CyberProfile;
   previews: (CyberProfile | undefined)[];
@@ -20,6 +20,7 @@ export interface MerchantStatus {
 
 export interface ClinicStatus {
   maxHp: number;
+  augments: ReadonlySet<ImplantId>;
   offers: ClinicImplantId[];
   installed?: ClinicImplantId;
   blocked: string[];
@@ -47,7 +48,7 @@ export function merchantMarkup(state: MerchantStatus) {
       <h2>Торговый пост</h2>
       <div class="shelter-balance">КРЕДИТЫ <strong data-wallet>${state.credits}</strong></div>
     </div>
-    <p>Покупка оружия заменит выбранное оружие «${state.weapon}».</p>
+    <p>Оружие можно сравнить и выбрать слот перед покупкой.</p>
     <div class="starter-grid facility-stock">${state.stock.map((offer, index) => {
       const item = merchandise(offer);
       const blocked = state.blocked[index];
@@ -58,8 +59,9 @@ export function merchantMarkup(state: MerchantStatus) {
         <small class="gear-label">${icon}${item.group}</small><h3>${item.title}</h3><p>${item.description}</p>
         ${offer.kind === 'weapon' ? weaponInfo(offer.id) : ''}
         ${preview ? loadPreview(state.cyber, preview) : ''}
+        ${offer.kind === 'implant' ? implantSynergies(offer.id, state.installed) : ''}
         <button type="button" class="btn primary" data-offer="${index}" ${blocked ? 'disabled' : ''}>
-          ${blocked || 'Купить'} <span>${offer.sold ? '' : offer.price + ' кр.'}</span>
+          ${blocked || (offer.kind === 'weapon' ? 'Сравнить' : 'Купить')} <span>${offer.sold ? '' : offer.price + ' кр.'}</span>
         </button>
       </article>`;
     }).join('')}</div>
@@ -84,6 +86,7 @@ export function clinicMarkup(state: ClinicStatus) {
     <div class="starter-grid clinic-stock">${state.offers.map((id, index) => `<article class="starter-card ${state.installed === id ? 'selected' : ''}">
       <small class="gear-label">${gearIcon(`implant-${id}`, true)}ЭКСПЕРИМЕНТАЛЬНЫЙ ИМПЛАНТ</small><h3>${implants[id].name}</h3><p>${implants[id].text}</p>
       ${state.installed ? '' : loadPreview(state.cyber, state.previews[index])}
+      ${state.installed ? '' : implantSynergies(id, state.augments)}
       <button type="button" class="btn clinic-buy" data-treatment="${id}" ${state.blocked[index] ? 'disabled' : ''}>
         ${state.installed === id ? 'Установлен' : state.blocked[index] || 'Установить'}
         ${state.installed ? '' : '<span>−' + clinicCosts[id] + ' макс. HP</span>'}

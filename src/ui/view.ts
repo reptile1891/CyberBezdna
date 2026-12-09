@@ -1,4 +1,4 @@
-import { weaponInfo } from './gear-info';
+import { implantSynergies, weaponComparison, weaponInfo } from './gear-info';
 import { boardOffers, campaign, conditions, contractBonus, contractStatus, contractTitle, depthOf, isCondition } from '../game/expedition';
 import type { ExpeditionPlan, ExpeditionProgress } from '../game/expedition';
 import { isBiome } from '../game/biomes';
@@ -26,8 +26,14 @@ import { version } from '../../package.json';
 import { consumables, enemies, implants, isUnlockableStarter, starterCosts, supplies, weapons } from '../game/catalog';
 import type { ClinicImplantId, ImplantId, Pouch, Starter, SupplyService, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
-import { HISTORY_LIMIT, loadSettings, loadStats, saveSettings, selectStarter, updateStats } from './storage';
-import { drawMap } from './map';
+import { BACKUP_LIMIT, HISTORY_LIMIT, loadSettings, loadStats, makeBackup, parseBackup, replaceBackup, saveSettings, selectStarter, updateStats } from './storage';
+import type { Backup } from './storage';
+import { applyPad, connectPadEditor, keysEditor, livePad, padEditor } from './input-panel';
+import { preferenceMarkup, preferenceTabs } from './preferences';
+import type { PreferenceTab } from './preferences';
+import { actionLabels, bounded, defaultKeys, defaultTouch, inputActions, isBindable, keyName, touchRanges } from '../game/input-settings';
+import type { InputAction } from '../game/input-settings';
+import { drawMap, linkMap } from './map';
 import { text } from './ru';
 import type { Metro, Point } from '../game/world';
 import type { RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
@@ -43,12 +49,12 @@ import { cyberSummary, loadPreview } from './cybernetics';
 import { gearIcon, gearStyle } from './gear-art';
 
 export interface Hud {
-  hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean;
+  hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean; reloadPhase: number; effects: string;
   dash: number; ability: number; cyber: CyberProfile; armor: number; heat: number; credits: number; cores: number; room: string; progress: string;
   objective: string; interaction: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   expeditionId: string;
@@ -57,6 +63,9 @@ export interface RunView {
   checkpoint: () => RunCheckpoint | null;
   metro: Metro;
   player: Point;
+  mapPin?: number;
+  pinRoom: (id?: number) => void;
+  selectedSlot: number;
   serviceRooms: readonly number[];
   facilities: readonly Facility[];
   eventSites: readonly ExpeditionEvent[];
@@ -118,6 +127,13 @@ export class View {
   private dialogueEnd?: (read: boolean) => void;
   private readonly radio: StoryRadio;
   private scenePrompt?: StoryId;
+  private preferenceTab: PreferenceTab = 'graphics';
+  private backup?: Backup;
+  private backupStatus = '';
+  private waitingKey?: InputAction;
+  private bindingsChanged = () => {};
+  private cancelComparison?: () => void;
+  private focusBeforePanel?: HTMLElement;
 
   constructor(private readonly root: HTMLElement) {
     const seed = new URLSearchParams(location.search).get('seed');
@@ -137,8 +153,12 @@ export class View {
               <button class="btn primary" data-action="continue" hidden disabled><span>Продолжить экспедицию</span>${arrow}</button>
               <button class="btn primary" data-action="start" disabled><span>${text.start}</span>${arrow}</button>
               <div class="menu-secondary">
-                ${button('Убежище', 'shelter', 'quiet')}
-                ${button('Журнал', 'history', 'quiet')}
+                ${button('Снаряжение', 'shelter', 'quiet')}
+                ${button('Контракты', 'expeditions', 'quiet')}
+                ${button('Глубинные вылазки', 'dives', 'quiet')}
+                ${button('Архив', 'archive', 'quiet')}
+                ${button('Досье', 'statistics', 'quiet')}
+                ${button('Настройки', 'settings', 'quiet')}
                 ${button('Вступление', 'opening', 'quiet')}
                 <button class="btn quiet" data-action="controls"><span class="keyboard-icon">⌨</span>${text.controls}</button>
               </div>
@@ -164,10 +184,10 @@ export class View {
       <section id="hud" class="hud" hidden aria-label="Игровой интерфейс">
         <div class="hud-vitals">
           <div class="hud-kicker"><span class="status-pip"></span> БИОСИГНАЛ <strong data-field="health"></strong></div>
-          <div class="meter"><i data-field="healthbar"></i></div>
+          <div class="meter"><i data-field="healthbar"></i></div><small class="vital-armor" data-field="armor"></small>
           <div class="hud-kicker depth">ГЛУБИНА <b data-field="depth">−01</b><span data-field="room"></span></div>
           <div class="hud-mission">
-            <strong data-field="objective"></strong><small data-field="progress"></small>
+            <strong data-field="objective"></strong><small data-field="progress"></small><small class="hud-contract" data-field="contract" hidden></small><small class="hud-status" data-field="effects" hidden></small>
             <div class="security-status" data-field="security" hidden>
               <span>Угроза <b data-field="threat"></b></span>
               <i aria-hidden="true"><em data-field="threatbar"></em></i>
@@ -176,15 +196,15 @@ export class View {
           <div class="hud-weapon">
             <button data-command="swap" aria-label="Сменить оружие"><span class="hud-loadout"><span class="gear-art" data-field="weapon-art" aria-hidden="true"></span><span data-field="weapon"></span></span><strong data-field="ammo"></strong><small data-field="reload"></small></button>
             <div class="hud-skills">
-              <span><kbd>ПРОБЕЛ</kbd> РЫВОК<i data-field="dash"></i></span>
-              <span><kbd>Q</kbd> ЭМИ<i data-field="ability"></i></span>
+              <span><kbd data-key="dash"></kbd> Рывок <b data-field="dash-state"></b><i data-field="dash"></i></span>
+              <span><kbd data-key="ability"></kbd> ЭМИ <b data-field="ability-state"></b><i data-field="ability"></i></span>
             </div>
             <div class="hud-pouch" data-field="pouch" hidden>
               <button type="button" data-command="medkit" title="${consumables.medkit.description}" aria-label="Использовать аптечку">
-                <kbd>Z</kbd><span aria-hidden="true">✚</span><b data-field="medkit">0</b>
+                <kbd data-key="medkit"></kbd><span aria-hidden="true">✚</span><b data-field="medkit">0</b>
               </button>
               <button type="button" data-command="jammer" title="${consumables.jammer.description}" aria-label="Использовать глушилку">
-                <kbd>X</kbd><span aria-hidden="true">⌁</span><b data-field="jammer">0</b>
+                <kbd data-key="jammer"></kbd><span aria-hidden="true">⌁</span><b data-field="jammer">0</b>
               </button>
             </div>
           </div>
@@ -196,11 +216,11 @@ export class View {
           <div class="hud-kicker cargo">ЯДРА <strong data-field="cores"></strong></div>
           <div class="hud-cyber" data-field="cyber">
             <div>НАГРУЗКА <b data-field="load-value"></b></div>
-            <span data-field="load-band"></span><span class="heat" data-field="heat" hidden></span><span data-field="armor" hidden></span>
+            <span data-field="load-band"></span><span class="heat" data-field="heat" hidden></span>
           </div>
         </div>
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
-        <div class="interact-prompt" data-field="interaction" hidden></div>
+        <div class="interact-prompt" data-field="interaction-block" hidden><kbd data-key="interact"></kbd><span data-field="interaction"></span></div>
         <div class="notification" data-field="notice" hidden role="status"></div>
         <aside class="story-radio" data-field="radio" hidden aria-label="Радиопереговоры" aria-live="polite"><b></b><span></span></aside>
         <button type="button" class="btn quiet story-recap" data-field="scene-offer" data-action="story-recap" hidden>Открыть запись</button>
@@ -208,15 +228,7 @@ export class View {
           <span data-field="guide-text" role="status"></span>${button('Пропустить', 'guide-skip', 'quiet')}
         </aside>
         <pre class="debug" data-field="debug" hidden></pre>
-        <div class="touch-controls" aria-label="Сенсорное управление">
-          <div class="stick" data-stick="left" aria-label="Движение"><i></i></div>
-          <div class="stick" data-stick="right" aria-label="Прицел и огонь"><i></i></div>
-          <div class="touch-actions">
-            <button data-touch-command="dash" aria-label="Рывок">↯</button>
-            <button data-touch-command="ability" aria-label="Импульс ЭМИ">◉</button>
-            <button data-touch-command="interact" aria-label="Взаимодействие" hidden>↵</button>
-          </div>
-        </div>
+        ${livePad(this.settings.touch)}
       </section>
       <section class="modal-layer" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title"></div></section>
       <div class="rotate"><span>↻</span><strong>Поверни устройство</strong><small>Экспедиция продолжится в альбомном режиме.</small></div>
@@ -229,10 +241,25 @@ export class View {
       .map(node => [node.dataset.field!, node]));
     this.radio = new StoryRadio(this.fields.radio);
     this.fillStats();
+    this.applyPreferences();
   }
 
   bind(launch: (seed?: number, checkpoint?: RunCheckpoint, plan?: ExpeditionPlan) => void, leave: () => void, command: (command: Command) => void,
-    setMix: (settings: Mix) => void, openingAudio: (active: boolean, liveRun?: boolean) => void) {
+    setMix: (settings: Mix) => void, openingAudio: (active: boolean, liveRun?: boolean) => void,
+    bindingsChanged: () => void, fullscreen: () => Promise<boolean>) {
+    this.bindingsChanged = bindingsChanged;
+    window.addEventListener('keydown', event => {
+      this.captureBinding(event);
+      if (event.defaultPrevented || !this.panel) return;
+      if (!this.run && event.code === 'Escape') {
+        event.preventDefault();
+        this.close();
+      }
+    }, true);
+    this.root.addEventListener('change', event => {
+      const field = event.target as HTMLInputElement;
+      if (field.name === 'save-file' && field.files?.[0]) void this.readBackup(field.files[0]);
+    });
     this.launch = launch;
     this.leave = leave;
     this.openingAudio = openingAudio;
@@ -260,6 +287,13 @@ export class View {
           this.refreshProfile();
           this.show('expeditions');
           break;
+        case 'dives':
+          this.refreshProfile();
+          if (hasEnding(this.stats)) {
+            this.draft = { mode: 'dive', biome: 'metro' };
+            this.show('expeditions');
+          }
+          break;
         case 'dispatch':
           if (this.panel !== 'expeditions') break;
           this.refreshProfile();
@@ -285,7 +319,7 @@ export class View {
         case 'guide': {
           this.requestingGuide = true;
           this.dismissingGuide = false;
-          this.close();
+          this.hidePanel();
           if (this.run) this.notice('Подсказки включатся во входном секторе.');
           break;
         }
@@ -338,10 +372,56 @@ export class View {
           break;
         case 'settings': this.settingsFromPause = this.panel === 'pause'; this.show('settings'); break;
         case 'controls': this.settingsFromPause = this.panel === 'pause'; this.show('controls'); break;
+        case 'keys': this.show('keys'); break;
+        case 'pad': this.show('pad'); break;
+        case 'keys-reset':
+          this.settings.keys = defaultKeys();
+          this.keysChanged();
+          this.show('keys');
+          this.bindingMessage('Стандартная раскладка восстановлена.');
+          break;
+        case 'pad-reset':
+          this.settings.touch = defaultTouch();
+          this.storePreferences();
+          this.show('pad');
+          break;
+        case 'fullscreen':
+          void fullscreen().then(done => {
+            const status = this.modal.querySelector('[data-display-status]');
+            if (status) status.textContent = done ? '' : 'Браузер не открыл полноэкранный режим.';
+          });
+          break;
+        case 'save-export': this.exportBackup(); break;
+        case 'save-open': this.modal.querySelector<HTMLInputElement>('[name="save-file"]')?.click(); break;
+        case 'save-import':
+          if (this.panel === 'backup-confirm' && this.backup) {
+            const backup = this.backup;
+            this.backup = undefined;
+            this.saveActive();
+            if (replaceBackup(backup, this.stats, this.settings)) {
+              this.run = undefined;
+              this.leave();
+              this.settingsFromPause = false;
+              this.bindingsChanged();
+              this.applyPreferences();
+              setMix(this.settings);
+              this.fillStats();
+              this.backupStatus = 'Прогресс восстановлен из файла.';
+            } else this.backupStatus = 'Браузер не сохранил файл. Проверь доступное место.';
+            this.show('settings');
+          }
+          break;
         case 'close': this.close(); break;
         default: {
           const [action, choice] = element.dataset.action?.split('/') ?? [];
-          if (action === 'contract' && this.panel === 'expeditions') {
+          if (action === 'preferences' && Object.hasOwn(preferenceTabs, choice)) {
+            this.preferenceTab = choice as PreferenceTab;
+            this.show('settings');
+            this.modal.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+          } else if (action === 'bind' && this.panel === 'keys' && inputActions.includes(choice as InputAction)) {
+            this.waitingKey = choice as InputAction;
+            this.bindingMessage(actionLabels[this.waitingKey] + ' · нажми клавишу. Esc отменяет выбор.');
+          } else if (action === 'contract' && this.panel === 'expeditions') {
             this.draft.contract = choice === 'none' ? undefined : this.offers()[Number(choice)];
             this.show('expeditions');
           } else if (action === 'epilogue' && isEndingId(choice) && this.stats.endings.includes(choice)) {
@@ -384,19 +464,126 @@ export class View {
         this.settings[name] = Number(input.value) / 100;
         input.parentElement!.querySelector('output')!.textContent = input.value + '%';
         setMix(this.settings);
-      } else if (input.name === 'shake' && input instanceof HTMLInputElement) {
-        this.settings.shake = input.checked;
+      } else if ((name === 'shake' || name === 'flashes' || name === 'vibration' || name === 'debug') && input instanceof HTMLInputElement) {
+        this.settings[name] = input.checked;
+      } else if (name === 'uiScale' || name === 'textSize') {
+        this.settings[name] = bounded(Number(input.value), name === 'uiScale' ? 85 : 90, name === 'uiScale' ? 125 : 130, 100);
+        input.parentElement!.querySelector('output')!.textContent = input.value + '%';
+        this.storePreferences();
+        return;
+      } else if (name === 'touch-assist' && input instanceof HTMLInputElement) {
+        this.settings.touch.assist = input.checked;
+      } else if (name === 'touch-floating') {
+        this.settings.touch.floating = input.value === 'true';
+        this.storePreferences();
+        return;
+      } else if (name.startsWith('touch-') && Object.hasOwn(touchRanges, name.slice(6))) {
+        const part = name.slice(6) as keyof typeof touchRanges;
+        const [min, max] = touchRanges[part];
+        this.settings.touch[part] = bounded(Number(input.value), min, max, this.settings.touch[part]);
+        input.parentElement!.querySelector('output')!.textContent = input.value + '%';
+        this.storePreferences();
+        return;
       } else if (input.name === 'effects') {
         this.settings.effects = input.value === 'full' || input.value === 'reduced' ? input.value : 'balanced';
       } else if (input.name === 'art') {
         this.settings.art = input.value === 'classic' ? 'classic' : 'authored';
       } else if (input.name === 'quality') {
         this.settings.quality = input.value === 'light' ? 'light' : 'full';
-      } else if (input.name === 'debug' && input instanceof HTMLInputElement) {
-        this.settings.debug = input.checked;
       } else return;
       saveSettings(this.settings);
     });
+  }
+
+  private applyPreferences() {
+    this.root.style.setProperty('--ui-scale', String(this.settings.uiScale / 100));
+    this.root.style.setProperty('--text-scale', String(this.settings.textSize / 100));
+    for (const element of this.root.querySelectorAll<HTMLElement>('[data-key]')) {
+      element.textContent = keyName(this.settings.keys[element.dataset.key as InputAction][0]);
+    }
+    applyPad(this.root, this.settings.touch);
+  }
+
+  private storePreferences() {
+    this.applyPreferences();
+    saveSettings(this.settings);
+  }
+
+  private keysChanged() {
+    this.bindingsChanged();
+    this.storePreferences();
+  }
+
+  private bindingMessage(message: string) {
+    const node = this.modal.querySelector('[data-binding-message]');
+    if (node) node.textContent = message;
+  }
+
+  private captureBinding(event: KeyboardEvent) {
+    const action = this.waitingKey;
+    if (this.panel !== 'keys' || !action) return;
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+    if (event.code === 'Escape') {
+      this.waitingKey = undefined;
+      this.bindingMessage('Переназначение отменено.');
+      return;
+    }
+    if (!isBindable(event.code)) {
+      this.bindingMessage('Выбери другую клавишу.');
+      return;
+    }
+    const conflict = inputActions.find(id => id !== action && this.settings.keys[id].includes(event.code));
+    if (conflict) {
+      this.bindingMessage(keyName(event.code) + ' уже используется · ' + actionLabels[conflict] + '.');
+      return;
+    }
+    this.settings.keys[action] = [event.code];
+    this.keysChanged();
+    this.show('keys');
+    this.modal.querySelector<HTMLElement>('[data-action="bind/' + action + '"]')?.focus({ preventScroll: true });
+    this.bindingMessage(actionLabels[action] + ' · ' + keyName(event.code));
+  }
+
+  private reportBackup(message: string) {
+    this.backupStatus = message;
+    const field = this.modal.querySelector('[data-backup-status]');
+    if (field) field.textContent = message;
+  }
+
+  private exportBackup() {
+    this.saveActive();
+    this.refreshProfile();
+    const backup = makeBackup(this.stats, this.settings);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'neon-dive-' + new Date(backup.savedAt).toISOString().slice(0, 10) + '.json';
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.reportBackup('Резервная копия подготовлена.');
+  }
+
+  private async readBackup(file: File) {
+    if (file.size > BACKUP_LIMIT) {
+      this.reportBackup('Файл больше 4 МБ.');
+      return;
+    }
+    const source = this.modal.querySelector('[name="save-file"]');
+    let parsed: Backup | null = null;
+    try { parsed = parseBackup(await file.text()); } catch { /* the browser could not read the file */ }
+    if (this.panel !== 'settings' || source !== this.modal.querySelector('[name="save-file"]')) return;
+    if (!parsed) {
+      this.reportBackup('Файл не распознан или содержит повреждённое сохранение.');
+      (source as HTMLInputElement).value = '';
+      return;
+    }
+    this.backup = parsed;
+    this.show('backup-confirm');
   }
 
   ready() {
@@ -474,6 +661,7 @@ export class View {
     for (const key of ['runs', 'wins', 'evacuations', 'cores'] as const) {
       this.menu.querySelector('[data-stat="' + key + '"]')!.textContent = String(this.stats[key]).padStart(2, '0');
     }
+    this.menu.querySelector<HTMLElement>('[data-action="dives"]')!.hidden = !hasEnding(this.stats);
     const hasSave = !!this.stats.activeRun;
     const start = this.menu.querySelector<HTMLElement>('[data-action="start"]')!;
     this.menu.querySelector<HTMLElement>('[data-action="continue"]')!.hidden = !hasSave;
@@ -821,7 +1009,7 @@ export class View {
   }
 
   updateMap() {
-    if (this.run) drawMap(this.mini, this.run.metro, this.run.player, false, this.run.serviceRooms, this.run.facilities, this.run.eventSites);
+    if (this.run) drawMap(this.mini, this.run.metro, this.run.player, false, this.run.serviceRooms, this.run.facilities, this.run.eventSites, this.run.mapPin);
   }
 
   update(hud: Hud) {
@@ -854,22 +1042,35 @@ export class View {
       set('heat', 'НАГРЕВ ' + hud.heat + '%');
     }
     if (old?.armor !== hud.armor) {
-      this.fields.armor.hidden = hud.armor <= 0;
-      set('armor', 'БРОНЯ ' + hud.armor);
+      set('armor', 'Броня · ' + hud.armor);
     }
     if (old?.weapon !== hud.weapon) {
       set('weapon', weapons[hud.weapon].name);
       this.fields['weapon-art'].setAttribute('style', gearStyle(hud.weapon));
     }
     if (old?.ammo !== hud.ammo || old.magazine !== hud.magazine) set('ammo', hud.ammo + ' / ' + hud.magazine);
-    if (old?.reload !== hud.reload) set('reload', hud.reload ? 'ПЕРЕЗАРЯДКА' : '');
+    if (old?.reload !== hud.reload || old?.reloadPhase !== hud.reloadPhase) {
+      set('reload', hud.reload ? 'Перезарядка · ' + hud.reloadPhase + '%' : hud.ammo === 0 ? 'Пусто' : '');
+    }
+    set('dash-state', hud.dash === 100 ? 'Готов' : hud.dash + '%');
+    set('ability-state', hud.ability === 100 ? 'Готов' : hud.ability + '%');
+    set('effects', hud.effects);
+    this.fields.effects.hidden = !hud.effects;
+    if (this.run?.expedition.plan.contract) {
+      const status = this.contractProgress(this.run);
+      if (status) {
+        set('contract', 'Контракт · ' + (status.ready ? 'Готов к сдаче' : status.text));
+        if (this.fields.contract.title !== status.title) this.fields.contract.title = status.title;
+      }
+      this.fields.contract.hidden = !status;
+    } else this.fields.contract.hidden = true;
     if (old?.dash !== hud.dash) this.fields.dash.style.width = hud.dash + '%';
     if (old?.ability !== hud.ability) this.fields.ability.style.width = hud.ability + '%';
     if (old?.credits !== hud.credits) set('credits', String(hud.credits).padStart(3, '0'));
     if (old?.cores !== hud.cores) set('cores', String(hud.cores).padStart(2, '0'));
     if (old?.interaction !== hud.interaction) {
-      this.fields.interaction.hidden = !hud.interaction;
-      set('interaction', hud.interaction ? 'ВЗАИМОДЕЙСТВИЕ  ·  ' + hud.interaction : '');
+      this.fields['interaction-block'].hidden = !hud.interaction;
+      set('interaction', hud.interaction);
       this.root.querySelector<HTMLElement>('[data-touch-command="interact"]')!.hidden = !hud.interaction;
     }
     if (old?.boss !== hud.boss) {
@@ -924,21 +1125,50 @@ export class View {
     }
   }
 
-  merchant(status: () => MerchantStatus, transact: (action: number | 'restock') => void) {
+  merchant(status: () => MerchantStatus, transact: (action: number | 'restock', slot?: number) => void) {
     if (!this.run || (this.panel && this.panel !== 'merchant')) return;
     this.open('merchant', merchantMarkup(status()));
     for (const offer of this.modal.querySelectorAll<HTMLButtonElement>('[data-offer]')) {
       offer.addEventListener('click', () => {
         if (this.panel !== 'merchant') return;
-        transact(Number(offer.dataset.offer));
-        this.merchant(status, transact);
-      }, { once: true });
+        const index = Number(offer.dataset.offer);
+        const item = status().stock[index];
+        if (item?.kind === 'weapon') {
+          this.compareWeapon(item.id, slot => transact(index, slot), () => this.merchant(status, transact), item.price);
+        } else {
+          transact(index);
+          this.merchant(status, transact);
+        }
+      });
     }
     this.modal.querySelector('[data-restock]')!.addEventListener('click', () => {
       if (this.panel !== 'merchant') return;
       transact('restock');
       this.merchant(status, transact);
     }, { once: true });
+  }
+
+  compareWeapon(id: WeaponId, receive: (slot: number) => void, back?: () => void, price?: number) {
+    const run = this.run;
+    if (!run || (this.panel && this.panel !== 'merchant')) return;
+    this.cancelComparison = back;
+    this.open('weapon-compare', `<h2>Сравнение оружия</h2>
+      <p>${price === undefined ? 'Выбери слот для найденного оружия.' : 'Цена · ' + price + ' кр. Выбери слот для замены.'}</p>
+      ${weaponComparison(id, run.gunIds, run.selectedSlot, run.implants)}
+      ${button('Отмена', 'close', 'quiet')}`);
+    this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
+    for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-replace-slot]')) {
+      option.addEventListener('click', () => {
+        if (this.panel !== 'weapon-compare') return;
+        this.cancelComparison = undefined;
+        if (!back) this.hidePanel();
+        receive(Number(option.dataset.replaceSlot));
+        if (back) {
+          this.panel = undefined;
+          back();
+        }
+      }, { once: true });
+    }
   }
 
   clinic(status: () => ClinicStatus, install: (implant: ClinicImplantId) => void, calibrate: () => void) {
@@ -992,7 +1222,7 @@ export class View {
         const item = implants[id];
         return `<button class="implant" data-implant="${id}" style="--implant:${item.color}"><small>${gearIcon(`implant-${id}`, true)}${item.family}</small>
           <b>${item.name}</b><span>${item.text}</span><em>+${item.load} к исходной нагрузке</em>
-          ${loadPreview(run.cyber, run.implantPreview(id))}</button>`;
+          ${loadPreview(run.cyber, run.implantPreview(id))}${implantSynergies(id, run.implants)}</button>`;
       }).join('')}</div>
       ${button('Отложить', 'close', 'quiet')}
     `);
@@ -1111,7 +1341,7 @@ export class View {
     } else if (panel === 'replace-run') {
       this.open(panel, `<h2>Начать новую экспедицию?</h2>
         <p>Текущий забег завершится. Его оружие, импланты и ядра из сумки останутся в метро.</p>
-        <div class="dialog-actions">${button('Начать заново', 'replace', 'primary')}${close}</div>`);
+        <div class="dialog-actions">${button('Прервать и начать', 'replace', 'primary')}${button('Сохранить текущую', 'close', 'quiet')}</div>`);
       this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     } else if (panel === 'pause') {
       const progress = this.run && this.contractProgress(this.run);
@@ -1123,32 +1353,45 @@ export class View {
         </ul>` : ''}<div class="dialog-actions stack">
         ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);
     } else if (panel === 'settings') {
-      const { shake, effects, quality, art, debug } = this.settings;
-      const sliders = [['music', 'Музыка'], ['sfx', 'Звуковые эффекты'], ['ambience', 'Окружение']] as const;
-      this.open(panel, `<h2>${text.settings}</h2>
-        <div class="settings-grid">${sliders.map(([name, label]) => {
-          const value = Math.round(this.settings[name] * 100);
-          return `<label>${label}<output>${value}%</output><input name="${name}" type="range" min="0" max="100" value="${value}"></label>`;
-        }).join('')}
-        <label>Тряска камеры<input name="shake" type="checkbox" ${shake ? 'checked' : ''}></label>
-        <label>Интенсивность эффектов<select name="effects"><option value="reduced" ${effects === 'reduced' ? 'selected' : ''}>Низкая</option><option value="balanced" ${effects === 'balanced' ? 'selected' : ''}>Обычная</option><option value="full" ${effects === 'full' ? 'selected' : ''}>Высокая</option></select></label>
-        <label>Оформление новых этажей<select name="art"><option value="authored" ${art === 'authored' ? 'selected' : ''}>Авторское</option><option value="classic" ${art === 'classic' ? 'selected' : ''}>Классическое</option></select></label>
-        <label>Графика<select name="quality"><option value="full" ${quality === 'full' ? 'selected' : ''}>Полная</option><option value="light" ${quality === 'light' ? 'selected' : ''}>Облегчённая</option></select></label>
-        <label>Диагностика<input name="debug" type="checkbox" ${debug ? 'checked' : ''}></label></div>${close}`);
+      this.open(panel, preferenceMarkup(this.settings, this.preferenceTab, this.backupStatus));
+    } else if (panel === 'keys') {
+      this.open(panel, keysEditor(this.settings));
+    } else if (panel === 'pad') {
+      this.open(panel, padEditor(this.settings.touch));
+      connectPadEditor(this.modal, this.settings.touch, () => this.storePreferences());
+    } else if (panel === 'backup-confirm' && this.backup) {
+      const { stats, savedAt } = this.backup;
+      this.open(panel, `<h2>Заменить локальный прогресс?</h2>
+        <p>Копия от ${dateFormat.format(savedAt)} · экспедиций ${stats.runs}, ядер ${stats.cores}.
+        ${stats.activeRun ? 'В копии есть активная экспедиция.' : 'В копии сохранён прогресс между экспедициями.'}</p>
+        <p>Текущий прогресс, настройки и контрольная точка будут заменены данными из файла.</p>
+        <div class="dialog-actions">${button('Отмена', 'close', 'quiet')}${button('Заменить прогресс', 'save-import', 'primary')}</div>`);
     } else if (panel === 'controls') {
-      this.open(panel, `<h2>${text.controls}</h2><div class="controls-grid">${text.actions.map(([key, description]) =>
-        `<div><kbd>${key}</kbd><span>${description}</span></div>`).join('')}</div>
-        <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${button('Повторить обучение', 'guide')}${close}`);
+      this.open(panel, `<h2>${text.controls}</h2><p>Левая кнопка мыши стреляет. На смартфоне левый стик двигает дайвера, правый прицеливается и стреляет.</p>
+        <div class="dialog-actions">${button('Клавиатура и мышь', 'keys')}${button('Сенсорные стики и кнопки', 'pad')}
+        ${button('Повторить обучение', 'guide')}${close}</div>`);
     } else if (panel === 'map' && this.run) {
-      const discovered = this.run.metro.rooms.filter(room => room.discovered);
-      this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biomes[this.run.metro.biome].depth}</div><h2>${biomes[this.run.metro.biome].name}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>
-        <div class="map-legend"><span>■ Зачищено</span><span>■ Угроза</span><span>■ ${enemies[biomes[this.run.metro.biome].boss].name}</span><span>■ Тайник</span><span>◆ Реле</span><span>┄ Новый проход</span><span>□ Эвакуация</span>${this.run.serviceRooms.length ? '<span class="legend-service">■ Сервисный терминал</span>' : ''}
-          ${this.run.facilities.length ? '<span class="legend-merchant">■ Торговец</span><span class="legend-clinic">■ Клиника</span>' : ''}
-          ${this.run.eventSites.length ? '<span class="event-legend">● Событие</span>' : ''}</div>
+      const run = this.run;
+      const biome = biomes[run.metro.biome];
+      const discovered = run.metro.rooms.filter(room => room.discovered);
+      const contract = this.contractProgress(run);
+      this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biome.depth}</div><h2>${biome.name}</h2>
+        <div class="map-objective">${this.lastHUD?.objective ?? ''}${contract ? ' · ' + contract.title + ' · ' + (contract.ready ? 'Готов к сдаче' : contract.text) : ''}</div>
+        <div class="map-tools" aria-label="Управление картой">
+          <button type="button" class="btn quiet" data-map-zoom="out" aria-label="Уменьшить карту">−</button>
+          <button type="button" class="btn quiet" data-map-zoom="in" aria-label="Увеличить карту">+</button>
+          <button type="button" class="btn quiet" data-map-zoom="reset">Обзор</button>
+          <button type="button" class="btn quiet" data-map-pin aria-pressed="false">Поставить отметку</button>
+          <button type="button" class="btn quiet" data-map-clear>Убрать отметку</button>
+        </div><small data-map-status role="status"></small>
+        <canvas tabindex="0" width="768" height="470" class="full-map" aria-label="Карта открытых секторов. Стрелки перемещают карту."></canvas>
+        <div class="map-legend"><span>■ Зачищено</span><span>□ Угроза</span><span>◇ Реле</span>
+          <span>┄ Новый проход</span><span>↥ Босс и шлюз</span><span>↧ Вход и эвакуация</span>
+          <span>Т Сервис</span><span>△ Торговец</span><span>+ Клиника</span><span>○ Событие</span><span>▽ Отметка</span></div>
         <details class="map-directory"><summary>Названия секторов</summary><ul>${discovered.map(room =>
-          `<li><b>${room.id.toString().padStart(2, '0')}</b> ${room.name}</li>`).join('')}</ul></details>
-        <div class="map-footer">${close}<small class="seed">SEED ${this.run.seed}</small></div>`);
-      drawMap(this.modal.querySelector('canvas')!, this.run.metro, this.run.player, true, this.run.serviceRooms, this.run.facilities, this.run.eventSites);
+          `<li><button type="button" class="btn quiet" data-room-pin="${room.id}"><b>${room.id.toString().padStart(2, '0')}</b> ${room.name}</button></li>`).join('')}</ul></details>
+        <div class="map-footer">${close}<small class="seed">SEED ${run.seed}</small></div>`);
+      linkMap(this.modal, run, () => this.updateMap());
     } else if (panel === 'inventory' && this.run) {
       this.open(panel, `<h2>Снаряжение</h2>${cyberSummary(this.run.cyber)}
         <div class="gear-list">${this.run.gunIds.map((id, i) => {
@@ -1182,6 +1425,19 @@ export class View {
   }
 
   private close() {
+    if (this.panel === 'weapon-compare' && this.cancelComparison) {
+      const back = this.cancelComparison;
+      this.cancelComparison = undefined;
+      this.panel = undefined;
+      back();
+      return;
+    }
+    if (this.panel === 'keys' || this.panel === 'pad' || this.panel === 'backup-confirm') {
+      this.backup = undefined;
+      this.preferenceTab = this.panel === 'backup-confirm' ? 'files' : 'input';
+      this.show('settings');
+      return;
+    }
     if (this.panel === 'replace-run' || this.panel === 'new-line') {
       const planned = this.pendingLaunch;
       this.pendingLaunch = undefined;
@@ -1201,12 +1457,18 @@ export class View {
   }
 
   private open(panel: Panel, markup: string) {
+    if (this.modal.parentElement!.hidden && document.activeElement instanceof HTMLElement) {
+      this.focusBeforePanel = document.activeElement;
+    }
+    const scroll = this.panel === panel ? this.modal.scrollTop : 0;
+    this.waitingKey = undefined;
     this.panel = panel;
     this.run?.setPaused(true);
     this.menu.inert = true;
     this.hud.inert = true;
     this.modal.dataset.panel = panel;
     this.modal.innerHTML = markup;
+    this.modal.scrollTop = scroll;
     this.modal.querySelector('h2')!.id = 'dialog-title';
     this.modal.parentElement!.hidden = false;
     this.root.classList.add('panel-open');
@@ -1214,11 +1476,15 @@ export class View {
   }
 
   private hidePanel() {
+    this.waitingKey = undefined;
+    this.cancelComparison = undefined;
     this.panel = undefined;
     this.modal.parentElement!.hidden = true;
     this.root.classList.remove('panel-open');
     this.menu.inert = false;
     this.hud.inert = false;
     this.run?.setPaused(false);
+    this.focusBeforePanel?.focus({ preventScroll: true });
+    this.focusBeforePanel = undefined;
   }
 }

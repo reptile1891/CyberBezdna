@@ -26,6 +26,7 @@ export class Effects {
   private readonly pool: Particle[];
   level: EffectsLevel = 'balanced';
   light = false;
+  flashes = true;
 
   constructor(scene: Phaser.Scene, private readonly metroPilot = false) {
     // Reserve slots for hostile lasers and large warning markers.
@@ -70,6 +71,7 @@ export class Effects {
   }
 
   muzzle(point: Point, angle: number, flash: string, color: number, scale: number, sparks: number) {
+    if (!this.flashes) { this.burst(point, color, 2, 65, angle); return; }
     const flare = this.add(point, flash, color, 0.082, scale, scale * 0.65);
     if (flare) {
       flare.sprite.setRotation(angle).setDepth(15);
@@ -82,7 +84,8 @@ export class Effects {
     const art = shotArt[gun];
     const feel = weaponFeel[gun];
     const duration = Math.min(.13, .045 + feel.settle * .28);
-    if (feel.flash === 'cone' || feel.flash === 'cross') {
+    if (!this.flashes) this.burst(point, art.color, 2, 64, angle);
+    else if (feel.flash === 'cone' || feel.flash === 'cross') {
       this.muzzle(point, angle, art.flash, art.color, art.scale, art.sparks);
     } else {
       const size = .66 * art.scale;
@@ -96,7 +99,7 @@ export class Effects {
       if (art.sparks >= 4) this.burst(point, art.color, art.sparks - 2, feel.flash === 'spit' ? 45 : 78, angle);
     }
     const fast = feel.settle < .105;
-    if (!this.light && this.level !== 'reduced' && (!fast || serial % 3 === 1)) {
+    if (this.flashes && !this.light && this.level !== 'reduced' && (!fast || serial % 3 === 1)) {
       this.glow(point, art.color, art.scale, duration * 1.55, .50);
     }
     if (feel.casing && (!fast || serial % 2 === 1) && this.level !== 'reduced') {
@@ -139,6 +142,7 @@ export class Effects {
 
   atmosphere(point: Point, shape: 'spark' | 'steam' | 'motes' | 'pulse', color: number, bearing: number) {
     if (shape === 'spark') {
+      if (!this.flashes) return;
       this.burst(point, color, this.light ? 2 : 5, 43, bearing);
       return;
     }
@@ -190,7 +194,7 @@ export class Effects {
 
   wreck(point: Point, angle: number, color: number, heavy: boolean, material: EnemyMaterial = 'metal') {
     if (material === 'metal' || material === 'flight') {
-      this.add(point, 'flash-plasma', color, .20, heavy ? 1.0 : .65, heavy ? 1.9 : 1.05);
+      if (this.flashes) this.add(point, 'flash-plasma', color, .20, heavy ? 1.0 : .65, heavy ? 1.9 : 1.05);
       this.burst(point, material === 'metal' ? 0xffda92 : 0xc3e7ff, heavy ? 17 : 9, heavy ? 128 : 96, material === 'flight' ? angle : undefined);
       for (let i = 0; i < Math.floor((heavy ? 7 : 4) * this.strength); i++) {
         const fling = angle + i * 2.4;
@@ -215,7 +219,7 @@ export class Effects {
     }
     if (heavy) {
       this.ring(point, color, 48, .42);
-      if (!this.light) this.glow(point, color, 1.2, .34, .29);
+      if (this.flashes && !this.light) this.glow(point, color, 1.2, .34, .29);
     }
   }
 

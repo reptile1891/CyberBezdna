@@ -120,6 +120,7 @@ function displayTile(metro: Metro, tile: Tile, x: number, y: number) {
 
 export class Scenery {
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
+  private readonly surveyed = new Set<number>();
   private readonly ironCover = new Map<number, Phaser.GameObjects.Image>();
   private readonly signs = new Map<number, Phaser.GameObjects.Image>();
   private readonly decor = new Map<number, MetroProp[]>();
@@ -296,7 +297,9 @@ export class Scenery {
 
   private revealTile(x: number, y: number) {
     const tile = this.layer.getTileAt(x, y);
-    if (tile) tile.alpha = 1;
+    if (!tile || tile.index < 0) return;
+    if (tile.alpha !== 1) tile.alpha = 1;
+    this.surveyed.add(y * MAP_W + x);
   }
 
   update(player: Point) {
@@ -332,11 +335,7 @@ export class Scenery {
   }
 
   revealedTiles() {
-    const known: number[] = [];
-    this.layer.forEachTile(tile => {
-      if (tile.alpha === 1 && tile.index >= 0) known.push(tile.y * MAP_W + tile.x);
-    });
-    return known;
+    return [...this.surveyed];
   }
 
   restoreTiles(known: number[]) {
@@ -351,7 +350,7 @@ export class Scenery {
     }
   }
 
-  animateDecor(room: Room, elapsed: number, strength: number, living?: LivingRoom) {
+  animateDecor(room: Room, elapsed: number, strength: number, living?: LivingRoom, flashes = true) {
     if (this.openingAt !== undefined) {
       const progress = (elapsed - this.openingAt) / 0.34;
       for (const shutter of this.shutters) {
@@ -379,12 +378,12 @@ export class Scenery {
     const beat = elapsed + room.id * .61;
     // Keep an electrical flutter on the actual sign in both graphics modes.
     const fault = beat % (this.metro.biome === 'slums' ? 4.4 : 7.9);
-    const flicker = fault < .12 ? .78 : fault > .18 && fault < .26 ? .89 : .99;
+    const flicker = !flashes ? 1 : fault < .12 ? .78 : fault > .18 && fault < .26 ? .89 : .99;
     sign?.setAlpha(flicker);
     if (this.lightMode) return;
     const lamps = this.lights.get(room.id);
     if (!lamps) return;
-    const pulse = Math.sin(elapsed * 4 + room.id) * 0.12;
+    const pulse = flashes ? Math.sin(elapsed * 4 + room.id) * .12 : 0;
     for (const [i, lamp] of lamps.entries()) {
       lamp.sprite.setAlpha(lamp.alpha * (i % 2 ? 1 + pulse * strength : 1));
     }
