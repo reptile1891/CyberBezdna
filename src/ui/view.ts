@@ -1,3 +1,7 @@
+import { chapters, isStoryId } from '../game/data/story';
+import type { StoryId } from '../game/data/story';
+import { readEntryMarkup } from './story-state';
+import type { StoryFlag } from './story-state';
 import { finales, provisionalFinale } from '../game/data/finales';
 import type { FinaleId } from '../game/data/finales';
 import { defaultLanguage } from './sign-text';
@@ -29,7 +33,7 @@ export interface Hud {
   objective: string; interaction: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'result';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'result';
 
 export interface RunView {
   expeditionId: string;
@@ -219,6 +223,10 @@ export class View {
           this.refreshProfile();
           this.show('archive');
           break;
+        case 'story':
+          this.refreshProfile();
+          this.show('story');
+          break;
         case 'history':
           this.refreshProfile();
           this.show('history');
@@ -341,6 +349,31 @@ export class View {
       if (biomes[active.biome ?? 'metro'].depth > biomes[current.biome ?? 'metro'].depth || active.elapsed > current.elapsed) return;
       latest.activeRun = current;
       if (record && !latest.records.includes(record)) latest.records.push(record);
+    });
+  }
+
+  discoverStory(id: StoryId) {
+    if (this.stats.story.discovered.includes(id)) return false;
+    let first = false;
+    updateStats(this.stats, latest => {
+      if (latest.story.discovered.includes(id)) return;
+      latest.story.discovered.push(id);
+      first = true;
+    });
+    return first;
+  }
+
+  markStoryRead(id: StoryId) {
+    if (this.stats.story.read.includes(id)) return;
+    updateStats(this.stats, latest => {
+      if (latest.story.discovered.includes(id) && !latest.story.read.includes(id)) latest.story.read.push(id);
+    });
+  }
+
+  storyFlag(flag: StoryFlag) {
+    if (this.stats.story.flags.includes(flag)) return;
+    updateStats(this.stats, latest => {
+      if (!latest.story.flags.includes(flag)) latest.story.flags.push(flag);
     });
   }
 
@@ -687,8 +720,24 @@ export class View {
       this.open(panel, `<div class="shelter-header">
         <h2>Архив записей</h2><div class="shelter-balance">НАЙДЕНО <strong>${owned.length} / ${Object.keys(records).length}</strong></div>
         </div>
-        ${entries ? '<div class="record-list">' + entries + '</div>' : '<p>Здесь появятся записи, найденные в метро.</p>'}
-        ${button('Назад в убежище', 'shelter', 'quiet')}`);
+        <div class="dialog-actions">${button('История', 'story')}${button('Назад в убежище', 'shelter', 'quiet')}</div>
+        ${entries ? '<div class="record-list">' + entries + '</div>' : '<p>Здесь появятся записи, найденные в экспедициях.</p>'}`);
+    } else if (panel === 'story') {
+      const owned = this.stats.story.discovered;
+      const signal = owned.includes('signal') ? readEntryMarkup('signal') : '';
+      const revealed = Object.entries(chapters).flatMap(([biome, title]) => {
+        const ids = owned.filter(id => id.startsWith(biome + '.'));
+        return ids.length ? [`<section class="story-chapter"><small>${biomes[biome as keyof typeof biomes].depth}</small>
+          <h3>${title}</h3>${ids.map(readEntryMarkup).join('')}</section>`] : [];
+      }).join('');
+      this.open(panel, `<h2>История</h2><div class="dialog-actions">${button('К архиву находок', 'archive', 'quiet')}</div>
+        <div class="story-journal">${signal}${revealed || (signal ? '' : '<p>Сообщения появятся после первого выхода на связь.</p>')}</div>`);
+      for (const entry of this.modal.querySelectorAll<HTMLDetailsElement>('[data-story-entry]')) {
+        entry.addEventListener('toggle', () => {
+          const id = entry.dataset.storyEntry;
+          if (entry.open && isStoryId(id)) this.markStoryRead(id);
+        });
+      }
     } else if (panel === 'history') {
       const rows = this.stats.history.map(entry => `<li>
         <div><strong>${outcomeTitle[entry.outcome]}</strong><small>${dateFormat.format(entry.finishedAt)}</small></div>

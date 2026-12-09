@@ -582,3 +582,12 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 @media (orientation: landscape) and (max-width: 620px) {
   .touch .boss-hud { width: min(34vw, 200px); }
 }
+
+.story-journal { display: grid; gap: .9rem; margin-top: 1rem; }
+.story-chapter { border-left: 2px solid #326273; padding-left: 1rem; }
+.story-chapter > small { color: #74bfce; }
+.story-chapter > h3 { margin: .2rem 0 .45rem; }
+.story-journal details { padding: .6rem .8rem; border: 1px solid #2d4556; background: #101725; }
+.story-journal details + details { margin-top: .35rem; }
+.story-journal summary { cursor: pointer; color: #b7eef2; }
+.story-journal details p { margin: .65rem 0 .2rem; }

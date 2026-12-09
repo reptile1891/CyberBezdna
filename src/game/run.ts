@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { Moment } from './data/story';
 import type { Audio, Sound } from './audio';
 import { animate } from './animation';
 import { biomes } from './biomes';
@@ -498,6 +499,10 @@ export class Run extends Phaser.Scene implements RunView {
     });
     this.options.controls.enable(true);
     this.options.view.begin(this, !!(this.options.checkpoint || this.options.carry));
+    if (!this.options.checkpoint) {
+      if (this.metro.biome === 'metro') this.options.view.discoverStory('signal');
+      this.story('arrival');
+    }
     if (this.options.carry) this.options.view.saveActive();
     this.syncAudio();
     this.options.view.notice(this.options.checkpoint ? 'Экспедиция продолжена' : this.options.carry ?
@@ -794,6 +799,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.options.view.confirmEvacuation(() => this.finish('evacuation'));
     } else if (loot.kind === 'exit') {
       if (this.exitReady) {
+        this.story('airlock');
         const next = biomes[this.metro.biome].next;
         if (next) this.options.view.chooseDescent(biomes[next].name, () => this.finish('evacuation'), () => this.descend(next));
         else this.finish('victory');
@@ -1075,6 +1081,7 @@ export class Run extends Phaser.Scene implements RunView {
     const found = this.metro.rooms.find(room => inRoom(room, this.player.x, this.player.y));
     if (!found || found === this.room) return;
     this.room = found;
+    if (found.kind === 'boss' && !this.bossDown) this.story('contact');
     if (found.safe) this.projectiles.clearHostile();
     if (!found.discovered) {
       found.discovered = true;
@@ -1135,6 +1142,7 @@ export class Run extends Phaser.Scene implements RunView {
       }
       if (boss) {
         this.bossDown = true;
+        this.story('victory');
         const cores = this.metro.biome === 'zero' ? 7 : this.metro.biome === 'data' ? 6 : this.metro.biome === 'rot' ? 5 : this.metro.biome === 'iron' ? 4 : this.metro.biome === 'slums' ? 3 : 2;
         this.cores += cores;
         this.fx.ring(enemy, 0xff238c, 108, 0.54);
@@ -1196,6 +1204,10 @@ export class Run extends Phaser.Scene implements RunView {
   private shake(duration: number, amount: number) {
     if (!this.options.view.settings.shake) return;
     this.cameras.main.shake(duration, amount * (0.65 + this.fx.strength * 0.35), amount >= 0.005);
+  }
+
+  private story(moment: Moment) {
+    return this.options.view.discoverStory(`${this.metro.biome}.${moment}`);
   }
 
   private descend(biome: BiomeId) {
