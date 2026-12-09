@@ -7,13 +7,13 @@ import { boardMarkup, careerMarkup, replayTalk } from './expedition-board';
 import kiraPortrait from '../art/story/portraits/kira.webp';
 import veraPortrait from '../art/story/portraits/vera.webp';
 import markPortrait from '../art/story/portraits/mark.webp';
-import { briefing, crew, isCrewId, shelterTalk } from '../game/data/shelter-story';
+import { briefing, crew, firstRecovery, isCrewId, recoveryTalk, shelterTalk } from '../game/data/shelter-story';
 import type { CrewId } from '../game/data/shelter-story';
 import { StoryRadio } from './story-radio';
 import { showOpening } from './opening';
-import { chapters, isStoryId, storyBeats } from '../game/data/story';
+import { chapterGoals, chapters, isStoryId, storyBeats } from '../game/data/story';
 import type { StoryId, StoryLine } from '../game/data/story';
-import { readEntryMarkup } from './story-state';
+import { debriefFlags, readEntryMarkup } from './story-state';
 import type { StoryFlag } from './story-state';
 import { endings, finales, isEndingId } from '../game/data/finales';
 import type { EndingId } from '../game/data/finales';
@@ -125,6 +125,7 @@ export class View {
   private requestingGuide = false;
   private dismissingGuide = false;
   private dialogueEnd?: (read: boolean) => void;
+  private dialogueRequired = false;
   private readonly radio: StoryRadio;
   private scenePrompt?: StoryId;
   private preferenceTab: PreferenceTab = 'graphics';
@@ -148,7 +149,7 @@ export class View {
           <div class="main-copy">
             <div class="eyebrow"><span></span>${text.location}</div>
             <h1 class="wordmark" aria-label="NEON DIVE"><span>NEON</span><em>DIVE<span class="title-dot">.</span></em></h1>
-            <p class="menu-description">Под городом остались работающие машины.<br>И сигнал, который знает, кто ты.</p>
+            <p class="menu-description">Лида пропала в нижних районах Эребуса.<br>Спустя годы Риф услышал её слова на закрытой частоте.</p>
             <div class="menu-actions">
               <button class="btn primary" data-action="continue" hidden disabled><span>Продолжить экспедицию</span>${arrow}</button>
               <button class="btn primary" data-action="start" disabled><span>${text.start}</span>${arrow}</button>
@@ -352,7 +353,7 @@ export class View {
           if (this.panel === 'shelter') this.converse('Перед спуском', briefing, () => {
             this.storyFlag('briefing');
             this.show('shelter');
-          }, 'kira');
+          }, { portrait: 'kira' });
           break;
         case 'story-recap':
           if (!this.panel && this.scenePrompt) this.storyScene(this.scenePrompt, () => this.hidePanel());
@@ -440,7 +441,7 @@ export class View {
           } else if (action === 'talk' && this.panel === 'shelter' && isCrewId(choice)) {
             const lines = shelterTalk(choice, this.stats.story.discovered, this.stats.history[0]?.outcome);
             this.converse(crew[choice].name, [...lines, [crew[choice].name, replayTalk(choice, this.stats)]],
-              () => this.show('shelter'), choice);
+              () => this.show('shelter'), { portrait: choice });
           } else if (action === 'starter' && this.panel === 'shelter' && (choice === 'standard' || isUnlockableStarter(choice))) {
             selectStarter(this.stats, choice);
             this.fillStats();
@@ -598,6 +599,7 @@ export class View {
     for (const id of ['start', 'continue']) {
       this.menu.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!.disabled = false;
     }
+    if (this.stats.story.flags.includes('recovery-pending')) this.showRecovery(() => this.show('shelter'));
   }
 
   private startNew() {
@@ -633,6 +635,28 @@ export class View {
       this.discoverStory('signal');
       if (startCampaign) this.launchPlan();
     });
+  }
+
+  campaignBriefing() {
+    if (this.panel || this.stats.story.flags.includes('campaign-briefing')) return;
+    this.converse('Проверка связи перед спуском', briefing, () => {
+      this.storyFlag('campaign-briefing');
+      this.storyFlag('briefing');
+      this.hidePanel();
+    }, { portrait: 'kira', required: true });
+  }
+
+  private showRecovery(exit: () => void) {
+    const first = !this.stats.story.flags.includes('recovery-explained');
+    const knowsPast = this.stats.story.read.includes('data.victory') || hasEnding(this.stats);
+    this.converse(first ? 'Пробуждение в убежище' : 'После восстановления',
+      first ? firstRecovery : recoveryTalk(this.stats.runs, knowsPast), () => {
+        if (first) updateStats(this.stats, latest => {
+          latest.story.flags = latest.story.flags.filter(flag => flag !== 'recovery-pending');
+          if (!latest.story.flags.includes('recovery-explained')) latest.story.flags.push('recovery-explained');
+        });
+        exit();
+      }, { portrait: 'vera', required: first });
   }
 
   prepareGuide() {
@@ -751,27 +775,36 @@ export class View {
     this.fields['scene-offer'].hidden = !offered;
   }
 
-  private storyScene(id: StoryId, exit: () => void) {
+  private storyScene(id: StoryId, exit: () => void, required = false) {
     const { title, radio, scene } = storyBeats[id];
-    this.converse(title, [radio, ...(scene ?? [])], read => {
+    const biome = this.run?.metro.biome;
+    const debrief = biome && id === `${biome}.victory` ? debriefFlags[biome] : undefined;
+    this.converse(title, scene ?? [radio], read => {
       updateStats(this.stats, latest => {
         if (!latest.story.scenes.includes(id)) latest.story.scenes.push(id);
         if (read && !latest.story.read.includes(id)) latest.story.read.push(id);
+        if (read && debrief && !latest.story.flags.includes(debrief)) latest.story.flags.push(debrief);
       });
       this.offerRecap();
       exit();
-    });
+    }, { required });
   }
 
-  private converse(title: string, lines: readonly StoryLine[], exit: (read: boolean) => void, portrait?: CrewId) {
-    this.dialogueEnd = read => { this.dialogueEnd = undefined; exit(read); };
+  private converse(title: string, lines: readonly StoryLine[], exit: (read: boolean) => void,
+    { portrait, required = false }: { portrait?: CrewId; required?: boolean } = {}) {
+    this.dialogueRequired = required;
+    this.dialogueEnd = read => {
+      this.dialogueEnd = undefined;
+      this.dialogueRequired = false;
+      exit(read);
+    };
     this.open('dialogue', `<div class="dialog-kicker">${portrait ? 'УБЕЖИЩЕ' : 'ЗАПИСЬ КАНАЛА'}</div><h2>${title}</h2>
       <div class="story-conversation">
         <figure class="story-portrait" hidden><img alt=""><figcaption></figcaption></figure>
         <div class="story-turn" aria-live="polite"><small></small><p></p></div>
       </div>
       <div class="dialog-actions"><button type="button" class="btn primary" data-line-next>Далее</button>
-        ${button('Пропустить', 'close', 'quiet')}</div>`);
+        ${required ? '' : button('Пропустить', 'close', 'quiet')}</div>`);
     const face = this.modal.querySelector<HTMLElement>('.story-portrait')!;
     const image = face.querySelector('img')!;
     const label = face.querySelector('figcaption')!;
@@ -794,6 +827,7 @@ export class View {
       speaker.textContent = voice;
       words.textContent = text;
       next.textContent = index + 1 === lines.length ? 'Готово' : 'Далее';
+      this.modal.scrollTop = 0;
     };
     next.addEventListener('click', () => {
       if (++index >= lines.length) this.dialogueEnd?.(true);
@@ -836,10 +870,8 @@ export class View {
     this.offerRecap();
     this.clearNotice();
     this.openingAudio(true);
-    const knowsCore = this.stats.story.read.includes('zero.victory');
-    const knowsDiver = this.stats.story.read.includes('data.victory');
     this.finaleScene = new FinaleScene({
-      art: coreArt, knowsCore, knowsDiver,
+      art: coreArt,
       show: markup => { this.open('finale', markup); return this.modal; },
       close: () => {
         this.finaleScene = undefined;
@@ -883,6 +915,8 @@ export class View {
         if (!latest.best || run.elapsed < latest.best) latest.best = run.elapsed;
       }
       if (outcome === 'evacuation') latest.evacuations++;
+      if (outcome === 'death' && !latest.story.flags.includes('recovery-explained') &&
+          !latest.story.flags.includes('recovery-pending')) latest.story.flags.push('recovery-pending');
       if (finale) {
         if (!latest.endings.includes(finale)) latest.endings.push(finale);
         latest.nextLine = true;
@@ -902,15 +936,23 @@ export class View {
 
   chooseDescent(next: string, evacuate: () => void, descend: () => void, exchange?: StoryId) {
     if (!this.run || this.panel) return;
-    const report: StoryId = `${this.run.metro.biome}.victory`;
-    const readable = this.freshScene(report);
+    const biome = this.run.metro.biome;
+    const report: StoryId = `${biome}.victory`;
+    if (storyBeats[report].scene && !this.stats.story.flags.includes(debriefFlags[biome])) {
+      this.radio.clear();
+      this.storyScene(report, () => {
+        this.hidePanel();
+        this.chooseDescent(next, evacuate, descend, exchange);
+      }, true);
+      return;
+    }
     const line = exchange && storyBeats[exchange].radio;
     this.open('evacuation', `<div class="dialog-kicker">ШЛЮЗ ОТКРЫТ</div><h2>Маршрут экспедиции</h2>
       ${line ? `<p class="story-airlock-line"><b>${line[0]}</b> · ${line[1]}</p>` : ''}
-      <p>Эвакуация сохранит ядра данных. Спуск в «${next}» продолжит текущий забег со всем снаряжением.</p>
+      <p>Эвакуация вернёт тебя живым в убежище вместе с ядрами. Если спустишься в «${next}», сохранишь и всё снаряжение этой экспедиции.</p>
       <div class="dialog-actions"><button class="btn primary" data-descend>Спуститься глубже</button>
       <button class="btn" data-evacuate>Эвакуироваться</button>
-      ${readable ? '<button class="btn quiet" type="button" data-read-report>Открыть запись</button>' : ''}${button('Остаться', 'close', 'quiet')}</div>`);
+      ${storyBeats[report].scene ? '<button class="btn quiet" type="button" data-read-report>Перечитать разговор</button>' : ''}${button('Остаться', 'close', 'quiet')}</div>`);
     this.modal.querySelector('[data-read-report]')?.addEventListener('click', () => {
       this.storyScene(report, () => { this.hidePanel(); this.chooseDescent(next, evacuate, descend, exchange); });
     }, { once: true });
@@ -927,7 +969,7 @@ export class View {
     this.open('evacuation', `
       <div class="dialog-kicker">ВХОДНОЙ ШЛЮЗ</div>
       <h2>Завершить экспедицию?</h2>
-      <p>Ты вернёшься на поверхность. Ядер к сохранению — <strong>${this.run.cores}</strong>. Оружие и импланты останутся на глубине.</p>
+      <p>Ты вернёшься живым через входной шлюз. Полевой комплект сдаётся при выходе. Ядер к сохранению — <strong>${this.run.cores}</strong>.</p>
       <div class="dialog-actions">
         <button class="btn primary" data-evacuate>Эвакуироваться${arrow}</button>
         ${button('Продолжить забег', 'close', 'quiet')}
@@ -952,19 +994,15 @@ export class View {
     const secured = receipt?.secured ?? 0;
     const { elapsed, credits, kills, cores, seed } = this.run;
     const messages = {
-      victory: run.metro.biome === 'data'
-        ? ['Эвакуация завершена', 'ХОР замолчал. Ты вернулся с глубины −05 через выходной шлюз.']
-        : ['Выход найден', 'Охрана отключена. Ты эвакуировался через выходной шлюз.'],
-      evacuation: ['Эвакуация завершена', 'Ты вернулся на поверхность и сохранил ядра данных.'],
-      death: this.stats.story.discovered.includes('data.victory') ?
-        ['Сигнал в убежище', 'Вера приняла резервный нейроснимок. Восстановление началось. Снаряжение осталось на глубине.'] :
-        ['Связь оборвалась', 'Твоё снаряжение осталось на глубине.']
+      victory: ['Выход найден', 'Ты прошёл выходной шлюз и живым вернулся в убежище. Марк принял ядра данных.'],
+      evacuation: ['Эвакуация завершена', 'Ты вернулся живым. Марк принял ядра данных, которые ты доставил в убежище.'],
+      death: ['Риф погиб', 'Вера восстановила тебя по последней дошедшей копии памяти. Снаряжение и ядра из этой экспедиции остались на глубине.']
     } as const;
     const dive = run.expedition.plan.mode === 'dive';
     const progress = this.contractProgress(run);
     const condition = run.expedition.plan.condition;
     const [title, description] = finale ? [finales[finale].title, finales[finale].message] :
-      dive && outcome === 'victory' ? ['Вылазка завершена', 'Марк открыл шлюз убежища. Снаряжение и отсчёт остались на глубине.'] : messages[outcome];
+      dive && outcome === 'victory' ? ['Вылазка завершена', 'Марк встретил тебя у выхода. Ядра в убежище, снаряжение вылазки осталось на глубине.'] : messages[outcome];
     const died = outcome === 'death';
     const markup = `
       <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : finale ? 'ГЛУБИНА −06 · ВОЗВРАЩЕНИЕ' : 'СИГНАЛ СТАБИЛЕН'}</div>
@@ -991,7 +1029,9 @@ export class View {
         <div class="dialog-actions"><button type="button" class="btn primary" data-watch-unsaved>Смотреть эпилог</button></div>`);
       this.modal.querySelector('[data-watch-unsaved]')!.addEventListener('click', () => this.playFinale(finale, reveal), { once: true });
     } else if (finale) this.playFinale(finale, reveal);
-    else if (beforeReveal) beforeReveal(reveal);
+    else if (died && beforeReveal) beforeReveal(() => {
+      if (this.run === run && this.result) this.showRecovery(reveal);
+    });
     else reveal();
   }
 
@@ -1338,17 +1378,19 @@ export class View {
         </div><div class="dialog-actions">${button('К журналу экспедиций', 'history', 'quiet')}${close}</div>`);
     } else if (panel === 'new-line') {
       this.open(panel, `<div class="dialog-kicker">ТЕРМИНАЛ ДАЙВЕРА</div><h2>Новая линия экспедиции</h2>
-        <p>Следующий спуск начнёт новую линию событий до решения у ядра. Выбранный финал останется в журнале. Ядра, арсенал и найденные записи будут доступны.</p>
+        <p>Ты начнёшь другую линию кампании с первого спуска. Судьбы людей в уже увиденном финале остаются такими, какими ты их оставил. Ядра, арсенал и архив доступны в новой линии.</p>
         <div class="dialog-actions">${button('Начать спуск', 'confirm-line', 'primary')}${close}</div>`);
     } else if (panel === 'replace-run') {
       this.open(panel, `<h2>Начать новую экспедицию?</h2>
-        <p>Текущий забег завершится. Его оружие, импланты и ядра из сумки останутся в метро.</p>
+        <p>Текущий забег завершится. Его оружие, импланты и ядра из сумки останутся на глубине.</p>
         <div class="dialog-actions">${button('Прервать и начать', 'replace', 'primary')}${button('Сохранить текущую', 'close', 'quiet')}</div>`);
       this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     } else if (panel === 'pause') {
       const progress = this.run && this.contractProgress(this.run);
       const condition = this.run?.expedition.plan.condition;
+      const goal = this.run?.expedition.plan.mode === 'campaign' ? chapterGoals[this.run.metro.biome] : undefined;
       this.open(panel, `<div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
+        ${goal ? `<div class="chapter-objective"><strong>${this.lastHUD?.objective ?? 'Цель экспедиции'}</strong><p>${goal}</p></div>` : ''}
         ${progress || condition ? `<ul class="dispatch-receipt">
           ${progress ? `<li><strong>${progress.title}</strong><span>${progress.ready ? 'Готов к сдаче' : progress.text}</span></li>` : ''}
           ${condition ? `<li><strong>${conditions[condition].name}</strong><span>+${conditions[condition].bonus} ядра при завершении</span></li>` : ''}
@@ -1447,7 +1489,7 @@ export class View {
     }
     if (this.panel === 'finale' && this.finaleScene) { this.finaleScene.back(); return; }
     if (this.panel === 'dialogue' && this.dialogueEnd) {
-      this.dialogueEnd(false);
+      if (!this.dialogueRequired) this.dialogueEnd(false);
       return;
     }
     if (this.settingsFromPause && (this.panel === 'settings' || this.panel === 'controls')) {

@@ -1,11 +1,8 @@
-import { coreSummary, diverSummary, endings, finalChoices, finalConversation } from '../game/data/finales';
+import { endings, finalChoices, finalConversation, finalFacts } from '../game/data/finales';
 import type { EndingId } from '../game/data/finales';
-import type { StoryLine } from '../game/data/story';
 
 type FinaleOptions = {
   art: string;
-  knowsCore: boolean;
-  knowsDiver: boolean;
   show: (markup: string) => HTMLElement;
   close: () => void;
   confirm: (id: EndingId) => void;
@@ -16,13 +13,8 @@ export class FinaleScene {
   private index = 0;
   private aside?: EndingId;
   private hold?: number;
-  private readonly lines: readonly StoryLine[];
 
   constructor(private readonly options: FinaleOptions) {
-    this.lines = [...finalConversation.slice(0, 1),
-      ...(options.knowsCore ? [] : [coreSummary]),
-      ...(options.knowsDiver ? [] : [diverSummary]),
-      ...finalConversation.slice(1)];
     this.dialogue();
   }
 
@@ -51,13 +43,14 @@ export class FinaleScene {
     const next = modal.querySelector<HTMLButtonElement>('[data-core-next]')!;
 
     const show = () => {
-      const [voice, text] = this.lines[this.index];
+      const [voice, text] = finalConversation[this.index];
       const memory = voice === 'Лида' && text.startsWith('Я помню, как держала');
       speaker.textContent = voice;
       words.textContent = text;
       portrait.classList.toggle('is-signal', voice === 'Лида' || voice === 'Отклик');
-      next.textContent = this.index + 1 === this.lines.length ? 'Открыть панель' : 'Далее';
+      next.textContent = this.index + 1 === finalConversation.length ? 'Открыть панель' : 'Далее';
       next.disabled = memory;
+      modal.scrollTop = 0;
       next.focus({ preventScroll: true });
       if (memory) {
         this.hold = window.setTimeout(() => {
@@ -68,7 +61,7 @@ export class FinaleScene {
     };
     next.addEventListener('click', () => {
       if (next.disabled) return;
-      if (++this.index === this.lines.length) this.choices();
+      if (++this.index === finalConversation.length) this.choices();
       else show();
     });
     modal.querySelector('[data-core-close]')!.addEventListener('click', () => this.back(), { once: true });
@@ -78,13 +71,11 @@ export class FinaleScene {
 
   private choices() {
     window.clearTimeout(this.hold);
-    const recap = this.index === this.lines.length ? '' : (!this.options.knowsCore ?
-      '<p class="core-context">В ночь Обрыва Резерв отдал питание больниц, вентиляции и шлюзов архиву. Подтверждённая копия считалась спасённым человеком.</p>' : '');
     this.stage = 'choices';
     const modal = this.options.show(`
       <div class="dialog-kicker">−06 · РУЧНОЙ КОНТУР</div>
       <h2>Кому отвечать ядру?</h2>
-      ${recap}
+      <div class="core-context" aria-label="Что стало известно">${finalFacts.map(fact => `<p>${fact}</p>`).join('')}</div>
       <div class="core-choices">${finalChoices.map(id => {
         const { title, action, benefit, cost } = endings[id];
         return `<article class="core-choice">
@@ -113,7 +104,7 @@ export class FinaleScene {
       <h2>${title}</h2><p class="core-action">${action}.</p>
       <p>${benefit}</p><p class="core-cost">${cost}</p>
       <details class="core-preview"><summary>Что говорят на линии</summary>
-        ${endings[id].response.slice(0, id === 'boundary' ? 1 : -1).map(([voice, text]) =>
+        ${endings[id].response.slice(0, -1).map(([voice, text]) =>
           `<p><b>${voice}</b> · ${text}</p>`).join('')}</details>
       <p>После подтверждения ядро исполнит решение. В этой линии экспедиции его нельзя отменить.</p>
       <div class="dialog-actions core-actions">

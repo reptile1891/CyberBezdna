@@ -14,7 +14,6 @@ type Sequence = {
   score: string;
   duration: number;
   shots: readonly Shot[];
-  caption?: (shot: number, elapsed: number, advanced: boolean) => readonly [string, string];
   lastSlideLabel?: string;
   epilogue?: boolean;
   exitLabel?: string;
@@ -64,7 +63,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
   view.append(media);
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
-  let elapsed = 0, last = 0, raf = 0, beat = -1, advancedBeat = -1;
+  let elapsed = 0, last = 0, raf = 0, beat = -1;
   let manual = false, disposed = false;
 
   function finish(seen: boolean) {
@@ -95,7 +94,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
       frame.classList.toggle('opening-end-credits', !credits.hidden);
       if (advance && lastSlideLabel) advance.textContent = beat === shots.length - 1 ? lastSlideLabel : 'Далее';
     }
-    const [label, line] = film.caption?.(beat, elapsed, beat === advancedBeat) ?? [shots[beat].label ?? '', shots[beat].caption];
+    const { label = '', caption: line } = shots[beat];
     if (voice.textContent !== label) voice.textContent = label;
     if (subtitle.textContent !== line) subtitle.textContent = line;
     progress.value = elapsed;
@@ -110,16 +109,18 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
   }
 
   function syncScore() {
-    if (media.readyState && Math.abs(media.currentTime - elapsed) > .3) media.currentTime = elapsed;
+    if (media.readyState && Math.abs(media.currentTime - elapsed) > .3) {
+      media.currentTime = Math.min(elapsed, media.duration);
+    }
   }
 
   function nextSlide() {
     const next = shots[beat + 1];
     if (!next) { finish(true); return; }
-    advancedBeat = beat + 1;
     elapsed = next.start;
     last = 0;
     syncScore();
+    if (elapsed >= media.duration) media.pause();
     render();
   }
 
@@ -132,7 +133,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
     if (stopped) media.pause();
     else {
       syncScore();
-      void media.play().catch(() => undefined);
+      if (!(elapsed >= media.duration)) void media.play().catch(() => undefined);
       raf = requestAnimationFrame(tick);
     }
   }

@@ -562,6 +562,9 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.view.notice(this.options.checkpoint ? 'Экспедиция продолжена' : this.options.carry ?
       'Глубина ' + biomes[this.metro.biome].depth + ' · ' + biomes[this.metro.biome].name : 'Два реле доступа отмечены на карте.', 3300);
     this.syncHud();
+    if (!this.dive && this.metro.biome === 'metro' && this.room === this.metro.entry) {
+      this.options.view.campaignBriefing();
+    }
   }
 
   checkpoint(): RunCheckpoint | null {
@@ -874,17 +877,18 @@ export class Run extends Phaser.Scene implements RunView {
       if (this.exitReady) {
         if (this.dive) { this.finish('victory'); return; }
         const next = biomes[this.metro.biome].next;
+        if (!this.quiet() || !next && (this.room !== this.metro.boss || !this.room.cleared)) {
+          this.options.view.notice('Открой управление, когда сектор затихнет.');
+          return;
+        }
         if (next) {
+          this.story('victory', false);
           const airlock = this.story('airlock', false);
           this.options.view.chooseDescent(biomes[next].name, () => this.finish('evacuation'), () => this.descend(next), airlock);
-        } else if (this.room === this.metro.boss && this.room.cleared && !this.projectiles.hasHostile &&
-          !this.force.active.some(enemy => enemy.hp > 0 && DISTANCE(enemy, this.player) < 150 &&
-            canSee(this.metro, this.player, enemy))) {
+        } else {
           this.options.view.discoverStory('zero.victory');
           this.story('airlock', false);
           this.options.view.openFinale(id => this.finish('victory', id));
-        } else {
-          this.options.view.notice('Открой управление, когда сектор затихнет.');
         }
       } else this.options.view.notice(this.bossDown ? 'Активируй оба реле доступа' : 'Отключи ' + enemies[biomes[this.metro.biome].boss].name);
     } else if (!loot.room?.cleared) {
@@ -1364,9 +1368,13 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.dive) return;
     const id = `${this.metro.biome}.${moment}` as const;
     const view = this.options.view;
-    if (!view.discoverStory(id)) return;
-    if (radio) view.relayStory(id);
+    if (view.discoverStory(id) && radio) view.relayStory(id);
     return id;
+  }
+
+  private quiet() {
+    return !this.projectiles.hasHostile && !this.force.active.some(enemy => enemy.hp > 0 &&
+      DISTANCE(enemy, this.player) < 150 && canSee(this.metro, this.player, enemy));
   }
 
   private descend(biome: BiomeId) {
@@ -1748,8 +1756,7 @@ export class Run extends Phaser.Scene implements RunView {
       if (!this.dive) {
         this.options.view.tickRadio(dt);
         const calm = (this.room.safe || this.room.kind === 'entry' || this.room.kind === 'boss' && this.room.cleared)
-          && this.bossDown && !this.projectiles.hasHostile &&
-          !this.force.active.some(enemy => enemy.hp > 0 && DISTANCE(enemy, this.player) < 150);
+          && this.bossDown && this.quiet();
         this.options.view.offerRecap(calm ? `${this.metro.biome}.victory` : undefined);
       }
       if (this.elapsed >= this.nextAudio) this.syncAudio();
