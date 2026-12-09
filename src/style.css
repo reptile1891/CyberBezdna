@@ -43,7 +43,7 @@ button:disabled { cursor: progress; opacity: .46; }
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: 76px minmax(0, 1fr) 70px;
+  grid-template-rows: 76px minmax(min-content, 1fr) minmax(70px, auto);
   pointer-events: auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -65,7 +65,12 @@ button:disabled { cursor: progress; opacity: .46; }
   align-items: center;
 }
 .menu-header { border-bottom: 1px solid var(--line); }
-.menu-footer { border-top: 1px solid var(--line); }
+.menu-footer {
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding-block: 6px;
+}
 .brand { display: flex; align-items: center; gap: 12px; color: var(--cyan); }
 .brand > span { color: var(--text); font: 800 italic 23px/.84 'Barlow Condensed', Impact, sans-serif; letter-spacing: .035em; }
 .brand small { display: block; margin-top: 7px; color: var(--dim); font: 9px/1 var(--mono); letter-spacing: .12em; }
@@ -93,7 +98,6 @@ button:disabled { cursor: progress; opacity: .46; }
   grid-template-columns: minmax(250px, .70fr) minmax(360px, 1fr);
   align-items: center;
   gap: clamp(24px, 5.2vw, 76px);
-  min-height: 0;
   padding: clamp(18px, 5vh, 68px) 0;
 }
 .main-copy { position: relative; z-index: 1; }
@@ -186,7 +190,8 @@ figcaption {
 figcaption strong { display: block; margin-top: 6px; color: #eef4fa; font: 700 clamp(13px, 1.35vw, 18px)/1.1 system-ui, sans-serif; letter-spacing: 0; }
 figcaption b { text-align: right; font-weight: 400; }
 figcaption b strong { color: var(--cyan); font-family: var(--mono); }
-.stats-strip { display: flex; gap: clamp(15px, 3vw, 45px); color: #98a5ba; font-size: 10px; }
+.stats-strip { display: flex; flex-wrap: wrap; gap: 4px clamp(15px, 3vw, 45px); color: #98a5ba; font-size: 10px; }
+.stats-strip > span { white-space: nowrap; }
 .stats-strip b { color: #e9f4f8; padding-left: 6px; font-size: 13px; }
 .version { color: #8995a8; font-size: 10px; white-space: nowrap; }
 .version i { width: 5px; height: 5px; display: inline-block; background: #ff238c; vertical-align: 1px; margin-right: 6px; }
@@ -473,8 +478,8 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .menu-stage { grid-template-columns: minmax(212px, .72fr) minmax(270px, 1fr); gap: 28px; }
 }
 @media (orientation: landscape) and (max-height: 620px) {
-  .menu { grid-template-rows: 50px minmax(0, 1fr) 38px; --frame: calc(100% - 44px); }
-  .menu-stage { padding: 15px 0; }
+  .menu { grid-template-rows: 50px minmax(min-content, 1fr) minmax(38px, auto); --frame: calc(100% - 44px); }
+  .menu-stage { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: clamp(14px, 3vw, 28px); padding: 15px 0; }
   .brand > svg { width: 27px; height: 27px; }
   .brand > span { font-size: 19px; }
   .brand small { margin-top: 4px; font-size: 8px; }
@@ -494,10 +499,16 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .touch .hud-skills span { padding-top: 3px; }
   .hud-vitals .depth { margin-top: 4px; }
 }
-@media (orientation: portrait), (max-width: 579px) {
+@media (orientation: landscape) and (max-height: 430px) {
+  .menu-stage { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); padding-block: 8px; }
+  .main-copy .wordmark { font-size: clamp(35px, min(6vw, 14vh), 58px); margin-block: 9px; }
+  .main-copy .wordmark > span, .main-copy .wordmark > em { display: inline-block; }
+  .main-copy .wordmark > em { margin-left: .14em; }
+}
+@media (orientation: portrait) {
   .menu {
     --frame: calc(100% - 36px);
-    grid-template-rows: 54px auto 43px;
+    grid-template-rows: 54px minmax(min-content, 1fr) minmax(43px, auto);
     background-size: auto, 36px 36px, 36px 36px, auto;
   }
   .menu-stage { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 17px; padding: 17px 0; }
@@ -518,8 +529,10 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .art-cross { right: 12px; top: 12px; }
   .key-art { height: clamp(185px, 43vh, 415px); }
   figcaption { padding: 9px 11px; font-size: 9px; }
-  .stats-strip { gap: 4px 8px; flex-wrap: wrap; }
+  .stats-strip { gap: 4px 8px; }
   .stats-strip b { padding-left: 2px; font-size: 11px; }
+}
+@media (orientation: portrait), (max-width: 579px) {
   .touch .hud-nav { width: 85px; }
   .implant-grid { grid-template-columns: 1fr; }
   .implant { min-height: 0; }
