@@ -296,6 +296,65 @@ def render_fx():
         major = name in ('gun-omega', 'gun-antimatter', 'gun-absolute', 'zero-transition', 'zero-break', 'zero-storm', 'zero-entry')
         add(name, .89 if major else .68, signal(duration, start, end, shape), gap, 3 if major else 2)
 
+    # Add a second, short layer to every existing weapon cue. Each report retains
+    # its original transient and tail, with a mechanism-specific acoustic detail.
+    ballistic = {'shard','grave','nerve','hornet','cyclone'}
+    living = {'parasite','corrosion','symbiont','spore','acid','neuro','hydra'}
+    massive = {'collapse','rift','forge','rail','horizon','omega','antimatter','absolute','overloader'}
+    physical = {'mono','bone','boomer'}
+    for i, (name, (wave, gap, priority)) in enumerate((name, spec) for name, spec in list(clips.items()) if name.startswith('gun-')):
+        gun = name[4:]
+        seconds = len(wave) / RATE
+        peak = np.max(np.abs(wave))
+        if gun in ballistic:
+            detail = clicks(2 if gun in {'grave','cyclone'} else 1, .027, 460 + i * 18)
+            mixed = layer(seconds, (0,.87,wave), (.012,.20,detail))
+        elif gun in living:
+            detail = grain(.10, 320 + i * 12, 2490 + i * 35, .033, .007)
+            mixed = layer(seconds, (0,.87,wave), (.019,.14,detail))
+        elif gun in massive:
+            detail = tone(.24, 108 + i * 2.4, 33 + i, .085, 'drive')
+            mixed = layer(seconds, (0,.81,wave), (.025,.25,detail))
+        elif gun in physical:
+            detail = grain(.14, 640, 7400 + i * 45, .05, .013)
+            mixed = layer(seconds, (0,.86,wave), (.008,.18,detail))
+        else:
+            detail = tone(.16, 660 + 47*i, 1100 - 20*i, .048, 'fm')
+            mixed = layer(seconds, (0,.80,wave), (.011,.17,detail))
+        add(name, peak, mixed, gap, priority)
+    for name, f, grit, kind in [
+        ('reload-pump',530,2800,'metal'),('reload-cell',790,5600,'fm'),('reload-chamber',350,2150,'metal'),
+        ('reload-spool',960,4500,'metal'),('reload-organic',290,2080,'fm'),('reload-phase',1170,6800,'fm'),
+        ('reload-seat',680,7800,'metal'),('hit-chassis',430,5400,'metal'),('hit-flesh',138,2450,'drive'),
+        ('hit-phase',890,8900,'fm'),('armor-chip',990,9400,'metal'),('drone-fall',360,3800,'fm'),
+        ('organic-collapse',96,1940,'drive'),('signal-collapse',770,5950,'fm'),
+        ('step-wet',102,2350,'sine'),('step-grate',285,3700,'metal'),('step-fracture',224,4700,'fm'),
+        ('relay-online',554,3700,'fm'),('seals',282,2480,'metal')
+    ]:
+        step = name.startswith('step')
+        attack = .003 + (.004 if kind == 'fm' else 0)
+        wave = combine((0,.63,tone(.14 if step else .28, f, f*.46, .061, kind, attack)),
+                       (.006,.32,grain(.16,130,grit,.052)),
+                       (.040,.31,clicks(1 if step else 2,.055,f*.82)))
+        add(name, .27 if step else .49, wave, .10 if step else .10, 1 if step else 2)
+    for name, f, noise_hi, seconds in [
+        ('metro-vent',76,960,1.05),('metro-contact',540,3900,.45),('slum-steam',113,3600,.93),
+        ('slum-distant',95,1960,.48),('iron-weld',628,7900,.68),('iron-press',63,1600,.77),
+        ('rot-fluid',116,1580,1.18),('rot-breath',166,2720,1.33),('data-cooling',230,2380,.88),
+        ('data-carrier',415,6250,.82),('zero-interval',180,4100,1.25),('zero-drift',91,1480,1.55)
+    ]:
+        wave = combine((0,.64,grain(seconds,80,noise_hi,seconds*.32,.06)),
+                       (.035,.44,tone(seconds*.82,f,f*.55,seconds*.38,'fm',.045)),
+                       (.14,.21,clicks(2,.062,f*1.6)))
+        add(name,.40,wave,.38,1)
+    for name, notes in {
+        'metro': [42,49,61], 'slums': [46,53,60], 'iron':[37,44,61],
+        'rot':[40,48,55], 'data':[44,51,63], 'zero':[38,50,67], 'extract':[45,52,61,64]
+    }.items():
+        wave = combine(*[(i*.14,.83-i*.12,tone(1.34,midi(note),midi(note)*.998,.58,'fm',.035))
+                         for i,note in enumerate(notes)], (0,.38,tone(.80,112,54,.36,'drive',.02)))
+        add('score-'+name, .68, wave, 2, 4)
+
     gutter = np.zeros(round(RATE * .076))
     bank = [gutter]
     index = {}
@@ -579,11 +638,60 @@ def render_zero():
         encode('music-zero-'+mood,.82*np.tanh(score*1.6),'96k')
 
 
+def render_districts():
+    for name, beat, roots in [('slum', 60/103, [39,35,42,37]), ('iron', 60/126, [36,36,39,34])]:
+        industrial = name == 'iron'
+        kick = tone(.31, 99 if industrial else 127, 34, .095, 'drive')
+        percussion = combine((0,.59,grain(.31,760,6900,.071)),(.031,.60,tone(.28,418 if industrial else 256,121,.12,'metal')))
+        for state in ['explore', 'combat', 'boss']:
+            mix = np.zeros((round(16*4*beat*RATE),2))
+            intensity = ['explore','combat','boss'].index(state)
+            for bar in range(16):
+                at = bar*4*beat
+                root = roots[(bar//2)%len(roots)]
+                if bar%2 == 0:
+                    voicing = [12,19,25,30] if industrial else [12,15,22,26]
+                    for i, interval in enumerate(voicing):
+                        place(mix, at-.3*beat+i*.065, pad(root+interval,8.35*beat,i+int(industrial)),
+                              .047 if intensity < 2 else .035,(i-1.5)*.37,[(.42,.15)])
+                positions = [0,2.50] if not intensity else [0, .75, 1.50, 2.5, 3.25]
+                for i, subdivision in enumerate(positions):
+                    offset = (7 if industrial else 12) if i == 3 else 0
+                    place(mix,at+subdivision*beat,bass(root+offset,1.0 if not intensity else .52, industrial),
+                          .14+.035*intensity)
+                for k, interval in enumerate([26, 22, 19] if not industrial else [24, 30, 25]):
+                    if (bar+k)%3 or intensity == 2:
+                        motif = tone((.28+.07*k)*beat,midi(root+interval),midi(root+interval)*.995,.12,
+                                     'metal' if industrial else 'fm')
+                        place(mix,at+(k+.5)*beat,motif,.078 if intensity == 0 else .094,(k-1)*.52,[(.75*beat,.28)])
+                if intensity:
+                    rhythm = [0, 1, 2, 3.5] if industrial else [0, 1.50, 2.75]
+                    for subdivision in rhythm:
+                        place(mix,at+subdivision*beat,kick,.20 + .03*intensity)
+                    for subdivision in [1,3]:
+                        place(mix,at+subdivision*beat,percussion,.12+.03*intensity,-.21)
+                elif industrial:
+                    place(mix,at+2*beat,percussion,.061,.55,[(.32,.19)])
+            encode('music-'+name+'-'+state, np.tanh(mix * 2.2)*.82, '88k')
+
+    mix = ambience('platform') * .64
+    for at, side in [(1.4,-.64),(4.5,.51),(8.3,-.67),(10.2,.61)]:
+        place(mix,at,grain(.86,190,5100,.31,.12),.073,side,[(.31,.27)])
+        place(mix,at+.55,tone(.37,290,96,.17,'metal',.03),.078,-side)
+    encode('amb-slums',mix,'64k')
+
+
 if __name__ == '__main__':
-    render_fx()
-    for zone in ['safe','tunnel','platform','danger','foundry']:
-        encode('amb-'+zone,ambience(zone),'72k')
-    render_music()
-    render_rot()
-    render_data()
-    render_zero()
+    import sys
+    selection = sys.argv[1:]
+    if not selection or 'effects' in selection:
+        render_fx()
+    if not selection or 'districts' in selection:
+        render_districts()
+    if not selection or 'original' in selection:
+        for zone in ['safe','tunnel','platform','danger','foundry']:
+            encode('amb-'+zone,ambience(zone),'72k')
+        render_music()
+        render_rot()
+        render_data()
+        render_zero()

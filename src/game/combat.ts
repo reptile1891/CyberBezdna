@@ -1,3 +1,4 @@
+import { weaponFeel } from './weapon-feel';
 import Phaser from 'phaser';
 import { implants, weapons } from './catalog';
 import type { ImplantId, WeaponId, WeaponPayload } from './catalog';
@@ -38,6 +39,7 @@ export interface ShotSpec {
   large?: boolean;
   payload?: WeaponPayload;
   biotic?: boolean;
+  weapon?: WeaponId;
   flight?: 'homing' | 'return' | 'zigzag';
   phase?: number;
   bend?: number;
@@ -61,6 +63,7 @@ interface Projectile extends Point {
   radius: number;
   payload?: WeaponPayload;
   biotic?: boolean;
+  weapon?: WeaponId;
   flight?: 'homing' | 'return' | 'zigzag';
   phase?: number;
   bend?: number;
@@ -73,11 +76,11 @@ interface Projectile extends Point {
 export type ProjectileCheckpoint = Omit<Projectile, 'sprite'>;
 
 interface ProjectileHandlers {
-  hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary'], rival?: boolean, biotic?: boolean) => void;
+  hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary'], rival?: boolean, biotic?: boolean, weapon?: WeaponId) => void;
   hurt: (amount: number, payload?: WeaponPayload) => void;
   cell: (x: number, y: number, damage: number) => boolean;
   lure: () => Point | undefined;
-  impact: (x: number, y: number, tint: number) => void;
+  impact: (x: number, y: number, tint: number, weapon?: WeaponId) => void;
   field: (point: Point, payload: FieldPayload, hostile: boolean) => void;
 }
 
@@ -85,8 +88,12 @@ export class Projectiles {
   private readonly free: Projectile[];
   private readonly flying = new Set<Projectile>();
   private secondaryCount = 0;
+  private readonly trails: Phaser.GameObjects.Graphics;
+  private painted = false;
+  showTrails = true;
 
   constructor(scene: Phaser.Scene, private readonly handlers: ProjectileHandlers) {
+    this.trails = scene.add.graphics().setDepth(9);
     this.free = Array.from({ length: 164 }, () => ({
       sprite: scene.add.image(0, 0, 'effects', 'slug').setVisible(false).setDepth(14),
       hit: [], x: 0, y: 0, left: 0, vx: 0, vy: 0, damage: 0, pierce: 0,
@@ -114,6 +121,7 @@ export class Projectiles {
     shot.radius = spec.large ? 4 : 2;
     shot.payload = spec.payload;
     shot.biotic = spec.biotic;
+    shot.weapon = spec.weapon;
     shot.flight = spec.flight;
     shot.phase = spec.phase;
     shot.bend = spec.bend ?? (spec.flight === 'zigzag' ? -.53 : undefined);
@@ -139,7 +147,7 @@ export class Projectiles {
       this.spawn(shot, {
         angle: Math.atan2(shot.vy, shot.vx), speed: Math.hypot(shot.vx, shot.vy), range: shot.left,
         damage: shot.damage, pierce: shot.pierce, bounce: shot.bounce, tint: shot.tint,
-        hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, biotic: shot.biotic, secondary: shot.secondary,
+        hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, biotic: shot.biotic, weapon: shot.weapon, secondary: shot.secondary,
         flight: shot.flight, phase: shot.phase, bend: shot.bend, turnAt: shot.turnAt, returning: shot.returning, gang: shot.gang
       })?.hit.push(...shot.hit);
     }
@@ -234,6 +242,7 @@ export class Projectiles {
       this.turn(shot, Math.atan2(shot.y - point.y, shot.x - point.x), 1.3);
       shot.hostile = false;
       shot.gang = undefined;
+      shot.weapon = undefined;
       // Reflections use the secondary hit path, regardless of the initial side of the shot.
       this.secondaryCount += Number(!shot.secondary);
       shot.secondary = 'echo';
@@ -254,14 +263,36 @@ export class Projectiles {
     shot.pierce = Math.max(2, shot.pierce);
   }
 
+  private drawTrail(shot: Projectile, x: number, y: number) {
+    if (!shot.weapon || shot.hostile || shot.secondary) return false;
+    const feel = weaponFeel[shot.weapon];
+    const dx = shot.x - x;
+    const dy = shot.y - y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1 || feel.tracer === 'none') return false;
+    const ratio = Math.min(1, feel.reach / length);
+    const sx = shot.x - dx * ratio;
+    const sy = shot.y - dy * ratio;
+    const width = feel.tracer === 'pulse' ? 2 : feel.tracer === 'ember' || feel.tracer === 'orbit' ? 3 : 1;
+    this.trails.lineStyle(width, shot.tint, .48).lineBetween(sx, sy, shot.x, shot.y);
+    if (feel.tracer === 'spore' || feel.tracer === 'ember' || feel.tracer === 'orbit' || feel.tracer === 'disk') {
+      const shift = feel.tracer === 'disk' ? (shot.returning ? 3 : -3) : 1.8;
+      this.trails.fillStyle(shot.tint, .55).fillRect(Math.round(sx - dy / length * shift), Math.round(sy + dx / length * shift), width, width);
+    }
+    return true;
+  }
+
   update(metro: Metro, player: Point, targets: readonly Target[], dt: number, distort?: (point: Point) => { drag: number; turn: number }) {
     const lure = this.handlers.lure();
+    if (this.painted) this.trails.clear();
+    let trailCount = 0;
     nextShot: for (const shot of this.flying) {
       const px = shot.x - player.x, py = shot.y - player.y;
       const playerGap = px * px + py * py;
       if (playerGap > 250000) { this.remove(shot, false); continue; }
       this.steer(shot, metro, player, targets, dt);
       if (shot.returning && playerGap < 121) { this.remove(shot, false); continue; }
+      let trailX = shot.x, trailY = shot.y;
       const zone = distort?.(shot);
       if (zone?.turn) this.turn(shot, Math.atan2(shot.vy, shot.vx) + zone.turn * dt);
       const speed = Math.hypot(shot.vx, shot.vy);
@@ -283,7 +314,9 @@ export class Projectiles {
         const phase = terrain && (shot.phase ?? 0) > 0 && this.phaseThrough(metro, nextX, nextY);
         if (phase) shot.phase = Math.max(0, shot.phase! - speed * stepTime);
         if (terrain && !phase) {
-          this.handlers.impact(shot.x, shot.y, shot.tint);
+          this.handlers.impact(shot.x, shot.y, shot.tint, shot.weapon);
+          trailX = shot.x;
+          trailY = shot.y;
           if (shot.bounce <= 0) {
             if (shot.flight === 'return' && !shot.returning) this.beginReturn(shot);
             else this.remove(shot, true, true);
@@ -321,7 +354,7 @@ export class Projectiles {
           const dx = shot.x - target.x, dy = shot.y - target.y;
           const radius = target.radius + shot.radius;
           if (dx * dx + dy * dy > radius * radius || shot.hit.includes(target.id)) continue;
-          this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload, shot.secondary, shot.hostile, shot.biotic);
+          this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload, shot.secondary, shot.hostile, shot.biotic, shot.weapon);
           shot.hit.push(target.id);
           if (shot.payload === 'recursive' && !shot.secondary) {
             const next = targets.find(other => other.hp > 0 && !shot.hit.includes(other.id) &&
@@ -345,8 +378,10 @@ export class Projectiles {
       else {
         shot.left -= travel;
         shot.sprite.setPosition(shot.x, shot.y);
+        if (this.showTrails && trailCount < 18 && this.drawTrail(shot, trailX, trailY)) trailCount++;
       }
     }
+    this.painted = trailCount > 0;
   }
 
   clearHostile() {
@@ -450,7 +485,7 @@ export class Combat {
     gravity: (origin: Point) => void;
     field: (origin: Point, type: 'plasma' | 'magnetic' | 'acid') => void;
     trace: (origin: Point, angle: number, range: number) => Point;
-    beam: (start: Point, end: Point, color: number, heavy: boolean, damage: number) => void;
+    beam: (start: Point, end: Point, color: number, heavy: boolean, damage: number, weapon: WeaponId) => void;
     corrode: (target: Target) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
     arc: (from: Point, to: Point) => void;
@@ -845,7 +880,7 @@ export class Combat {
     gun.heat = Math.min(1, gun.heat + (gun.id === 'cyclone' ? .22 : .24));
     const spec: ShotSpec = {
       angle, speed: def.speed, damage: this.has('cascade') ? Math.ceil(def.damage * 1.25) : def.damage,
-      range: def.range, tint: def.tint,
+      range: def.range, tint: def.tint, weapon: gun.id,
       bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
       flight: 'flight' in def ? def.flight : undefined,
       phase: 'phase' in def ? def.phase : undefined,
@@ -898,7 +933,7 @@ export class Combat {
       if (!heavy && hit.length && this.has('quench')) this.changeHeat(-4);
       const last = hit[hit.length - 1];
       const tip = last && hit.length === pierced + 1 && last.along < reach && !heavy ? last.target : end;
-      this.hooks.beam(origin, tip, def.tint, heavy, spec.damage);
+      this.hooks.beam(origin, tip, def.tint, heavy, spec.damage, gun.id);
       for (const { target } of hit) {
         const sharpened = gun.id === 'absolute' && (target.weakenedUntil ?? 0) > this.time;
         if (gun.id === 'disintegrator' || gun.id === 'absolute') target.weakenedUntil = Math.max(target.weakenedUntil ?? 0, this.time + 2.4);

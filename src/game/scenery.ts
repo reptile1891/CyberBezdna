@@ -1,3 +1,4 @@
+import type { LivingRoom } from './living-room';
 import { zeroPlans } from './data/zero-rooms';
 import { dataPlans } from './data/necropolis-rooms';
 import { rotPlans } from './data/rot-rooms';
@@ -350,7 +351,7 @@ export class Scenery {
     }
   }
 
-  animateDecor(room: Room, elapsed: number, strength: number) {
+  animateDecor(room: Room, elapsed: number, strength: number, living?: LivingRoom) {
     if (this.openingAt !== undefined) {
       const progress = (elapsed - this.openingAt) / 0.34;
       for (const shutter of this.shutters) {
@@ -373,11 +374,17 @@ export class Scenery {
       if (cycle.atmospheric) cycle.sprite.setVisible(!this.lightMode);
       if (cycle.sprite.visible) animate(cycle.sprite, cycle.clip, elapsed * cycle.rate + i * 0.27, true);
     }
+    const sign = this.signs.get(room.id);
+    living?.update(room.id, this.decor.get(room.id) ?? [], elapsed, this.lightMode, sign);
+    const beat = elapsed + room.id * .61;
+    // Keep an electrical flutter on the actual sign in both graphics modes.
+    const fault = beat % (this.metro.biome === 'slums' ? 4.4 : 7.9);
+    const flicker = fault < .12 ? .78 : fault > .18 && fault < .26 ? .89 : .99;
+    sign?.setAlpha(flicker);
     if (this.lightMode) return;
     const lamps = this.lights.get(room.id);
     if (!lamps) return;
     const pulse = Math.sin(elapsed * 4 + room.id) * 0.12;
-    this.signs.get(room.id)?.setAlpha(1 - Math.abs(pulse) * strength);
     for (const [i, lamp] of lamps.entries()) {
       lamp.sprite.setAlpha(lamp.alpha * (i % 2 ? 1 + pulse * strength : 1));
     }

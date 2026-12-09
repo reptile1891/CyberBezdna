@@ -68,7 +68,7 @@ export class Colony {
     spawn: (point: Point) => boolean;
     fire: (point: Point, spec: ShotSpec) => void;
     burst: (point: Point, color: number) => void;
-    sound: (sound: Sound) => void;
+    sound: (sound: Sound, at?: Point) => void;
   }, private readonly spacing = 1) {
     this.field = scene.add.graphics().setDepth(5);
     for (const room of world.rooms) {
@@ -142,7 +142,7 @@ export class Colony {
       node.sprite.setTint(0xffc9e6);
       return true;
     }
-    this.hooks.sound(node.kind === 'pod' ? 'rot-glass' : 'rot-break');
+    this.hooks.sound(node.kind === 'pod' ? 'rot-glass' : 'rot-break', node);
     this.hooks.burst(node, traits[node.kind].color);
     node.sprite.clearTint();
     node.strike = node.kind === 'pod' && this.room && !this.off.has(this.room.id) ? time + .63 : 0;
@@ -217,7 +217,7 @@ export class Colony {
         if (kind === 'turret' && (gap(node, player) >= spec.radius + 32 || !canSee(this.world, node, player))) continue;
         node.strike = time + spec.tell;
         node.aim = Math.atan2(player.y - node.y, player.x - node.x);
-        this.hooks.sound('rot-tell');
+        this.hooks.sound('rot-tell', node);
       }
       const warning = node.strike > time;
       if (kind === 'pool' || kind === 'growth' || kind === 'spores' || (warning && kind === 'nest')) {
@@ -234,20 +234,20 @@ export class Colony {
           case 'pool':
           case 'growth':
             this.pulse(node, spec.radius, player, targets, kind === 'pool' ? 12 : 20);
-            this.hooks.sound(kind === 'pool' ? 'rot-acid' : 'rot-growth');
+            this.hooks.sound(kind === 'pool' ? 'rot-acid' : 'rot-growth', node);
             this.hooks.burst(node, spec.color);
             break;
           case 'spores':
             this.cloud(node, spec.radius, 2.4, .45);
-            this.hooks.sound('rot-spores');
+            this.hooks.sound('rot-spores', node);
             break;
           case 'nest':
             if (this.hooks.spawn(node)) node.brood++;
-            this.hooks.sound('rot-hatch');
+            this.hooks.sound('rot-hatch', node);
             break;
           case 'turret':
             this.hooks.fire(node, { angle: node.aim, damage: 12, speed: 218, range: 228, tint: 0xb9ff6c, hostile: true, payload:'neuro' });
-            this.hooks.sound('rot-spit');
+            this.hooks.sound('rot-spit', node);
             break;
         }
       }

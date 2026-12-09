@@ -55,7 +55,7 @@ export class Industry {
   constructor(scene: Phaser.Scene, private readonly world: Metro, private readonly hooks: {
     hurt: (amount: number) => void;
     damage: (enemy: Enemy, amount: number) => void;
-    sound: (sound: Sound) => void;
+    sound: (sound: Sound, at?: Point) => void;
     blast: (point: Point, radius: number) => void;
     cover: (x: number, y: number) => void;
     anchored: () => boolean;
@@ -131,7 +131,7 @@ export class Industry {
   private arm(cell: Machine, elapsed: number) {
     if (cell.armed !== undefined) return;
     cell.armed = elapsed + .7;
-    this.hooks.sound('mill-alarm');
+    this.hooks.sound('mill-alarm', cell);
   }
 
   shatter(at: Point, radius: number) {
@@ -215,13 +215,13 @@ export class Industry {
       const live = countdown >= period - .52;
       if (warning && !live && machine.beat !== beat) {
         machine.beat = beat;
-        this.hooks.sound('mill-alarm');
+        this.hooks.sound('mill-alarm', machine);
       }
       const ready = live && machine.beat === beat;
       if (ready) {
         machine.beat = -2 - beat;
         machine.hit.clear();
-        this.hooks.sound(sounds[kind]);
+        this.hooks.sound(sounds[kind], machine);
       }
       const fired = live && machine.beat === -2 - beat;
       if (ready || fired && (kind === 'steam' || kind === 'grid')) {

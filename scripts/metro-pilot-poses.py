@@ -52,8 +52,8 @@ def legs(dx, dy, pose, frame):
     image = Image.new('RGBA', (64, 64))
     draw = ImageDraw.Draw(image)
     # Opposite phases for the two legs. The planted foot moves opposite the world travel.
-    travel = (10, 5, 0, -5, -10, -7, 0, 7)
-    lift = (0, 0, 0, 0, 1, 5, 8, 5)
+    travel = (15, 8, 0, -8, -15, -11, 0, 11)
+    lift = (0, 0, 0, 0, 1, 5, 7, 4)
     feet = []
     for side in (-1, 1):
         phase = (frame + (4 if side > 0 else 0)) % 8
@@ -61,7 +61,7 @@ def legs(dx, dy, pose, frame):
         raise_foot = lift[phase] if pose == 'run' else (2 + frame) * (side > 0) if pose == 'dash' else 0
         # The hips stay under the torso and turn slightly into the direction of travel.
         hip = (32 + side*(3 + abs(dy)*2), 34 - side*dx*2)
-        stance = side*(4 + abs(dy)*2)
+        stance = side*(4 + abs(dy)*2 + .75 * abs(dx))
         foot = (32 + stance + dx*stride, 51 - side*dx*2 + dy*stride - raise_foot)
         knee = ((hip[0] + foot[0])/2 + dx*(raise_foot*.43 + 2),
                 (hip[1] + foot[1])/2 - raise_foot*.35 + dy*2)
@@ -75,7 +75,7 @@ def legs(dx, dy, pose, frame):
         kx, ky = map(round, knee)
         polygon(draw, [(kx-3,ky-3),(kx+2,ky-3),(kx+3,ky),(kx,ky+3),(kx-3,ky+1)],
                 '#4e6d80' if order == 0 else EDGE, INK)
-        toe = round(dx*3)
+        toe = round(dx * (3 + airborne * .18))
         polygon(draw, [(x-3,y-5),(x+3,y-5),(x+4+toe,y-1),(x+4+toe,y+2),
                        (x-4+toe,y+2),(x-4+toe,y-1)], '#182635' if order == 0 else '#314c61', INK)
         draw.line((x-2+toe, y, x+2+toe, y), fill='#688da3' if order == 0 else LIGHT)

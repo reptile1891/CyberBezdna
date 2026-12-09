@@ -1,4 +1,8 @@
-import type Phaser from 'phaser';
+import Phaser from 'phaser';
+import { shotArt } from './combat-art';
+import type { WeaponId } from './catalog';
+import type { EnemyMaterial } from './enemy-look';
+import { weaponFeel } from './weapon-feel';
 import type { Point } from './world';
 
 export type EffectsLevel = 'reduced' | 'balanced' | 'full';
@@ -48,7 +52,7 @@ export class Effects {
       particle.turn = particle.vx = particle.vy = 0;
       particle.opacity = 1;
       particle.sprite.setTexture(atlas, frame).setPosition(Math.round(point.x), Math.round(point.y)).setTint(color)
-        .setAlpha(1).setRotation(0).setScale(size).setDepth(priority ? 16 : 11).setVisible(true);
+        .setAlpha(1).setBlendMode(Phaser.BlendModes.NORMAL).setRotation(0).setScale(size).setDepth(priority ? 16 : 11).setVisible(true);
       return particle;
     }
   }
@@ -72,6 +76,84 @@ export class Effects {
       flare.opacity = 0.68 + this.strength * 0.32;
     }
     this.burst(point, color, sparks, 95, angle);
+  }
+
+  shot(point: Point, angle: number, gun: WeaponId, serial: number) {
+    const art = shotArt[gun];
+    const feel = weaponFeel[gun];
+    const duration = Math.min(.13, .045 + feel.settle * .28);
+    if (feel.flash === 'cone' || feel.flash === 'cross') {
+      this.muzzle(point, angle, art.flash, art.color, art.scale, art.sparks);
+    } else {
+      const size = .66 * art.scale;
+      const retract = feel.flash === 'inward';
+      const flare = this.add(point, feel.flash, art.color, duration, retract ? size * 1.32 : size,
+        retract ? size * .35 : size * 1.25, false, 'living-effects');
+      if (flare) {
+        flare.sprite.setRotation(angle).setDepth(14);
+        flare.opacity = .85;
+      }
+      if (art.sparks >= 4) this.burst(point, art.color, art.sparks - 2, feel.flash === 'spit' ? 45 : 78, angle);
+    }
+    const fast = feel.settle < .105;
+    if (!this.light && this.level !== 'reduced' && (!fast || serial % 3 === 1)) {
+      this.glow(point, art.color, art.scale, duration * 1.55, .50);
+    }
+    if (feel.casing && (!fast || serial % 2 === 1) && this.level !== 'reduced') {
+      const shell = feel.casing === 'shell';
+      const barrel = { x: point.x - Math.cos(angle) * 7, y: point.y - Math.sin(angle) * 7 };
+      const casing = this.add(barrel, 'casing', shell ? 0xf38f73 : 0xe9c27d, shell ? .48 : .34,
+        shell ? .77 : .49, .43, false, 'living-effects');
+      if (casing) {
+        casing.vx = Math.cos(angle + 1.8) * 68;
+        casing.vy = Math.sin(angle + 1.8) * 68;
+        casing.turn = shell ? 12 : 19;
+        casing.sprite.setRotation(angle).setDepth(8);
+      }
+    }
+  }
+
+  private glow(point: Point, color: number, size: number, duration: number, opacity: number) {
+    const glow = this.add(point, 'local-light', color, duration, size, size * 1.15);
+    if (!glow) return;
+    glow.opacity = opacity;
+    glow.sprite.setBlendMode(Phaser.BlendModes.ADD).setDepth(2).setAlpha(opacity);
+  }
+
+  shotImpact(point: Point, direction: number | undefined, material: EnemyMaterial, gun?: WeaponId, guarded = false) {
+    const art = gun && shotArt[gun];
+    const style = gun && weaponFeel[gun].tracer;
+    const color = guarded ? 0xffe6a3 : material === 'organic' ? 0xf484ab :
+      material === 'signal' ? 0xb9a6ff : art ? art.color : 0xffdaa4;
+    if (guarded || style === 'pulse' || style === 'orbit' || style === 'disk' || style === 'zigzag') {
+      const ring = this.add(point, guarded || style === 'orbit' ? 'halo' : 'split', color, .16,
+        guarded ? .65 : .48, .85, false, 'living-effects');
+      ring?.sprite.setRotation(direction ?? 0);
+    } else if (material === 'organic' || style === 'spore' || style === 'ember') {
+      this.add(point, 'spit', color, .18, .45, .76, false, 'living-effects')?.sprite.setRotation(direction ?? 0);
+    } else {
+      this.add(point, 'flash-cross', color, .09, .66, .32);
+    }
+    this.burst(point, color, guarded ? 7 : material === 'organic' ? 3 : 5, guarded ? 116 : 74, direction);
+  }
+
+  atmosphere(point: Point, shape: 'spark' | 'steam' | 'motes' | 'pulse', color: number, bearing: number) {
+    if (shape === 'spark') {
+      this.burst(point, color, this.light ? 2 : 5, 43, bearing);
+      return;
+    }
+    if (shape === 'pulse') {
+      const pulse = this.add(point, 'halo', color, .44, .26, .76, false, 'living-effects');
+      if (pulse) { pulse.opacity = .36; pulse.sprite.setDepth(5).setRotation(bearing); }
+      return;
+    }
+    const steam = shape === 'steam';
+    const puff = this.add(point, shape, color, steam ? .78 : 1.0, steam ? .40 : .68, steam ? 1.1 : .91, false, 'living-effects');
+    if (!puff) return;
+    puff.opacity = steam ? .38 : .49;
+    puff.vx = Math.cos(bearing) * (steam ? 27 : 10);
+    puff.vy = Math.sin(bearing) * (steam ? 27 : 10);
+    puff.sprite.setDepth(5);
   }
 
   impact(point: Point, color: number, direction?: number) {
@@ -106,17 +188,34 @@ export class Effects {
     this.add(point, 'orb', color, duration, 1.3, 0.5);
   }
 
-  wreck(point: Point, angle: number, color: number, heavy: boolean) {
-    this.add(point, 'flash-plasma', color, 0.24, heavy ? 1.1 : 0.75, heavy ? 2.7 : 1.35);
-    this.ring(point, color, heavy ? 42 : 22);
-    this.burst(point, color, heavy ? 19 : 10, heavy ? 125 : 96);
-    for (let i = 0; i < Math.floor((heavy ? 7 : 4) * this.strength); i++) {
-      const fling = angle + i * 2.4;
-      const metal = this.add(point, 'fragment', color, 0.44, 1, 0.55);
-      if (!metal) break;
-      metal.vx = Math.cos(fling) * 52;
-      metal.vy = Math.sin(fling) * 52;
-      metal.turn = 5 * (i % 2 ? 1 : -1);
+  wreck(point: Point, angle: number, color: number, heavy: boolean, material: EnemyMaterial = 'metal') {
+    if (material === 'metal' || material === 'flight') {
+      this.add(point, 'flash-plasma', color, .20, heavy ? 1.0 : .65, heavy ? 1.9 : 1.05);
+      this.burst(point, material === 'metal' ? 0xffda92 : 0xc3e7ff, heavy ? 17 : 9, heavy ? 128 : 96, material === 'flight' ? angle : undefined);
+      for (let i = 0; i < Math.floor((heavy ? 7 : 4) * this.strength); i++) {
+        const fling = angle + i * 2.4;
+        const metal = this.add(point, 'fragment', color, .46, 1, .52);
+        if (!metal) break;
+        metal.vx = Math.cos(fling) * 57;
+        metal.vy = Math.sin(fling) * 57;
+        metal.turn = 8 * (i % 2 ? 1 : -1);
+        metal.sprite.setDepth(8);
+      }
+    } else if (material === 'organic') {
+      this.atmosphere(point, 'motes', color, angle + Math.PI);
+      this.add(point, 'spit', color, .30, .65, heavy ? 1.62 : .95, false, 'living-effects')?.sprite.setRotation(angle);
+      this.burst(point, color, heavy ? 10 : 4, 57, angle);
+    } else {
+      this.atmosphere(point, 'pulse', color, angle);
+      const flash = this.add(point, 'split', color, .29, heavy ? 1.1 : .5, heavy ? 1.2 : .8, false, 'living-effects');
+      if (flash) {
+        flash.turn = -6;
+        flash.opacity = .71;
+      }
+    }
+    if (heavy) {
+      this.ring(point, color, 48, .42);
+      if (!this.light) this.glow(point, color, 1.2, .34, .29);
     }
   }
 

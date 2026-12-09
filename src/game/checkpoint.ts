@@ -140,6 +140,7 @@ function isProjectile(value: unknown) {
     (p.flight === undefined || p.flight === 'return' || p.flight === 'homing' || p.flight === 'zigzag') &&
     [p.phase, p.bend, p.turnAt].every(value => value === undefined || finite(value)) &&
     (p.biotic === undefined || typeof p.biotic === 'boolean') &&
+    (p.weapon === undefined || inCatalog(p.weapon, weapons)) &&
     (p.returning === undefined || typeof p.returning === 'boolean') &&
     (p.secondary === undefined || p.secondary === 'echo' || p.secondary === 'support') &&
     [p.vx, p.vy, p.damage, p.pierce, p.bounce, p.tint].every(finite);

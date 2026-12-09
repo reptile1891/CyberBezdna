@@ -48,7 +48,7 @@ export class NetworkGrid {
     damage: (enemy: Enemy, amount: number) => void;
     damp: (seconds: number) => void;
     spawn: (point: Point) => void;
-    sound: (sound: Sound) => void;
+    sound: (sound: Sound, at?: Point) => void;
     beam: (a: Point, b: Point, tint: number) => void;
   }, private readonly spacing = 1) {
     this.marks = scene.add.graphics().setDepth(5);
@@ -166,7 +166,7 @@ export class NetworkGrid {
         if (!target || kind === 'laser' && (range(node, target) > 176 || !canSee(this.world, node, target))) continue;
         if (kind === 'laser') node.end = this.trace(node, target);
         node.firesAt = time + .88;
-        this.hooks.sound('data-warning');
+        this.hooks.sound('data-warning', node);
       }
 
       const warning = node.firesAt > time;
@@ -190,7 +190,7 @@ export class NetworkGrid {
         node.next = time + spacing[kind] * (arena && bossPhase === 2 ? .72 : 1) * this.spacing;
         switch (kind) {
           case 'laser':
-            this.hooks.sound('data-laser');
+            this.hooks.sound('data-laser', node);
             this.hooks.beam(node, node.end, color);
             if (!captured && this.laserHit(node, player)) this.hooks.hurt(20);
             for (const enemy of targets) if (enemy.hp > 0 && (captured || enemy.kind !== 'chorus') && this.laserHit(node, enemy)) {
@@ -199,7 +199,7 @@ export class NetworkGrid {
             break;
           case 'field':
             node.expires = time + 1.6;
-            this.hooks.sound('data-field');
+            this.hooks.sound('data-field', node);
             if (!captured && range(node, player) < radius && canSee(this.world, node, player)) this.hooks.hurt(11);
             for (const enemy of targets) if (enemy.hp > 0 && enemy.kind !== 'chorus' && range(node, enemy) < radius) {
               enemy.slowUntil = Math.max(enemy.slowUntil, time + 1.6);
@@ -210,12 +210,12 @@ export class NetworkGrid {
             if (node.cells.every(tile => [player, ...targets].every(point => range(point, center(tile)) > 22))) {
               this.barrier(node, true);
               node.expires = time + 1.58;
-              this.hooks.sound('data-barrier');
+              this.hooks.sound('data-barrier', node);
             }
             break;
           case 'relay':
             node.expires = time + 2.45;
-            this.hooks.sound('data-relay');
+            this.hooks.sound('data-relay', node);
             for (const enemy of targets) if (enemy.hp > 0 && range(node, enemy) < radius) {
               if (captured) {
                 enemy.boostUntil = time;
@@ -225,7 +225,7 @@ export class NetworkGrid {
             break;
           case 'decoy':
             this.hooks.spawn(node);
-            this.hooks.sound('data-projection');
+            this.hooks.sound('data-projection', node);
             break;
         }
       }

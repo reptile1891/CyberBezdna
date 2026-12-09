@@ -25,16 +25,27 @@ import zeroCombat from '../audio/music-zero-combat.mp3';
 import zeroBoss from '../audio/music-zero-boss.mp3';
 import zeroAir from '../audio/amb-zero.mp3';
 
+import slumExplore from '../audio/music-slum-explore.mp3';
+import slumCombat from '../audio/music-slum-combat.mp3';
+import slumBoss from '../audio/music-slum-boss.mp3';
+import slumAir from '../audio/amb-slums.mp3';
+import ironExplore from '../audio/music-iron-explore.mp3';
+import ironCombat from '../audio/music-iron-combat.mp3';
+import ironBoss from '../audio/music-iron-boss.mp3';
+import type { Point } from './world';
+
 export type Sound = keyof typeof cues;
-type Music = keyof typeof musicTracks;
-type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry' | 'rot-air' | 'data-air' | 'zero-air';
+export type Music = keyof typeof musicTracks;
+export type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry' | 'rot-air' | 'data-air' | 'zero-air' | 'slum-air';
 type Track = Music | Ambience;
 type Bus = 'music' | 'ambience' | 'sfx';
 
 export interface Mix { music: number; ambience: number; sfx: number }
 
-const musicTracks = { menu, explore, combat, boss, 'rot-explore': rotExplore, 'rot-combat': rotCombat, 'rot-boss': rotBoss, 'data-explore': dataExplore, 'data-combat': dataCombat, 'data-boss': dataBoss, 'zero-explore': zeroExplore, 'zero-combat': zeroCombat, 'zero-boss': zeroBoss };
-const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'rot-air': rotAir, 'data-air': dataAir, 'zero-air': zeroAir };
+const musicTracks = { menu, explore, combat, boss,
+  'slum-explore': slumExplore, 'slum-combat': slumCombat, 'slum-boss': slumBoss,
+  'iron-explore': ironExplore, 'iron-combat': ironCombat, 'iron-boss': ironBoss, 'rot-explore': rotExplore, 'rot-combat': rotCombat, 'rot-boss': rotBoss, 'data-explore': dataExplore, 'data-combat': dataCombat, 'data-boss': dataBoss, 'zero-explore': zeroExplore, 'zero-combat': zeroCombat, 'zero-boss': zeroBoss };
+const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'slum-air': slumAir, 'rot-air': rotAir, 'data-air': dataAir, 'zero-air': zeroAir };
 export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60 };
 const VOICE_LIMIT = 12;
 
@@ -60,6 +71,10 @@ export class Audio {
   private hidden = document.hidden;
   private ducked = false;
   private origin?: number;
+  private scoreSuite?: string;
+  private listener?: Point;
+  private sheltered = false;
+  private accentVoice?: AudioBufferSourceNode;
   private readonly music: Layer = { wanted: 'menu' };
   private readonly ambience: Layer = {};
   private bank?: AudioBuffer;
@@ -125,7 +140,13 @@ export class Audio {
     this.applyMix(.12);
   }
 
-  scene(music?: Music, ambience?: Ambience) {
+  hearFrom(point?: Point) { this.listener = point; }
+
+  scene(music?: Music, ambience?: Ambience, sheltered = false) {
+    if (sheltered !== this.sheltered) {
+      this.sheltered = sheltered;
+      this.applyMix(.38);
+    }
     if (music === this.music.wanted && ambience === this.ambience.wanted) return;
     this.music.wanted = music;
     this.ambience.wanted = ambience;
@@ -133,14 +154,36 @@ export class Audio {
   }
 
   play(sound: Sound, rate = 1) {
+    this.cue(sound, rate, 'sfx');
+  }
+
+  at(sound: Sound, point: Point, rate = 1, distant = false) {
+    const listener = this.listener;
+    if (!listener) return;
+    const dx = point.x - listener.x;
+    const distance = Math.hypot(dx, point.y - listener.y);
+    const reach = distant ? 420 : 315;
+    if (distance > reach) return;
+    const loss = 1 - distance / reach;
+    const volume = (distant ? .52 : 1) * loss * loss;
+    this.cue(sound, rate, distant ? 'ambience' : 'sfx', volume, Math.max(-.84, Math.min(.84, dx / 175)));
+  }
+
+  score(sound: Extract<Sound, `score-${string}`>) {
+    if (this.accentVoice) this.accentVoice.stop();
+    this.accentVoice = this.cue(sound, 1, 'music');
+  }
+
+  private cue(sound: Sound, rate: number, bus: Bus, volume = 1, pan = 0) {
     const ctx = this.context;
-    if (!ctx || ctx.state !== 'running' || this.hidden || !this.bank || !this.buses || this.mix.sfx <= 0) return;
+    if (!ctx || ctx.state !== 'running' || this.hidden || !this.bank || !this.buses || this.mix[bus] <= 0 || volume < .028) return;
     const [offset, duration, gap, priority] = cues[sound];
     const now = ctx.currentTime;
     if (now - (this.last.get(sound) ?? -Infinity) < gap) return;
+    const incoming = priority * (.66 + volume * .34);
     if (this.voices.size >= VOICE_LIMIT) {
       let weakest: AudioBufferSourceNode | undefined;
-      let rank = priority;
+      let rank = incoming;
       for (const [voice, value] of this.voices) {
         if (value >= rank) continue;
         weakest = voice;
@@ -154,18 +197,32 @@ export class Audio {
     const voice = ctx.createBufferSource();
     voice.buffer = this.bank;
     voice.playbackRate.value = rate;
-    voice.connect(this.buses.sfx);
-    this.voices.set(voice, priority);
+    const gain = volume === 1 ? undefined : ctx.createGain();
+    const stereo = pan && typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : undefined;
+    if (gain) {
+      gain.gain.value = volume;
+      voice.connect(gain);
+    }
+    if (stereo) {
+      stereo.pan.value = pan;
+      (gain ?? voice).connect(stereo);
+    }
+    (stereo ?? gain ?? voice).connect(this.buses[bus]);
+    this.voices.set(voice, incoming);
     voice.onended = () => {
       voice.disconnect();
+      gain?.disconnect();
+      stereo?.disconnect();
+      if (this.accentVoice === voice) this.accentVoice = undefined;
       this.voices.delete(voice);
     };
     voice.start(now, offset, duration);
+    return voice;
   }
 
   private applyMix(fade: number) {
     if (!this.context || !this.buses) return;
-    const levels = { music: this.mix.music * .68 * (this.ducked ? .54 : 1),
+    const levels = { music: this.mix.music * .68 * (this.ducked ? .54 : 1) * (this.sheltered ? .64 : 1),
       ambience: this.mix.ambience * .61 * (this.ducked ? .48 : 1), sfx: this.mix.sfx * .88 };
     const now = this.context.currentTime;
     for (const bus of ['music', 'ambience', 'sfx'] as const) {
@@ -198,7 +255,7 @@ export class Audio {
         this.cached.set(track, loaded);
         // Keep only two decoded tracks per layer. The browser still caches the compressed files.
         const keys = [...this.cached.keys()].filter(key => (key in musicTracks) === (bus === 'music'));
-        if (keys.length > 2) this.cached.delete(keys[0]);
+        if (keys.length > (bus === 'music' ? 3 : 2)) this.cached.delete(keys[0]);
       }
       return loaded;
     });
@@ -259,7 +316,10 @@ export class Audio {
       source.disconnect();
       if (layer.fading === incoming) layer.fading = undefined;
     };
-    if (bus === 'music') this.origin ??= now;
+    if (bus === 'music') {
+      const suite = track.includes('-') ? track.slice(0, track.indexOf('-')) : track === 'menu' ? 'menu' : 'metro';
+      if (suite !== this.scoreSuite) { this.origin = now; this.scoreSuite = suite; }
+    }
     const offset = bus === 'music' ? (now - this.origin!) % buffer.duration : 0;
     source.start(now, offset);
   }

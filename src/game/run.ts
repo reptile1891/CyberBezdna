@@ -1,3 +1,7 @@
+import { reloadCue, reloadPose, weaponFeel } from './weapon-feel';
+import { LivingRoom } from './living-room';
+import { enemyMaterial } from './enemy-look';
+import type { Ambience, Music } from './audio';
 import Phaser from 'phaser';
 import { campaign, depths, expeditionBossReward, contractEnemy, contractSupply, diveKits, expeditionProgress, rareWeapons } from './expedition';
 import type { ExpeditionPlan, ExpeditionProgress } from './expedition';
@@ -61,6 +65,12 @@ interface RunOptions {
   mobile: MobileDisplay;
 }
 
+const biomeScore = {
+  metro: ['explore', 'combat', 'boss'], slums: ['slum-explore', 'slum-combat', 'slum-boss'],
+  iron: ['iron-explore', 'iron-combat', 'iron-boss'], rot: ['rot-explore', 'rot-combat', 'rot-boss'],
+  data: ['data-explore', 'data-combat', 'data-boss'], zero: ['zero-explore', 'zero-combat', 'zero-boss']
+} satisfies Record<BiomeId, [Music, Music, Music]>;
+
 const DASH_TIME = 0.20;
 const DEATH_ANIMATION = 0.65;
 const MAX_HEALTH = 100;
@@ -107,9 +117,10 @@ export class Run extends Phaser.Scene implements RunView {
   private pilotShadow!: Phaser.GameObjects.Image;
   private heldWeapon!: Phaser.GameObjects.Image;
   private lootMarker!: Phaser.GameObjects.Image;
-  private recoil = 0;
+  private firedWeapon?: WeaponId;
   private aimMark!: Phaser.GameObjects.Graphics;
   private scenery!: Scenery;
+  private living!: LivingRoom;
   private projectiles!: Projectiles;
   private force!: EnemyForce;
   private fx!: Effects;
@@ -221,7 +232,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.pouch = { medkit: 0, jammer: 0 };
     this.activeSlot = 0;
     this.aim = 0;
-    this.recoil = 0;
+    this.firedWeapon = undefined;
     this.walkAngle = this.stride = 0;
     this.walking = false;
     this.firedAt = this.hurtAt = -Infinity;
@@ -251,6 +262,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.fx.level = this.options.view.settings.effects;
     this.fx.light = this.options.view.settings.quality === 'light';
     this.scenery.quality(this.fx.light);
+    const audio = this.options.audio;
+    this.living = new LivingRoom(this, this.metro.biome, (point, shape, color, bearing) => this.fx.atmosphere(point, shape, color, bearing),
+      (sound, point, rate) => audio.at(sound, point, rate, true));
+    const emitSound = (sound: Sound, point?: Point) => point ? audio.at(sound, point) : audio.play(sound);
     const hazardSpacing = this.condition === 'alarm' ? .72 : 1;
     this.industry = this.metro.biome === 'iron' ? new Industry(this, this.metro, {
       hurt: amount => {
@@ -261,11 +276,11 @@ export class Run extends Phaser.Scene implements RunView {
         this.hurt(amount);
       },
       damage: (enemy, amount) => this.damage(enemy, amount, 'machine'),
-      sound: sound => this.options.audio.play(sound),
+      sound: emitSound,
       blast: (point, radius) => {
         this.fx.ring(point, 0xff8d4e, radius, .42);
         this.fx.burst(point, 0xffbf6e, 22, 157);
-        this.options.audio.play('mill-explode');
+        audio.at('mill-explode', point);
         this.shake(95, .004);
         if (this.combat.has('chainFuse')) this.abilityAt = Math.max(this.elapsed, this.abilityAt - 1.15);
       },
@@ -284,7 +299,7 @@ export class Run extends Phaser.Scene implements RunView {
         this.fx.ring(point, color, 31, .30);
         this.fx.burst(point, color, 8, 77);
       },
-      sound: sound => this.options.audio.play(sound)
+      sound: emitSound
     }, hazardSpacing) : undefined;
     this.network = this.metro.biome === 'data' ? new NetworkGrid(this, this.metro, {
       hurt: amount => this.hurt(amount),
@@ -292,12 +307,12 @@ export class Run extends Phaser.Scene implements RunView {
       damp: seconds => this.suppressTech(seconds),
       spawn: point => { this.force.projectCopy(point); },
       beam: (start, end, tint) => this.fx.beam(start, end, tint, .22, 5, true),
-      sound: sound => this.options.audio.play(sound)
+      sound: emitSound
     }, hazardSpacing) : undefined;
     this.anomalies = this.metro.biome === 'zero' ? new Anomalies(this, this.metro, {
       hurt: amount => this.hurt(this.combat.has('grounding') ? Math.ceil(amount * .5) : amount),
       hit: (enemy, amount) => this.damage(enemy, amount, 'machine'),
-      sound: sound => this.options.audio.play(sound)
+      sound: emitSound
     }, hazardSpacing) : undefined;
     this.security = !this.options.checkpoint || this.options.checkpoint.security
       ? new Security((points, duration) => {
@@ -306,7 +321,7 @@ export class Run extends Phaser.Scene implements RunView {
         if (this.sceneReady) this.options.audio.play('alarm');
       }, this.condition === 'hunt') : undefined;
     this.projectiles = new Projectiles(this, {
-      hit: (target, amount, x, y, payload, secondary, rival, biotic) => {
+      hit: (target, amount, x, y, payload, secondary, rival, biotic, weapon) => {
         if (payload === 'silence') this.combat.silence(target);
         if (payload === 'chrono') target.slowUntil = Math.max(target.slowUntil, this.elapsed + 2.4);
         if (payload === 'spore') this.weaponEffects.infect(target, true, true);
@@ -316,7 +331,7 @@ export class Run extends Phaser.Scene implements RunView {
         }
         if (payload === 'infection') this.weaponEffects.infect(target);
         if (payload === 'corrosion') this.weaponEffects.corrode(target);
-        this.damage(target, amount, rival ? 'rival' : secondary === 'support' ? 'support' : secondary === 'echo' ? 'echo' : biotic ? 'biotic' : 'shot', { x, y });
+        this.damage(target, amount, rival ? 'rival' : secondary === 'support' ? 'support' : secondary === 'echo' ? 'echo' : biotic ? 'biotic' : 'shot', { x, y }, weapon);
         if (payload === 'annihilate' && !secondary) this.combat.annihilate(target);
       },
       hurt: (amount, payload) => {
@@ -325,9 +340,11 @@ export class Run extends Phaser.Scene implements RunView {
       },
       lure: () => this.combat.lure,
       cell: (x, y, amount) => this.colony?.hit(x, y, amount, this.elapsed) || this.industry?.hitCell(x, y, this.elapsed) || false,
-      impact: (x, y, tint) => {
-        this.fx.impact({ x, y }, tint);
-        this.options.audio.play('wall');
+      impact: (x, y, tint, weapon) => {
+        const point = { x, y };
+        if (weapon) this.fx.shotImpact(point, undefined, 'metal', weapon);
+        else this.fx.impact(point, tint);
+        audio.at('wall', point);
       },
       field: (point, payload, hostile) => {
         if (hostile && payload === 'acid') this.colony?.cloud(point, 26, 1.65, .56);
@@ -352,7 +369,7 @@ export class Run extends Phaser.Scene implements RunView {
       infected: enemyId => this.weaponEffects.hasInfection(enemyId),
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
       muzzle: (point, angle, heavy) => this.fx.muzzle(point, angle, 'flash-cone', 0xffae80, heavy ? 0.9 : 0.52, heavy ? 5 : 2),
-      sound: (sound, rate) => this.options.audio.play(sound, rate),
+      sound: (sound, rate, at) => audio.at(sound, at, rate),
       beam: (a, b, tint) => {
         this.fx.beam(a, b, tint, 0.21, 5, true);
         this.fx.beam(a, b, 0xffd0db, 0.17, 2, true);
@@ -380,11 +397,13 @@ export class Run extends Phaser.Scene implements RunView {
         }
         return { x: origin.x + dx * Math.min(travel, range), y: origin.y + dy * Math.min(travel, range) };
       },
-      beam: (start, end, color, heavy, damage) => {
+      beam: (start, end, color, heavy, damage, weapon) => {
         this.industry?.hitCell(end.x, end.y, this.elapsed);
         this.colony?.hit(end.x, end.y, damage, this.elapsed);
-        this.fx.beam(start, end, color, heavy ? .23 : .12, heavy ? 6 : 3);
-        this.fx.beam(start, end, 0xf5fbff, heavy ? .16 : .10, heavy ? 2 : 1);
+        const broad = weapon === 'absolute' ? 6 : weapon === 'rail' ? 4 : weapon === 'disintegrator' ? 3 : 2;
+        this.fx.beam(start, end, color, heavy ? .19 : .082, broad);
+        this.fx.beam(start, end, 0xf5fbff, heavy ? .105 : .05, heavy ? 1.5 : 1);
+        if (heavy) this.fx.shotImpact(end, Math.atan2(start.y - end.y, start.x - end.x), 'metal', weapon);
       },
       launch: (origin, spec) => {
         const point = spec.secondary === 'support' && blocked(this.metro, origin.x, origin.y, 1) ? this.player : origin;
@@ -392,7 +411,7 @@ export class Run extends Phaser.Scene implements RunView {
       },
       arc: (from, to) => {
         this.fx.arc(from, to);
-        this.options.audio.play('electric');
+        audio.at('electric', to);
       },
       burst: (point, radius, tint, sound) => {
         this.fx.ring(point, tint, radius);
@@ -415,15 +434,15 @@ export class Run extends Phaser.Scene implements RunView {
       field: (point, radius, duration, payload) => {
         if (payload === 'chrono') this.projectiles.slowNear(point, radius);
         this.fx.field(point, payload === 'fracture' ? 0xff82d7 : payload === 'chrono' ? 0xabddff : payload === 'horizon' ? weapons.horizon.tint : payload === 'acid' ? 0xb8fd53 : payload === 'plasma' ? weapons.thermite.tint : payload === 'magnetic' ? weapons.magnetar.tint : weapons.collapse.tint, radius, duration);
-        if (payload === 'fracture' && this.sceneReady) this.options.audio.play('zero-rift');
-        if (payload === 'acid' && this.sceneReady) this.options.audio.play('rot-acid');
-        if (payload === 'plasma' && this.sceneReady) this.options.audio.play('plasma-ignite');
+        if (payload === 'fracture' && this.sceneReady) audio.at('zero-rift', point);
+        if (payload === 'acid' && this.sceneReady) audio.at('rot-acid', point);
+        if (payload === 'plasma' && this.sceneReady) audio.at('plasma-ignite', point);
       },
       burst: (point, radius, fracture) => {
         const color = fracture ? weapons.boundary.tint : weapons.collapse.tint;
         this.fx.ring(point, color, radius);
         this.fx.burst(point, color, 8, 92);
-        this.options.audio.play(fracture ? 'zero-rift' : 'explosion', 0.82);
+        audio.at(fracture ? 'zero-rift' : 'explosion', point, .82);
       },
       time: () => this.elapsed,
       catalyst: () => this.combat.has('toxicReservoir'),
@@ -436,7 +455,10 @@ export class Run extends Phaser.Scene implements RunView {
       }
     });
     this.combat.on('reload', ({ gun }) => {
-      if (gun === this.guns[this.activeSlot]) this.options.audio.play('reload-in');
+      if (gun === this.guns[this.activeSlot]) {
+        const feel = weaponFeel[gun.id];
+        audio.play(feel.reload === 'slide' || feel.reload === 'pump' ? 'reload-in' : 'reload-seat', feel.report);
+      }
     });
     const standardBackup = this.random() > 0.5 ? 'grave' : 'nerve';
     const { starter } = this.options.view.stats;
@@ -474,6 +496,7 @@ export class Run extends Phaser.Scene implements RunView {
     }
     this.populateLoot();
     if (this.options.checkpoint) this.restore(this.options.checkpoint);
+    audio.hearFrom(this.player);
     this.threatAudio = this.security?.level ?? 0;
     this.nextSave = this.elapsed + SAVE_INTERVAL;
     this.force.enter(this.room);
@@ -520,6 +543,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.trains.clear();
       this.droneSprites.length = 0;
       this.options.controls.enable(false);
+      audio.hearFrom();
     });
     this.options.controls.enable(true);
     this.options.view.begin(this, !!(this.options.checkpoint || this.options.carry));
@@ -839,7 +863,7 @@ export class Run extends Phaser.Scene implements RunView {
       loot.used = true;
       this.scenery.openGate(this.elapsed);
       this.options.view.notice('Тайный проход открыт');
-      audio.play('door');
+      audio.at('seals', loot);
     } else if (loot.kind === 'evac') {
       audio.play('terminal');
       this.options.view.confirmEvacuation(() => this.finish('evacuation'));
@@ -896,7 +920,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.fx.ring(loot, 0x46ff91, 38);
       this.options.view.updateMap();
       this.options.view.notice(this.exitReady ? 'Выход открыт · Ядро данных +1' : 'Реле активировано · Ядро данных +1');
-      audio.play('terminal', 1.12);
+      audio.at('relay-online', loot, 1 + .11 * this.expedition.relays);
     } else if (loot.kind === 'core') {
       this.cores++;
       if (loot.room === this.metro.secret) this.expedition.archives++;
@@ -913,7 +937,7 @@ export class Run extends Phaser.Scene implements RunView {
       if (rare && this.condition === 'market') this.credits += 14;
       startOpening(loot, this.elapsed);
       this.options.view.notice(weapons[loot.weapon].name + ' · ' + (duplicate ? 'Боезапас и разбор комплекта +9 кр.' : weapons[loot.weapon].type));
-      audio.play('crate');
+      audio.at('crate', loot);
       audio.play('pickup');
     } else if (loot.kind === 'med' && this.hp < this.maxHp) {
       this.heal(28);
@@ -934,7 +958,7 @@ export class Run extends Phaser.Scene implements RunView {
         options.push(id);
         available.splice(available.indexOf(id), 1);
       }
-      if (options.length) audio.play('crate');
+      if (options.length) audio.at('seals', loot);
       this.options.view.chooseImplant(options, id => {
         startOpening(loot, this.elapsed);
         this.combat.add(id);
@@ -1181,9 +1205,11 @@ export class Run extends Phaser.Scene implements RunView {
     this.combat.enterSector();
   }
 
-  private damage(target: Target, amount: number, source: DamageSource, knock?: Point) {
+  private damage(target: Target, amount: number, source: DamageSource, knock?: Point, weapon?: WeaponId) {
     if (this.ended) return;
     const enemy = target as Enemy;
+    const material = enemyMaterial(enemy.kind);
+    const audio = this.options.audio;
     const hit = this.force.damage(enemy, amount, this.elapsed, knock, source !== 'beam');
     if (!hit) return;
     if (enemy.hp > 0) {
@@ -1193,15 +1219,17 @@ export class Run extends Phaser.Scene implements RunView {
         y: enemy.y + Math.sin(direction) * enemy.radius * 0.72
       };
       if (source !== 'infection' && source !== 'plasma' && source !== 'acid' && source !== 'beam') {
-        this.fx.impact(contact, enemies[enemy.kind].tint, direction);
-        this.options.audio.play(hit < amount ? 'shield' : 'hit');
+        const guarded = hit < amount;
+        this.fx.shotImpact(contact, direction, material, weapon, guarded);
+        audio.at(guarded ? 'armor-chip' : material === 'organic' ? 'hit-flesh' : material === 'signal' ? 'hit-phase' : 'hit-chassis', contact);
       }
     }
     if (enemy.hp <= 0) {
       const boss = enemy.kind === biomes[this.metro.biome].boss;
       const heavy = boss || enemy.kind === 'brute' || enemy.kind === 'merc' || enemy.kind === 'breaker';
-      this.fx.wreck(enemy, enemy.angle, enemies[enemy.kind].tint, heavy);
-      this.options.audio.play(enemy.kind === 'zeroCore' ? 'zero-break' : enemy.kind === 'chorus' ? 'chorus-break' : enemy.kind === 'matriarch' ? 'matriarch-break' : enemy.kind === 'architect' ? 'architect-break' : boss ? 'warden-break' : 'destroy', enemy.kind === 'brute' ? 0.79 : 1);
+      this.fx.wreck(enemy, enemy.angle, enemies[enemy.kind].tint, heavy, material);
+      audio.at(enemy.kind === 'zeroCore' ? 'zero-break' : enemy.kind === 'chorus' ? 'chorus-break' : enemy.kind === 'matriarch' ? 'matriarch-break' : enemy.kind === 'architect' ? 'architect-break' : boss ? 'warden-break' : material === 'organic' ? 'organic-collapse' : material === 'signal' ? 'signal-collapse' :
+        material === 'flight' ? 'drone-fall' : 'destroy', enemy, enemy.kind === 'brute' ? .79 : 1);
       if (heavy) this.shake(100, boss ? 0.006 : 0.0035);
       const offer = this.expedition.plan.contract;
       if (offer?.id === 'enemy' && offer.biome === this.metro.biome && enemy.kind === contractEnemy(offer)) {
@@ -1230,6 +1258,8 @@ export class Run extends Phaser.Scene implements RunView {
       }
       if (boss) {
         this.bossDown = true;
+        this.battleUntil = this.elapsed;
+        audio.score(`score-${this.metro.biome}`);
         this.story('contact');
         this.story('victory');
         const cores = expeditionBossReward(this.metro.biome, this.dive);
@@ -1344,7 +1374,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.sampleExpedition();
     this.ended = true;
     this.options.audio.scene('menu');
-    if (outcome !== 'death') this.options.audio.play('door');
+    if (outcome !== 'death') {
+      this.options.audio.play('door');
+      this.options.audio.score('score-extract');
+    }
     this.syncHud();
     if (outcome === 'death') {
       this.options.controls.enable(false);
@@ -1459,13 +1492,20 @@ export class Run extends Phaser.Scene implements RunView {
       if (travelled > 0.01) {
         this.walking = true;
         this.walkAngle = this.metroPilot ? Math.atan2(this.player.y - y, this.player.x - x) : direction;
-        this.stride = (this.stride + travelled / (this.metroPilot ? 22 : 45)) % 1;
+        this.stride = (this.stride + travelled / (this.metroPilot ? 34 : 43)) % 1;
       }
-      if (this.stepDistance >= 28) {
-        this.stepDistance -= 28;
+      const step = this.metroPilot ? 17 : 21.5;
+      if (this.stepDistance >= step) {
+        this.stepDistance -= step;
         const tile = this.metro.tiles[Math.floor(this.player.y / TILE)]?.[Math.floor(this.player.x / TILE)];
-        const metal = tile === Tile.Grate || tile === Tile.TrackX || tile === Tile.TrackY || tile === Tile.Plate;
-        this.options.audio.play(metal ? 'step-metal' : 'step', this.foot++ % 2 ? 1.06 : 0.95);
+        const metal = tile === Tile.TrackX || tile === Tile.TrackY || tile === Tile.Plate;
+        const surface = tile === Tile.Grate ? 'step-grate' : metal ? 'step-metal' : this.metro.biome === 'rot' ? 'step-wet' :
+          this.metro.biome === 'zero' ? 'step-fracture' : 'step';
+        const soundStep = this.foot++;
+        this.options.audio.play(surface, soundStep % 2 ? 1.058 : .96);
+        if (!this.fx.light && soundStep % 2 === 0 && (surface === 'step-wet' || surface === 'step-fracture')) {
+          this.fx.atmosphere(this.player, 'motes', surface === 'step-wet' ? 0xa2cc8e : 0xa4a3f1, direction + Math.PI);
+        }
       }
     }
 
@@ -1482,21 +1522,21 @@ export class Run extends Phaser.Scene implements RunView {
 
   }
 
-  private drawPilot(reload: number) {
+  private drawPilot(reload: number, fireSpan: number) {
     const dashing = this.elapsed < this.dashEnd;
     const dash = 1 - (this.dashEnd - this.elapsed) / DASH_TIME;
     const hurt = this.elapsed - this.hurtAt;
-    const fired = this.elapsed - this.firedAt;
+    const fired = fireSpan > 0 ? this.elapsed - this.firedAt : Infinity;
     const legClip = dashing ? 'dash' : this.walking ? 'run' : 'idle';
     const legs = dashing ? dash : this.walking ? this.stride : this.elapsed * 0.76;
-    const body = hurt < 0.21 ? 'hurt' : dashing ? 'dash' : fired < 0.16 ? 'shoot' : reload >= 0 ? 'reload' :
+    const body = hurt < 0.21 ? 'hurt' : dashing ? 'dash' : fired < fireSpan ? 'shoot' : reload >= 0 ? 'reload' :
       this.walking ? 'run' : 'idle';
-    const bodyPhase = body === 'hurt' ? hurt / 0.21 : body === 'shoot' ? fired / 0.16 : body === 'reload' ? reload : legs;
+    const bodyPhase = body === 'hurt' ? hurt / 0.21 : body === 'shoot' ? fired / fireSpan : body === 'reload' ? reload : legs;
     const { x, y } = this.player;
     this.pilotShadow.setPosition(Math.round(x), Math.round(y + (this.metroPilot ? 8 : 5)));
     this.pilot.setPosition(Math.round(x), Math.round(y));
     if (this.metroPilot) {
-      const travel = this.pilotDirection(dashing || this.walking ? this.walkAngle : this.aim);
+      const travel = this.pilotDirection(this.walkAngle);
       const facing = this.pilotDirection(this.aim);
       animate(this.pilotLegs, `diver-legs-${travel}-${legClip}`, legs, !dashing, true);
       animate(this.pilot, `diver-body-${facing}-${body}`, bodyPhase, body === 'idle' || body === 'run', true);
@@ -1509,7 +1549,7 @@ export class Run extends Phaser.Scene implements RunView {
         .setRotation(direction);
       this.pilot.setRotation(this.aim);
     }
-    if (hurt < 0.055) this.pilot.setTintFill(0xffc7cf);
+    if (hurt < 0.055) this.pilot.setTint(0xffbdcb);
     else this.pilot.clearTint();
     this.pilotLegs.setAlpha(this.elapsed < this.protectedUntil ? 0.82 : 1);
     this.pilot.setAlpha(this.pilotLegs.alpha);
@@ -1529,8 +1569,9 @@ export class Run extends Phaser.Scene implements RunView {
     for (const gun of this.guns) this.combat.tickGun(gun, dt);
     const gun = this.guns[this.activeSlot];
     const art = shotArt[gun.id];
+    const feel = weaponFeel[gun.id];
     if ((controls.take('reload') || gun.rounds === 0) && this.combat.reload(gun)) {
-      audio.play('reload-out');
+      audio.play(reloadCue[feel.reload], feel.report);
     }
     const firing = controls.touch ? Math.hypot(controls.right.x, controls.right.y) > 0.27 : controls.mouseDown;
     if (firing) {
@@ -1540,11 +1581,12 @@ export class Run extends Phaser.Scene implements RunView {
       const origin = nose || blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
       if (this.combat.fire(gun, gun.id === 'mono' || gun.id === 'bone' ? this.player : origin, this.aim)) {
         this.expedition.shots[gun.id] = (this.expedition.shots[gun.id] ?? 0) + 1;
-        this.recoil = art.recoil;
+        this.firedWeapon = gun.id;
         this.firedAt = this.elapsed;
-        this.fx.muzzle(origin, this.aim, art.flash, art.color, art.scale, art.sparks);
-        audio.play(`gun-${gun.id}`);
-        this.shake(58, art.kick);
+        this.fx.shot(origin, this.aim, gun.id, this.expedition.shots[gun.id] ?? 0);
+        const shots = this.expedition.shots[gun.id] ?? 0;
+        audio.play(`gun-${gun.id}`, feel.report * (1 + (shots % 3 - 1) * .026));
+        this.shake(feel.shake, art.kick * .78);
       }
     }
     if (this.heldWeapon.frame.name !== gun.id) {
@@ -1552,15 +1594,19 @@ export class Run extends Phaser.Scene implements RunView {
       this.heldWeapon.setTexture(texture, gun.id).setScale(texture === 'gear' ? .42 : .21);
     }
     const reload = gun.reloadAt ? 1 - (gun.reloadAt - this.elapsed) / this.combat.reloadDuration(gun.id) : -1;
-    this.drawPilot(reload);
-    this.recoil = Math.max(0, this.recoil - dt * 30);
-    const reach = 9 - this.recoil;
-    const reloadTilt = gun.reloadAt ? 0.26 * Math.sin(Math.min(1, (gun.reloadAt - this.elapsed) / 0.21) * Math.PI / 2) : 0;
+    const firingAge = this.elapsed - this.firedAt;
+    const fireSpan = this.firedWeapon === gun.id ? feel.settle : 0;
+    this.drawPilot(reload, fireSpan);
+    const kick = fireSpan && firingAge < fireSpan ? Math.pow(1 - firingAge / fireSpan, 2) : 0;
+    const action = reload >= 0 ? reloadPose(feel.reload, reload) : undefined;
+    const reach = 9 - art.recoil * kick - (action?.back ?? 0);
+    const grip = 3 + (action?.side ?? 0);
+    const rotation = this.aim + (action?.twist ?? feel.lift * kick * (feel.reload === 'spool' ? -1 : 1));
     if (this.metroPilot) this.heldWeapon.setDepth(Math.sin(this.aim) < -.35 ? 12.5 : 13.1);
     this.heldWeapon.setPosition(
-      Math.round(this.pilot.x + Math.cos(this.aim) * reach - Math.sin(this.aim) * 3),
-      Math.round(this.pilot.y + Math.sin(this.aim) * reach + Math.cos(this.aim) * 3)
-    ).setRotation(this.aim + reloadTilt).setAlpha(this.pilot.alpha);
+      Math.round(this.pilot.x + Math.cos(this.aim) * reach - Math.sin(this.aim) * grip),
+      Math.round(this.pilot.y + Math.sin(this.aim) * reach + Math.cos(this.aim) * grip)
+    ).setRotation(rotation).setAlpha(this.pilot.alpha);
     if (controls.take('ability') && this.elapsed >= this.abilityAt) {
       this.abilityDuration = this.combat.ability(this.player) * (this.condition === 'blackout' ? 1.40 : 1);
       this.abilityAt = this.elapsed + this.abilityDuration;
@@ -1568,20 +1614,20 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private syncAudio() {
-    this.nextAudio = this.elapsed + 0.16;
+    this.nextAudio = this.elapsed + .20;
     const inside = inRoom(this.room, this.player.x, this.player.y);
     const safe = this.room.safe || this.room.kind === 'entry';
     const boss = this.room.kind === 'boss' && !!this.force.boss;
-    if (!safe && this.force.active.some(enemy => enemy.hp > 0 && enemy.state !== 'idle')) {
-      this.battleUntil = this.elapsed + 2.8;
-    }
-    const combat = !safe && this.elapsed < this.battleUntil;
+    const engaged = !safe && this.force.active.some(enemy => enemy.hp > 0 && enemy.state !== 'idle' &&
+      DISTANCE(enemy, this.player) < 225 && canSee(this.metro, enemy, this.player));
+    if (engaged) this.battleUntil = this.elapsed + 6.4;
+    const combat = this.elapsed < this.battleUntil;
     const technical = TECHNICAL_STYLES.includes(this.room.style) || this.room.kind === 'secret';
-    const rot = this.metro.biome === 'rot';
-    const data = this.metro.biome === 'data';
-    const zero = this.metro.biome === 'zero';
-    const ambience = zero && !safe ? 'zero-air' : data && !safe ? 'data-air' : rot && !safe ? 'rot-air' : !inside ? 'tunnel' : safe ? 'safe' : boss || combat ? 'danger' : this.metro.biome === 'iron' ? 'foundry' : technical ? 'tunnel' : 'platform';
-    this.options.audio.scene(zero ? (boss ? 'zero-boss' : combat ? 'zero-combat' : 'zero-explore') : data ? (boss ? 'data-boss' : combat ? 'data-combat' : 'data-explore') : rot ? (boss ? 'rot-boss' : combat ? 'rot-combat' : 'rot-explore') : boss ? 'boss' : combat ? 'combat' : 'explore', ambience);
+    const biome = this.metro.biome;
+    const ambience: Ambience = safe && inside ? 'safe' : biome === 'zero' ? 'zero-air' : biome === 'data' ? 'data-air' :
+      biome === 'rot' ? 'rot-air' : biome === 'iron' ? 'foundry' : biome === 'slums' ? 'slum-air' :
+      !inside || technical ? 'tunnel' : boss || combat ? 'danger' : 'platform';
+    this.options.audio.scene(biomeScore[biome][boss ? 2 : combat ? 1 : 0], ambience, safe && inside);
   }
 
   update(_time: number, delta: number) {
@@ -1595,12 +1641,13 @@ export class Run extends Phaser.Scene implements RunView {
     this.combat.setTime(this.elapsed);
     this.fx.level = this.options.view.settings.effects;
     this.fx.light = this.options.view.settings.quality === 'light';
+    this.projectiles.showTrails = !this.fx.light && this.fx.level !== 'reduced';
     this.scenery.quality(this.fx.light);
     this.aim = this.aiming();
     this.movePilot(dt);
     this.enterRoom();
     this.force.prepare(this.player, this.elapsed);
-    this.scenery.animateDecor(this.room, this.elapsed, this.fx.strength);
+    this.scenery.animateDecor(this.room, this.elapsed, this.fx.strength, this.living);
     const exitReady = this.exitReady;
     for (const item of this.loot) {
       if (item.room !== this.room) continue;

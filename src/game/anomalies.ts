@@ -53,7 +53,7 @@ export class Anomalies {
   private nextHurt = 0;
 
   constructor(scene: Phaser.Scene, private readonly world: Metro, private readonly hooks: {
-    hurt: (amount: number) => void; hit: (enemy: Enemy, amount: number) => void; sound: (sound: Sound) => void;
+    hurt: (amount: number) => void; hit: (enemy: Enemy, amount: number) => void; sound: (sound: Sound, at?: Point) => void;
   }, private readonly spacing = 1) {
     this.marks = scene.add.graphics().setDepth(6);
     for (const room of world.rooms) {
@@ -128,7 +128,7 @@ export class Anomalies {
     if (this.transient.length >= 3 || blocked(this.world, point.x, point.y, 3)) return;
     this.transient.push({ ...point, kind, radius: style[kind].radius, tell: this.time + .80,
       end: this.time + .80 + style[kind].duration, next: Infinity, cycle: 0, closed: false });
-    this.hooks.sound('zero-warning');
+    this.hooks.sound('zero-warning', point);
   }
 
   update(player: Point, foes: readonly Enemy[], time: number, dt: number, bossPhase: number, light: boolean) {
@@ -155,7 +155,7 @@ export class Anomalies {
         zone.tell = time + (bossPhase === 3 ? .75 : .90);
         zone.end = zone.tell + style[zone.kind].duration;
         zone.cycle++;
-        this.hooks.sound('zero-warning');
+        this.hooks.sound('zero-warning', zone);
       } else if (zone.end && time >= zone.end) {
         this.switch(zone, false);
         zone.tell = zone.end = 0;
@@ -206,7 +206,7 @@ export class Anomalies {
     if ((gravityCore || kind === 'rift' && contains(zone, player)) && this.time >= this.nextHurt && canSee(this.world, zone, player)) {
       this.nextHurt = this.time + .65;
       this.hooks.hurt(gravityCore ? 13 : 17);
-      this.hooks.sound(gravityCore ? 'zero-gravity' : 'zero-rift');
+      this.hooks.sound(gravityCore ? 'zero-gravity' : 'zero-rift', zone);
     }
     for (const foe of foes) {
       if (foe.hp <= 0 || !contains(zone, foe) || !canSee(this.world, zone, foe)) continue;
