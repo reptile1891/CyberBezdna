@@ -45,6 +45,7 @@ export type RunRecord = {
 
 export interface RunCheckpoint {
   format: 1;
+  balance?: 1;
   id: string;
   seed: number;
   biome?: BiomeId;
@@ -124,6 +125,7 @@ function isEnemy(value: unknown) {
     [e.weakenedUntil, e.silencedUntil, e.boostUntil, e.expiresAt, e.trackUntil].every(value => value === undefined || finite(value)) &&
     (e.lastContact === undefined || position(e.lastContact)) &&
     (e.split === undefined || typeof e.split === 'boolean') &&
+    (e.exposedUntil === undefined || finite(e.exposedUntil) && e.exposedUntil >= 0) &&
     (e.attackHit === undefined || typeof e.attackHit === 'boolean') &&
     natural(e.attack) && e.attack <= (e.kind === 'zeroCore' ? 3 : 2) && position(e.laserEnd) &&
     [e.hp, e.radius, e.until, e.angle, e.lockAt, e.flashUntil, e.slowUntil, e.knockX, e.knockY].every(finite);
@@ -150,7 +152,7 @@ function isWeaponEffects(value: unknown) {
     return !!infection && natural(infection.enemyId) && natural(infection.ticks) &&
       infection.ticks > 0 && infection.ticks <= 4 && finite(infection.delay) &&
       infection.delay >= 0 && infection.delay <= 10 && typeof infection.spreads === 'boolean' &&
-      (infection.spores === undefined || typeof infection.spores === 'boolean') &&
+      [infection.spores, infection.nanites].every(flag => flag === undefined || typeof flag === 'boolean') &&
       (infection.acid === undefined || natural(infection.acid) && infection.acid <= 3);
   }) && list(effects.wells, MAX_WELLS, item => {
     const well = asObject<WeaponEffectsCheckpoint['wells'][number]>(item);
@@ -194,7 +196,7 @@ function isFacility(value: unknown) {
 
 export function readCheckpoint(value: unknown): RunCheckpoint | null {
   const c = asObject<RunCheckpoint>(value);
-  if (!c || c.format !== 1 || (c.biome !== undefined && !isBiome(c.biome)) || !id(c.id) || !seed(c.seed) || !roomId(c.roomId) || !position(c.player) ||
+  if (!c || c.format !== 1 || c.balance !== undefined && c.balance !== 1 || (c.biome !== undefined && !isBiome(c.biome)) || !id(c.id) || !seed(c.seed) || !roomId(c.roomId) || !position(c.player) ||
       !finite(c.hp) || c.hp <= 0 || c.hp > 100 || !finite(c.elapsed) || c.elapsed < 0 ||
       ![c.credits, c.cores, c.kills].every(natural) ||
       ![c.aim, c.abilityAt, c.dashAt, c.dashEnd, c.dashDirection, c.protectedUntil].every(finite) ||
@@ -281,6 +283,11 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
         return !!sector && roomId(sector.roomId) && list(sector.enemies, 32, isEnemy);
       })) return null;
 
+  if (combat.charge !== undefined) {
+    const charge = asObject<NonNullable<CombatCheckpoint['charge']>>(combat.charge);
+    if (!charge || ![charge.chainAt, charge.hitUntil, charge.reloadAt].every(value => finite(value) && value >= 0) ||
+        !natural(charge.regen) || charge.regen > 8) return null;
+  }
   if (combat.calibrated !== undefined && typeof combat.calibrated !== 'boolean') return null;
   if (combat.heat !== undefined && (!finite(combat.heat) || combat.heat < 0 || combat.heat > 100)) return null;
   if (combat.armor !== undefined && (!natural(combat.armor) || combat.armor > 24)) return null;

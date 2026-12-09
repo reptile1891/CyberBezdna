@@ -1,7 +1,7 @@
 import type { Point } from './world';
 
 export const WAVE_THRESHOLDS = [27, 53, 78] as const;
-const WARNING_TIME = 1.05;
+const WARNING_TIME = 1.28;
 
 interface Warning {
   roomId: number;
@@ -36,7 +36,7 @@ export class Security {
   shot(time: number, loud: boolean) {
     if (time < this.nextNoise) return;
     this.nextNoise = time + 0.26;
-    this.add((loud ? 2.8 : 1.6) * (this.hunt ? 2 : 1));
+    this.add((loud ? 2.4 : 1.3) * (this.hunt ? 2 : 1));
   }
 
   reduce(amount: number) {

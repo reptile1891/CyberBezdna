@@ -225,7 +225,7 @@ export class Industry {
       }
       const fired = live && machine.beat === -2 - beat;
       if (ready || fired && (kind === 'steam' || kind === 'grid')) {
-        if (contains(player)) this.hooks.hurt(damage[kind]);
+        if (contains(player) && canSee(this.world, machine, player)) this.hooks.hurt(damage[kind]);
         for (const enemy of targets) {
           if (enemy.hp <= 0 || enemy.kind === 'architect' || machine.hit.has(enemy.id) || !contains(enemy)) continue;
           machine.hit.add(enemy.id);

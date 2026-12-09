@@ -1,3 +1,4 @@
+import { weaponInfo } from './gear-info';
 import { clinicCosts, consumables, implants, weapons } from '../game/catalog';
 import type { ClinicImplantId } from '../game/catalog';
 import type { MerchantOffer } from '../game/facilities';
@@ -55,7 +56,7 @@ export function merchantMarkup(state: MerchantStatus) {
         offer.kind === 'implant' ? gearIcon(`implant-${offer.id}`, true) : '';
       return `<article class="starter-card" data-stock-kind="${offer.kind}" data-stock-id="${offer.id}">
         <small class="gear-label">${icon}${item.group}</small><h3>${item.title}</h3><p>${item.description}</p>
-        ${offer.kind === 'weapon' ? `<div class="weapon-spec">Урон <b>${weapons[offer.id].damage}${weapons[offer.id].pellets > 1 ? ' × ' + weapons[offer.id].pellets : ''}</b> · Магазин <b>${weapons[offer.id].magazine}</b></div>` : ''}
+        ${offer.kind === 'weapon' ? weaponInfo(offer.id) : ''}
         ${preview ? loadPreview(state.cyber, preview) : ''}
         <button type="button" class="btn primary" data-offer="${index}" ${blocked ? 'disabled' : ''}>
           ${blocked || 'Купить'} <span>${offer.sold ? '' : offer.price + ' кр.'}</span>

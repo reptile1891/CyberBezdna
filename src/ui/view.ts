@@ -1,3 +1,4 @@
+import { weaponInfo } from './gear-info';
 import { boardOffers, campaign, conditions, contractBonus, contractStatus, contractTitle, depthOf, isCondition } from '../game/expedition';
 import type { ExpeditionPlan, ExpeditionProgress } from '../game/expedition';
 import { isBiome } from '../game/biomes';
@@ -1032,7 +1033,7 @@ export class View {
           <small class="gear-label">${gearIcon(weapon ? id as WeaponId : 'shard', true)}${weapon?.type ?? 'Пистолет и запасной ствол'}</small>
           <h3>${weapon?.name ?? 'Стандарт'}</h3>
           <p>${weapon?.description ?? '«Осколок» и один случайный ствол — «Могильщик» или «Нерв».'}</p>
-          ${weapon ? `<div class="weapon-spec">Урон <b>${weapon.damage}${weapon.pellets > 1 ? ' × ' + weapon.pellets : ''}</b> · Магазин <b>${weapon.magazine}</b></div>` : ''}
+          ${id !== 'standard' ? weaponInfo(id) : ''}
           <button class="btn ${selected ? '' : 'primary'}" data-action="starter/${id}"
             ${selected || (!unlocked && this.stats.cores < price) ? 'disabled' : ''}>${label}</button>
         </article>`;
@@ -1156,7 +1157,7 @@ export class View {
           return `<div class="starter-card ${chosen ? 'selected' : ''}">
             <button type="button" class="btn gear-label" aria-pressed="${chosen}" data-action="equip/${id}">
               ${gearIcon(id, true)}<span>${i + 1} · ${gun.name}</span></button>
-            <div class="weapon-spec">Урон <b>${gun.damage}${gun.pellets > 1 ? ' × ' + gun.pellets : ''}</b> · Магазин <b>${gun.magazine}</b></div>
+            ${weaponInfo(id, this.run?.implants)}
             <p>${gun.description}</p></div>`;
         }).join('')}</div>
         <div class="inventory-list">${[...this.run.implants].map(id => `<div><b class="gear-label" style="color:${implants[id].color}">${gearIcon(`implant-${id}`)}${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);

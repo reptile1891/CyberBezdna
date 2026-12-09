@@ -1,11 +1,11 @@
 export const zeroWeapons = {
-  omega: {name:'Омега',type:'Импульсная установка',description:'Каждый выстрел выпускает три пробивающих заряда по расходящимся линиям.',damage:36,magazine:5,reload:1.55,interval:.64,pellets:3,spread:.16,speed:684,range:335,pierce:1,bounce:0,tint:0xffe6ac},
+  omega: {name:'Омега',type:'Импульсная установка',description:'Каждый выстрел выпускает три пробивающих заряда по расходящимся линиям.',damage:36,magazine:5,reload:1.55,interval:.64,pellets:3,spread:.29,speed:684,range:335,pierce:1,bounce:0,tint:0xffe6ac},
   boundary: {name:'Предел',type:'Генератор разломов',description:'Пробив цель или встретив препятствие, заряд оставляет короткий разлом. Через мгновение он схлопывается и поражает ближайшие цели.',damage:26,magazine:7,reload:1.27,interval:.55,pellets:1,spread:.018,speed:465,range:310,pierce:0,bounce:0,tint:0xff82d7,payload:'fracture'},
-  paradoxGun: {name:'Парадокс',type:'Временной карабин',description:'Через 0,28 с повторяет выстрел с позиции твоего предыдущего выстрела из этого карабина в текущем секторе.',damage:35,magazine:10,reload:1.23,interval:.38,pellets:1,spread:.013,speed:609,range:325,pierce:0,bounce:0,tint:0xe9ccff},
-  chronos: {name:'Хронос',type:'Хронозарядник',description:'Замедляет поражённые цели и вражеские снаряды в точке удара.',damage:23,magazine:11,reload:1.20,interval:.265,pellets:1,spread:.026,speed:475,range:294,pierce:0,bounce:1,tint:0xabddff,payload:'chrono'},
-  antimatter: {name:'Антиматерия',type:'Аннигилятор',description:'При попадании вызывает до трёх последовательных взрывов по соседним целям. Взрывы сами цепь не запускают.',damage:33,magazine:5,reload:1.53,interval:.71,pellets:1,spread:.021,speed:424,range:300,pierce:0,bounce:0,tint:0xff7aaf,payload:'annihilate'},
-  absolute: {name:'Абсолют',type:'Концентрированный луч',description:'Мгновенный длинный луч. Повторное попадание лучом в ослабленную цель наносит усиленный урон.',damage:65,magazine:6,reload:1.37,interval:.48,pellets:1,spread:0,speed:900,range:410,pierce:3,bounce:0,tint:0xffebde},
-  zeroPoint: {name:'Нулевая точка',type:'Кибернетический преобразователь',description:'С нагрузкой растут пробивание и нагрев. Критическая перегрузка превращает снаряд в заряд гравитационного сжатия.',damage:39,magazine:8,reload:1.32,interval:.42,pellets:1,spread:.022,speed:586,range:332,pierce:0,bounce:0,tint:0xdfa5ff}
+  paradoxGun: {name:'Парадокс',type:'Временной карабин',description:'Через 0,28 с повторяет выстрел с позиции твоего предыдущего выстрела из этого карабина в текущем секторе.',damage:30,magazine:10,reload:1.23,interval:.38,pellets:1,spread:.013,speed:609,range:325,pierce:0,bounce:0,tint:0xe9ccff},
+  chronos: {name:'Хронос',type:'Хронозарядник',description:'Замедляет поражённые цели и вражеские снаряды в точке удара.',damage:26,magazine:11,reload:1.20,interval:.265,pellets:1,spread:.026,speed:475,range:294,pierce:0,bounce:1,tint:0xabddff,payload:'chrono'},
+  antimatter: {name:'Антиматерия',type:'Аннигилятор',description:'При попадании вызывает до трёх последовательных взрывов по соседним целям. Взрывы сами цепь не запускают.',damage:54,magazine:5,reload:1.53,interval:.64,pellets:1,spread:.021,speed:424,range:300,pierce:0,bounce:0,tint:0xff7aaf,payload:'annihilate'},
+  absolute: {name:'Абсолют',type:'Концентрированный луч',description:'Мгновенный длинный луч. Повторное попадание лучом в ослабленную цель наносит усиленный урон.',damage:55,magazine:6,reload:1.37,interval:.56,pellets:1,spread:0,speed:900,range:410,pierce:3,bounce:0,tint:0xffebde},
+  zeroPoint: {name:'Нулевая точка',type:'Кибернетический преобразователь',description:'С нагрузкой растут пробивание и нагрев. Критическая перегрузка превращает снаряд в заряд гравитационного сжатия.',damage:39,magazine:8,reload:1.32,interval:.42,pellets:1,spread:.022,speed:586,range:354,pierce:0,bounce:0,tint:0xdfa5ff}
 } as const;
 
 export const zeroImplants = {
@@ -34,7 +34,7 @@ export const zeroEnemies = {
   chronograph: {name:'Хронограф',hp:117,speed:53,range:167,windup:.74,recovery:1.66,damage:16,radius:10,tint:0xb8dbff},
   riftmaker: {name:'Разломщик',hp:135,speed:61,range:171,windup:.77,recovery:1.77,damage:22,radius:10,tint:0xff93ad},
   executor: {name:'Исполнитель',hp:106,speed:113,range:125,windup:.61,recovery:1.12,damage:24,radius:9,tint:0xffa284},
-  seraph: {name:'Серафим',hp:184,speed:49,range:184,windup:.81,recovery:1.46,damage:21,radius:13,tint:0xfff0ce},
+  seraph: {name:'Серафим',hp:184,speed:49,range:184,windup:1.05,recovery:1.46,damage:21,radius:13,tint:0xfff0ce},
   zeroSegment: {name:'Сегмент НУЛЯ',hp:112,speed:48,range:227,windup:.69,recovery:1.43,damage:18,radius:11,tint:0xd9b7ff},
-  zeroCore: {name:'НУЛЬ',hp:1710,speed:0,range:360,windup:1.07,recovery:1.46,damage:31,radius:28,tint:0xffd8f6}
+  zeroCore: {name:'НУЛЬ',hp:1440,speed:0,range:360,windup:1.07,recovery:1.68,damage:31,radius:28,tint:0xffd8f6}
 } as const;

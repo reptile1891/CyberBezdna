@@ -126,8 +126,8 @@ export class Anomalies {
 
   add(point: Point, kind: 'rift' | 'slow' | 'gravity') {
     if (this.transient.length >= 3 || blocked(this.world, point.x, point.y, 3)) return;
-    this.transient.push({ ...point, kind, radius: style[kind].radius, tell: this.time + .68,
-      end: this.time + .68 + style[kind].duration, next: Infinity, cycle: 0, closed: false });
+    this.transient.push({ ...point, kind, radius: style[kind].radius, tell: this.time + .80,
+      end: this.time + .80 + style[kind].duration, next: Infinity, cycle: 0, closed: false });
     this.hooks.sound('zero-warning');
   }
 
@@ -152,7 +152,7 @@ export class Anomalies {
         continue;
       }
       if (!zone.end && time >= zone.next) {
-        zone.tell = time + (bossPhase === 3 ? .62 : .86);
+        zone.tell = time + (bossPhase === 3 ? .75 : .90);
         zone.end = zone.tell + style[zone.kind].duration;
         zone.cycle++;
         this.hooks.sound('zero-warning');

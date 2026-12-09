@@ -17,7 +17,7 @@ export function cyberSummary(profile: CyberProfile, heat = 0) {
   return `<div class="cyber-readout" data-tier="${profile.tier}">
     <b>Нагрузка ${profile.load} / ${profile.capacity} · ${profile.title}</b>
     <span>${consequences(profile)}</span>
-    ${profile.tier ? '<span>Нагрев дополнительно замедляет восстановление ЭМИ до 40%.</span>' : ''}
+    ${profile.tier ? '<span>Нагрев дополнительно замедляет восстановление ЭМИ до 30%.</span>' : ''}
     ${compression || heat ? `<span>${compression ? 'Шина снимает ' + compression + ' ед.' : ''}
       ${compression && heat ? ' · ' : ''}${heat ? 'Текущий нагрев ' + heat + '%' : ''}</span>` : ''}
   </div>`;

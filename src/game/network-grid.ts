@@ -200,7 +200,7 @@ export class NetworkGrid {
           case 'field':
             node.expires = time + 1.6;
             this.hooks.sound('data-field');
-            if (range(node, player) < radius) this.hooks.hurt(11);
+            if (!captured && range(node, player) < radius && canSee(this.world, node, player)) this.hooks.hurt(11);
             for (const enemy of targets) if (enemy.hp > 0 && enemy.kind !== 'chorus' && range(node, enemy) < radius) {
               enemy.slowUntil = Math.max(enemy.slowUntil, time + 1.6);
               this.hooks.damage(enemy, 15);
@@ -229,7 +229,7 @@ export class NetworkGrid {
             break;
         }
       }
-      if (kind === 'field' && node.expires && range(node, player) < radius) this.hooks.damp(1.05);
+      if (kind === 'field' && node.expires && !captured && range(node, player) < radius && canSee(this.world, node, player)) this.hooks.damp(1.05);
       animate(sprite, 'data-node-' + kind, warning ? .56 : node.expires || node.next - time > spacing[kind] - .2 ? .91 : (time * .65 + node.cycle * .21) % .42);
     }
   }

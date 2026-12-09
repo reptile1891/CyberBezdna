@@ -9,6 +9,7 @@ interface Infection {
   spreads: boolean;
   acid?: number;
   spores?: boolean;
+  nanites?: boolean;
 }
 
 interface Well extends Point { left: number; radius?: number; damage?: number; pull?: number; magnetic?: boolean; horizon?: boolean; fracture?: boolean }
@@ -19,6 +20,8 @@ export interface WeaponEffectsCheckpoint {
   wells: Well[];
   plasma?: Plasma[];
 }
+
+const withNanites = (infection: Infection) => infection.nanites ?? (!infection.acid || infection.spreads);
 
 const INFECTION_TICK = 0.55;
 const WELL_DURATION = 1.05;
@@ -33,6 +36,7 @@ export class WeaponEffects {
   private readonly infections = new Map<number, Infection>();
   private readonly wells: Well[] = [];
   private readonly plasma: Plasma[] = [];
+  private readonly exposure = new WeakMap<Target, { acid: number; plasma: number }>();
 
   constructor(private readonly hooks: {
     targets: () => readonly Target[];
@@ -48,17 +52,20 @@ export class WeaponEffects {
     acidSpread: () => boolean;
   }) {}
 
-  hasInfection(enemyId: number) { return this.infections.has(enemyId); }
+  hasInfection(enemyId: number) {
+    const infection = this.infections.get(enemyId);
+    return !!infection && withNanites(infection);
+  }
 
   infect(target: Target, spreads = true, spores = false) {
     if (target.hp <= 0) return;
     const existing = this.infections.get(target.id);
-    if (existing && !spreads) return;
+    if (existing && !spreads && withNanites(existing)) return;
     this.infections.set(target.id, {
       enemyId: target.id,
       delay: existing?.delay ?? INFECTION_TICK,
       ticks: spreads ? 4 : 2,
-      spreads, acid: existing?.acid, spores: spores || existing?.spores
+      spreads, nanites: true, acid: existing?.acid, spores: spores || existing?.spores
     });
   }
 
@@ -66,18 +73,19 @@ export class WeaponEffects {
     if (target.hp <= 0) return;
     const existing = this.infections.get(target.id);
     this.infections.set(target.id, { enemyId: target.id, delay: existing?.delay ?? 0.39, ticks: 4,
-      spreads: existing?.spreads ?? false, spores: existing?.spores, acid: Math.min(3, (existing?.acid ?? 0) + 1) });
+      spreads: existing?.spreads ?? false, nanites: !!existing && withNanites(existing), spores: existing?.spores, acid: Math.min(3, (existing?.acid ?? 0) + 1) });
   }
 
   onKill(target: Target, spread = true) {
     const infection = this.infections.get(target.id);
     this.infections.delete(target.id);
     if (!spread || !infection || (!infection.spreads && !(infection.acid && this.hooks.acidSpread()))) return;
-    const neighbors = this.hooks.targets().filter(other => other.hp > 0 && !this.hasInfection(other.id))
+    const neighbors = this.hooks.targets().filter(other => other.hp > 0 &&
+      (infection.spreads ? !this.hasInfection(other.id) : !this.infections.get(other.id)?.acid))
       .map(other => ({ other, distance: Math.hypot(other.x - target.x, other.y - target.y) }))
       .filter(({ distance }) => distance <= 65 + this.hooks.modifiers().infectionReach)
       .sort((a, b) => a.distance - b.distance);
-    let remaining = Math.min(4, 2 + this.hooks.modifiers().infectionSpread);
+    let remaining = Math.min(4, (infection.spores ? 3 : 2) + this.hooks.modifiers().infectionSpread);
     for (const { other } of neighbors) {
       if (!this.hooks.visible(target, other)) continue;
       if (infection.spreads) {
@@ -111,9 +119,9 @@ export class WeaponEffects {
       const magnetic = payload === 'magnetic';
       const horizon = payload === 'horizon';
       const duration = magnetic ? .68 : horizon ? .52 : WELL_DURATION;
-      const radius = (magnetic ? 59 : horizon ? 53 : WELL_RADIUS) + mods.fieldRadius;
+      const radius = Math.min(120, (magnetic ? 59 : horizon ? 53 : WELL_RADIUS) + mods.fieldRadius);
       this.wells.push({ x: point.x, y: point.y, left: duration, radius, magnetic, horizon,
-        damage: (magnetic ? 13 : horizon ? 44 : 25) + mods.fieldDamage, pull: (magnetic ? 1.75 : horizon ? 2.6 : 1) + mods.fieldPull / 100 });
+        damage: (magnetic ? 13 : horizon ? 37 : 29) + mods.fieldDamage, pull: (magnetic ? 1.75 : horizon ? 2.6 : 1) + mods.fieldPull / 100 });
       this.hooks.field(point, radius, duration, payload);
     } else {
       if (this.plasma.length >= MAX_PLASMA) return;
@@ -134,7 +142,9 @@ export class WeaponEffects {
       if (infection.delay > 0) continue;
       infection.ticks--;
       infection.delay += INFECTION_TICK;
-      this.hooks.damage(target, infection.acid ? 4 + 4 * infection.acid + (infection.spreads ? infectionDamage : 0) : infectionDamage, 'infection');
+      const acid = infection.acid ? 4 + 4 * infection.acid : 0;
+      const nanites = withNanites(infection) ? infectionDamage : 0;
+      this.hooks.damage(target, acid + nanites, acid ? 'acid' : 'infection');
       if (infection.ticks <= 0) this.infections.delete(target.id);
     }
 
@@ -168,7 +178,13 @@ export class WeaponEffects {
         for (const target of targets) {
           if (target.hp <= 0 || Math.hypot(target.x - pool.x, target.y - pool.y) > (pool.acid ? 37 : PLASMA_RADIUS) ||
               !this.hooks.visible(pool, target)) continue;
-          this.hooks.damage(target, 6, pool.acid ? 'acid' : 'plasma');
+          const kind = pool.acid ? 'acid' : 'plasma';
+          const now = this.hooks.time();
+          const exposure = this.exposure.get(target) ?? { acid: 0, plasma: 0 };
+          if (exposure[kind] > now + .005) continue;
+          exposure[kind] = now + PLASMA_TICK;
+          this.exposure.set(target, exposure);
+          this.hooks.damage(target, pool.acid ? 5 : 6, kind);
           if (!pool.acid || pool.seeded || target.hp > 0 || !this.hooks.catalyst()) continue;
           pool.seeded = true;
           const neighbor = targets.find(other => other.hp > 0 && !this.hasInfection(other.id) &&

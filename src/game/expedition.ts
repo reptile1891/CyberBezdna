@@ -9,11 +9,11 @@ export const depthOf = (biome: BiomeId) => depths.indexOf(biome) + 1;
 
 export const conditions = {
   hunt: { name: 'Охота', risk: 'В первых двух боевых секторах ждут элитные цели. Шум быстрее вызывает подкрепления.', bonus: 3 },
-  blackout: { name: 'Энергетический кризис', risk: 'Полевой сервис работает через раз. Активный имплант восстанавливается на 45% дольше.', bonus: 2 },
+  blackout: { name: 'Энергетический кризис', risk: 'Полевой сервис работает через раз. ЭМИ восстанавливается на 40% дольше.', bonus: 3 },
   scavenged: { name: 'Разграбленные глубины', risk: 'В боевых секторах вдвое меньше аптечек, а за обычных врагов платят меньше кредитов.', bonus: 3 },
-  market: { name: 'Чёрный рынок', risk: 'Торговцы продают редкое оружие со скидкой. Импланты дороже. Ценное оружие из контейнеров приносит дополнительные кредиты.', bonus: 2 },
-  storm: { name: 'Кибернетическая буря', risk: 'Безопасный предел нагрузки снижен на 25. Перегрузочные импланты срабатывают раньше.', bonus: 3 },
-  alarm: { name: 'Аварийный протокол', risk: 'Угроза растёт при запуске реле. Прессы, споры, защитные узлы и аномалии срабатывают чаще.', bonus: 3 }
+  market: { name: 'Чёрный рынок', risk: 'Редкое оружие продаётся со скидкой. Импланты и припасы дороже. Ценное оружие из контейнеров приносит кредиты.', bonus: 2 },
+  storm: { name: 'Кибернетическая буря', risk: 'Безопасный предел нагрузки снижен на 22. Перегрузочные импланты срабатывают раньше.', bonus: 3 },
+  alarm: { name: 'Аварийный протокол', risk: 'Угроза растёт при запуске реле. Прессы, споры, защитные узлы и аномалии срабатывают чаще.', bonus: 4 }
 } as const;
 export type ConditionId = keyof typeof conditions;
 export const conditionIds = Object.keys(conditions) as ConditionId[];
@@ -32,16 +32,20 @@ export const isContractOffer = (value: unknown): value is ContractOffer => {
 const contractIds = Object.keys(contractNames) as ContractId[];
 
 export const diveKits: Record<BiomeId, { gun: WeaponId; implants: ImplantId[]; medkit: number; jammer: number }> = {
-  metro: { gun: 'grave', implants: [], medkit: 1, jammer: 0 },
-  slums: { gun: 'hornet', implants: ['arcBoots', 'coolant'], medkit: 1, jammer: 1 },
-  iron: { gun: 'rail', implants: ['arcBoots', 'coolant', 'frame'], medkit: 2, jammer: 1 },
-  rot: { gun: 'neuro', implants: ['arcBoots', 'coolant', 'mycoArmor', 'scarTissue'], medkit: 2, jammer: 1 },
-  data: { gun: 'phaser', implants: ['arcBoots', 'coolant', 'frame', 'skipFrame', 'quietKernel'], medkit: 2, jammer: 1 },
-  zero: { gun: 'chronos', implants: ['frame', 'quietKernel', 'grounding', 'slipAnchor', 'arcBoots', 'coolant'], medkit: 2, jammer: 1 }
+  metro: { gun: 'grave', implants: ['loader'], medkit: 1, jammer: 0 },
+  slums: { gun: 'hornet', implants: ['frost', 'arc', 'loader'], medkit: 1, jammer: 1 },
+  iron: { gun: 'rail', implants: ['lanceCoil', 'magneticBoot', 'forgePlate'], medkit: 2, jammer: 1 },
+  rot: { gun: 'neuro', implants: ['feeder', 'bloodMesh', 'softShell', 'brood'], medkit: 2, jammer: 1 },
+  data: { gun: 'phaser', implants: ['skipFrame', 'deadPort', 'cacheArmor', 'quietKernel'], medkit: 2, jammer: 1 },
+  zero: { gun: 'chronos', implants: ['conductor', 'inertiaLoop', 'grounding', 'slipAnchor', 'coldBus'], medkit: 2, jammer: 1 }
 };
 export const rareWeapons = {
   metro: 'collapse', slums: 'rift', iron: 'overloader', rot: 'hydra', data: 'horizon', zero: 'absolute'
 } as const satisfies Record<BiomeId, WeaponId>;
+
+export function expeditionBossReward(biome: BiomeId, dive: boolean) {
+  return dive ? [2, 2, 2, 3, 3, 4][depthOf(biome) - 1] : depthOf(biome) + 1;
+}
 const arms = {
   pistol: { title: 'Пистолеты', guns: ['shard'] },
   rifle: { title: 'Винтовки', guns: ['pulse', 'rift', 'rail', 'phaser', 'protocol'] }
@@ -59,7 +63,7 @@ export const campaign: ExpeditionPlan = { mode: 'campaign', biome: 'metro' };
 
 export const contractTitle = (offer: ContractOffer) => contractNames[offer.id];
 export const contractBonus = ({id, variant}: ContractOffer) =>
-  id === 'boss' || id === 'load' || id === 'arms' || id === 'depth' ? 3 : id === 'cargo' || id === 'events' || id === 'cores' ? 2 + variant : 2;
+  id === 'load' || id === 'arms' ? 4 : id === 'boss' || id === 'depth' ? 3 : id === 'cargo' || id === 'events' || id === 'cores' ? 2 + variant : 2;
 export const contractEnemy = (offer: ContractOffer) => targetEnemies[offer.biome][offer.variant];
 const weaponClass = (offer: ContractOffer): Arms => offer.variant ? 'rifle' : 'pistol';
 export const contractSupply = (offer: ContractOffer) => weaponClass(offer) === 'rifle' ? 'pulse' : undefined;
@@ -75,7 +79,7 @@ export function contractText(offer: ContractOffer) {
     case 'cores': return `Доставь в убежище не менее ${coreTarget(offer)} ядер данных.`;
     case 'sectors': return 'Исследуй любой необязательный сектор в стороне от пути к реле и боссу. Скрытый сектор тоже считается.';
     case 'events': return 'Разреши ' + (offer.variant ? 'два события' : 'одно событие') + ' на глубине и вернись.';
-    case 'enemy': return `Ликвидируй цель «${enemies[contractEnemy(offer)].name}» и вернись.`;
+    case 'enemy': return `Устрани цель «${enemies[contractEnemy(offer)].name}» и вернись. Подойдёт и огонь противников друг по другу.`;
     case 'boss': return `Уничтожь цель «${enemies[biome.boss].name}» и вернись.`;
     case 'depth': return `Активируй оба реле на глубине ${biome.depth} и эвакуируйся с неё.`;
     case 'load': return `Победи босса и вернись. Нагрузка за весь забег должна оставаться не выше ${loadTarget(offer)}.`;

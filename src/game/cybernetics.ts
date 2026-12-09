@@ -1,14 +1,14 @@
 import { implants } from './catalog';
 import type { ImplantId } from './catalog';
 
-export const CALIBRATION_COST = 28;
-export const CALIBRATION_CAPACITY = 12;
+export const CALIBRATION_COST = 40;
+export const CALIBRATION_CAPACITY = 15;
 
 const tiers = [
   { title: 'Стабильно', ability: 1, dash: 1, healing: 1, heat: 0 },
-  { title: 'Умеренная перегрузка', ability: 1.15, dash: 1.08, healing: 0.9, heat: 18 },
-  { title: 'Нестабильно', ability: 1.35, dash: 1.18, healing: 0.75, heat: 32 },
-  { title: 'Критическая перегрузка', ability: 1.55, dash: 1.3, healing: 0.6, heat: 50 }
+  { title: 'Умеренная перегрузка', ability: 1.10, dash: 1.04, healing: 0.95, heat: 19 },
+  { title: 'Нестабильно', ability: 1.24, dash: 1.10, healing: 0.84, heat: 33 },
+  { title: 'Критическая перегрузка', ability: 1.39, dash: 1.19, healing: 0.72, heat: 49 }
 ] as const;
 
 export function loadTier(load: number, capacity = 100): 0 | 1 | 2 | 3 {
@@ -32,9 +32,9 @@ const effects: Partial<Record<ImplantId, { base?: Boost; overloaded?: Boost }>> 
   relayCoil: { base: { chain: 1 } },
   stormLens: { overloaded: { chain: 1, chainDamage: 7 } },
   edge: { base: { dashDamage: 24, dashRange: 3 } },
-  redSheath: { overloaded: { dashDamage: 26, dashRange: 7, dashHaste: 12 } },
+  redSheath: { overloaded: { dashDamage: 26, dashRange: 7, dashHaste: 15 } },
   siphon: { base: { hitHealing: 2 } },
-  hematite: { overloaded: { killHealing: 9 } },
+  hematite: { overloaded: { killHealing: 7 } },
   brood: { base: { nanites: 1 } },
   nanospore: { base: { infectionDamage: 2 }, overloaded: { infectionDamage: 2, infectionSpread: 1 } },
   relayDrone: { base: { drones: 1 } },
@@ -64,7 +64,7 @@ const effects: Partial<Record<ImplantId, { base?: Boost; overloaded?: Boost }>> 
   grounding: { base: { capacity: 10 } },
   limitBurn: { overloaded: {} },
   blackCore: { overloaded: {} },
-  redline: { overloaded: { abilityDamage: 28, heatBonus: 8 } }
+  redline: { overloaded: { abilityDamage: 23, heatBonus: 8 } }
 };
 
 export interface CyberProfile {

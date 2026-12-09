@@ -31,6 +31,7 @@ export interface Enemy extends Target {
   expiresAt?: number;
   lastContact?: Point;
   trackUntil?: number;
+  exposedUntil?: number;
   angle: number;
   lockAt: number;
   attackPhase: number;
@@ -61,6 +62,16 @@ const lineup: EnemyId[] = ['cyborg', 'gunner', 'drone', 'sniper', 'guard', 'brut
 const reinforcementTypes: readonly (readonly EnemyId[])[] = [
   ['cyborg', 'drone'], ['gunner', 'guard'], ['brute', 'drone']
 ];
+const previousBossHealth: Partial<Record<EnemyId, number>> = {
+  warden: 780, butcher: 950, architect: 1320, matriarch: 1390, chorus: 1600, zeroCore: 1710
+};
+const aimedThreats = new Set<EnemyId>([
+  'sniper', 'runner', 'welder', 'laserDeck', 'sporebearer', 'interceptor', 'singularity', 'riftmaker', 'seraph', 'zeroSegment'
+]);
+
+export const bossExposed = (boss: Enemy, time: number) =>
+  boss.state === 'recover' && time < (boss.exposedUntil ?? 0);
+
 const eliteHealth = (base: number, elite?: boolean) => elite ? Math.ceil(base * 1.35) : base;
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -268,7 +279,7 @@ export class EnemyForce {
     return { nextId: this.nextId, sectors };
   }
 
-  restore(saved: ForceCheckpoint) {
+  restore(saved: ForceCheckpoint, oldBalance = false) {
     for (const sector of saved.sectors) {
       const room = this.metro.rooms.find(candidate => candidate.id === sector.roomId);
       if (!room || room.safe || this.sectors.has(room.id)) continue;
@@ -276,6 +287,8 @@ export class EnemyForce {
         const point = state.hp > 0 ? this.fitSpawn(state, room, state.radius) : state;
         const enemy = this.spawn(state.kind, point, room, state.elite);
         Object.assign(enemy, state, { x: point.x, y: point.y, laserEnd: { ...state.laserEnd } });
+        const previous = oldBalance ? previousBossHealth[state.kind] : undefined;
+        if (previous && enemy.hp > 0) enemy.hp = Math.max(1, Math.floor(enemy.hp * enemies[state.kind].hp / previous));
         enemy.sprite.setVisible(false).setRotation(state.angle);
         return enemy;
       });
@@ -296,16 +309,17 @@ export class EnemyForce {
   }
   get liveCount() { return this.active.reduce((count, enemy) => count + Number(enemy.hp > 0), 0); }
 
-  damage(enemy: Enemy, amount: number, time: number, knock?: Point) {
+  damage(enemy: Enemy, amount: number, time: number, knock?: Point, push = true) {
     if (enemy.hp <= 0) return 0;
-    let applied = amount;
+    const vulnerable = enemy.kind === biomes[this.metro.biome].boss && bossExposed(enemy, time);
+    let applied = vulnerable ? Math.round(amount * 1.22) : amount;
     if (this.phased(enemy, time)) return 0;
     if (enemy.kind === 'chorus' && enemy.phase === 1 && this.active.some(unit => unit.kind === 'chorusVoice' && unit.hp > 0)) {
-      applied = Math.ceil(amount * .52);
+      applied = Math.ceil(applied * .56);
     }
     if (enemy.kind === 'zeroCore') {
       const minimum = [.74, .48, .23, 0][enemy.phase] * enemies.zeroCore.hp;
-      if (enemy.phase === 1 && this.active.some(unit => unit.kind === 'zeroSegment' && unit.hp > 0)) applied = Math.ceil(amount * .18);
+      if (enemy.phase === 1 && this.active.some(unit => unit.kind === 'zeroSegment' && unit.hp > 0)) applied = Math.ceil(applied * .28);
       applied = Math.min(applied, Math.max(0, enemy.hp - Math.floor(minimum)));
     }
     if ((enemy.kind === 'zeroGuard' && !this.silenced(enemy) || enemy.kind === 'guard' || enemy.kind === 'merc' || enemy.kind === 'archivist' && !this.silenced(enemy)) &&
@@ -315,7 +329,7 @@ export class EnemyForce {
     }
     enemy.hp = Math.max(0, enemy.hp - applied);
     enemy.flashUntil = time + 0.095;
-    if (knock && enemy.kind !== biomes[this.metro.biome].boss) {
+    if (knock && push && enemy.kind !== biomes[this.metro.biome].boss) {
       const power = 88;
       const length = Math.hypot(knock.x, knock.y) || 1;
       enemy.knockX = -knock.x / length * power;
@@ -736,7 +750,7 @@ export class EnemyForce {
         const target = this.repairTarget(enemy);
         this.hooks.sound('mill-repair');
         if (target) {
-          target.hp = Math.min(eliteHealth(enemies[target.kind].hp, target.elite), target.hp + 27);
+          target.hp = Math.min(eliteHealth(enemies[target.kind].hp, target.elite), target.hp + 20);
           this.hooks.beam(enemy, target, 0x84f8d7);
           this.hooks.ring(target, 0x84f8d7, 18);
         } else this.fire(enemy, angle, def.damage, 175);
@@ -910,6 +924,8 @@ export class EnemyForce {
     if (this.active.some(enemy => enemy.hp > 0 && enemy.radius <= 8 && enemies[enemy.kind].speed)) this.flow.update(this.metro, player, time);
     if (this.active.some(enemy => enemy.hp > 0 && enemy.radius > 8 && enemies[enemy.kind].speed)) this.heavyFlow.update(this.metro, player, time);
 
+    let aimedAttacks = this.active.filter(unit => unit.hp > 0 && unit.state === 'windup' && unit.until > time && aimedThreats.has(unit.kind)).length;
+    const aimedLimit = this.metro.biome === 'metro' || this.metro.biome === 'slums' ? 1 : 2;
     for (const enemy of this.active) {
       if (enemy.state === 'dead') {
         const age = time - (enemy.visual.deathAt ?? -Infinity);
@@ -927,7 +943,7 @@ export class EnemyForce {
       const target = this.opponent(enemy, player);
       const range = distance(enemy, target);
       if (enemy.kind === 'regenerator' && time > enemy.flashUntil + 2.35) {
-        enemy.hp = Math.min(eliteHealth(def.hp, enemy.elite), enemy.hp + dt * 13);
+        enemy.hp = Math.min(eliteHealth(def.hp, enemy.elite), enemy.hp + dt * 9);
       }
       const ratio = enemy.hp / def.hp;
       const zero = Object.hasOwn(zeroEnemies, enemy.kind);
@@ -987,7 +1003,10 @@ export class EnemyForce {
         enemy.angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
         const breakerHit = enemy.kind === 'breaker' && range < 120 &&
           blocked(this.metro, enemy.x + Math.cos(enemy.angle) * 19, enemy.y + Math.sin(enemy.angle) * 19);
-        if (seen && range <= def.range || breakerHit && !this.sector?.safe && this.onScreen(enemy)) {
+        const precision = aimedThreats.has(enemy.kind);
+        if (seen && range <= def.range && (!precision || aimedAttacks < aimedLimit) ||
+            breakerHit && !this.sector?.safe && this.onScreen(enemy)) {
+          if (precision) aimedAttacks++;
           if (zero) {
             enemy.laserEnd = { x: target.x, y: target.y };
             if (enemy.kind === 'reflection') enemy.attack = this.hooks.pilotAction() === 'dash' ? 1 : 0;
@@ -997,7 +1016,7 @@ export class EnemyForce {
             }
           }
           enemy.state = 'windup';
-          enemy.until = time + def.windup * (phase ? 0.72 : 1);
+          enemy.until = time + def.windup * (phase ? 0.85 : 1);
           enemy.attackPhase = phase;
           if (enemy.kind === 'chorus' || enemy.kind === 'interceptor') enemy.laserEnd = { x: target.x, y: target.y };
           if (enemy.kind === 'chorus') this.hooks.sound('chorus-wind', 1 + phase * .11);
@@ -1016,7 +1035,7 @@ export class EnemyForce {
           if (enemy.kind === 'warden' || enemy.kind === 'butcher') this.hooks.sound('warden-charge', enemy.kind === 'butcher' ? 0.76 + phase * 0.12 : phase ? 1.24 : 1);
         } else {
           const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) *
-            (enemy.kind === 'psycho' && ratio < .45 ? 1.28 : phase ? 1 + .25 * phase : enemy.elite ? 1.12 : 1);
+            (enemy.kind === 'psycho' && ratio < .45 ? 1.28 : phase ? 1 + .21 * phase : enemy.elite ? 1.12 : 1);
           const destination = seen ? target : enemy.lastContact;
           if (speed && destination) this.chase(enemy, destination, seen, speed * dt, boss);
         }
@@ -1055,7 +1074,8 @@ export class EnemyForce {
           if (enemy.kind === 'zeroCore') {
             enemy.attack = phase === 2 ? (enemy.attack === 0 ? 2 : 0) : (enemy.attack + 1) % (phase === 3 ? 4 : 2);
           }
-          enemy.until = time + def.recovery * (enemy.kind === 'zeroCore' ? [1,.99,.87,.70][phase] : enemy.kind === 'butcher' || enemy.kind === 'architect' || enemy.kind === 'matriarch' || enemy.kind === 'chorus' ? 1 - phase * 0.18 : phase ? 0.60 : 1);
+          enemy.until = time + def.recovery * (enemy.kind === 'zeroCore' ? [1,.99,.87,.70][phase] : enemy.kind === 'butcher' || enemy.kind === 'architect' || enemy.kind === 'matriarch' || enemy.kind === 'chorus' ? 1 - phase * 0.12 : phase ? 0.77 : 1);
+          if (boss) enemy.exposedUntil = Math.min(enemy.until, time + 1.55);
         }
       }
       this.separate(enemy, dt);
