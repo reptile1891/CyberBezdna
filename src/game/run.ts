@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { EntryGuide } from './entry-guide';
+import type { EndingId } from './data/finales';
 import type { Moment } from './data/story';
 import type { Audio, Sound } from './audio';
 import { animate } from './animation';
@@ -117,7 +118,6 @@ export class Run extends Phaser.Scene implements RunView {
   private colony?: Colony;
   private network?: NetworkGrid;
   private anomalies?: Anomalies;
-  private closing?: { clock: number; reveal: () => void };
   private pilotEcho!: Phaser.GameObjects.Image;
   private markers = new Map<Loot, Phaser.GameObjects.Image>();
   private terminalMarker!: Phaser.GameObjects.Image;
@@ -218,7 +218,6 @@ export class Run extends Phaser.Scene implements RunView {
     this.walking = false;
     this.firedAt = this.hurtAt = -Infinity;
     this.death = undefined;
-    this.closing = undefined;
     this.dashAt = 0;
     this.dashDuration = 1.3;
     this.dashEnd = 0;
@@ -748,7 +747,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (!this.nearby && this.industry?.near(this.player)) return 'Отключить оборудование';
     const item = this.nearby;
     if (!item) return '';
-    if (item.kind === 'exit') return this.exitReady ? (biomes[this.metro.biome].next ? 'Выбрать маршрут' : 'Завершить экспедицию') : 'Выход заблокирован';
+    if (item.kind === 'exit') return this.exitReady ? (biomes[this.metro.biome].next ? 'Выбрать маршрут' : 'Открыть ручное управление') : 'Выход заблокирован';
     if (item.kind === 'relay') return item.room?.cleared ? 'Активировать реле' : 'Реле под охраной';
     if (item.kind === 'gate') return 'Вскрыть скрытую дверь';
     if (item.kind === 'evac') return 'Эвакуация';
@@ -806,10 +805,19 @@ export class Run extends Phaser.Scene implements RunView {
       this.options.view.confirmEvacuation(() => this.finish('evacuation'));
     } else if (loot.kind === 'exit') {
       if (this.exitReady) {
-        const airlock = this.story('airlock', false);
         const next = biomes[this.metro.biome].next;
-        if (next) this.options.view.chooseDescent(biomes[next].name, () => this.finish('evacuation'), () => this.descend(next), airlock);
-        else this.finish('victory');
+        if (next) {
+          const airlock = this.story('airlock', false);
+          this.options.view.chooseDescent(biomes[next].name, () => this.finish('evacuation'), () => this.descend(next), airlock);
+        } else if (this.room === this.metro.boss && this.room.cleared && !this.projectiles.hasHostile &&
+          !this.force.active.some(enemy => enemy.hp > 0 && DISTANCE(enemy, this.player) < 150 &&
+            canSee(this.metro, this.player, enemy))) {
+          this.options.view.discoverStory('zero.victory');
+          this.story('airlock', false);
+          this.options.view.openFinale(id => this.finish('victory', id));
+        } else {
+          this.options.view.notice('Открой управление, когда сектор затихнет.');
+        }
       } else this.options.view.notice(this.bossDown ? 'Активируй оба реле доступа' : 'Отключи ' + enemies[biomes[this.metro.biome].boss].name);
     } else if (!loot.room?.cleared) {
       this.options.view.notice('Устрани угрозу в секторе');
@@ -1248,7 +1256,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.scene.restart({ ...this.options, biome, carry, checkpoint: undefined });
   }
 
-  private finish(outcome: RunOutcome) {
+  private finish(outcome: RunOutcome, finale?: EndingId) {
     if (this.ended) return;
     this.ended = true;
     this.options.audio.scene('menu');
@@ -1259,17 +1267,11 @@ export class Run extends Phaser.Scene implements RunView {
       this.aimMark.clear();
       this.heldWeapon.setVisible(false);
       this.options.view.resultScreen(outcome, reveal => { this.death = { clock: 0, reveal }; });
-    } else if (outcome === 'victory' && this.metro.biome === 'zero') {
+    } else if (finale) {
       this.options.controls.enable(false);
       this.aimMark.clear();
-      this.heldWeapon.setVisible(false);
       this.options.audio.play('zero-return');
-      this.options.view.resultScreen(outcome, reveal => {
-        this.closing = { clock: 0, reveal };
-        this.options.view.notice('ОБРАТНЫЙ КАНАЛ · СВЯЗЬ ВОССТАНОВЛЕНА', 2200);
-        this.fx.ring(this.player, 0xf3cbff, 81);
-        this.cameras.main.fadeOut(1400, 9, 7, 24);
-      });
+      this.options.view.resultScreen(outcome, undefined, finale);
     } else {
       this.options.view.resultScreen(outcome);
     }
@@ -1502,14 +1504,6 @@ export class Run extends Phaser.Scene implements RunView {
     const dt = Math.min(delta / 1000, 0.033);
     if (this.ended) {
       this.animateDeath(dt);
-      if (this.closing) {
-        this.closing.clock += dt;
-        this.fx.update(dt);
-        if (this.closing.clock >= 1.45) {
-          this.closing.reveal();
-          this.closing = undefined;
-        }
-      }
       return;
     }
     this.elapsed += dt;

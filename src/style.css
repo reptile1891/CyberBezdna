@@ -708,3 +708,56 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
   .opening-caption { bottom: max(16vh,95px); }
   .opening-title { bottom: 20vh; }
 }
+
+/* The final channel uses the same modal pause as the other expedition scenes. */
+.modal[data-panel="finale"] {
+  width: min(100%, 1040px);
+  background: linear-gradient(153deg,#16263a,#0c1521 63%,#0d101d);
+  border-top-color: #9ee5e8;
+}
+.core-dialogue { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: .8rem 1.15rem; align-items: center; }
+.core-dialogue header, .core-actions { grid-column: 1 / -1; }
+.core-portrait { position: relative; margin: 0; overflow: hidden; aspect-ratio: 16 / 9; background: #0a111d; border: 1px solid #405669; }
+.core-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.core-portrait::after { content: ''; pointer-events: none; position: absolute; inset: 0; background: radial-gradient(ellipse at 42% 52%,transparent 42%,#08101b73); }
+.core-portrait.is-signal { border-color: #9aced6; }
+.core-transcript { min-width: 0; min-height: 120px; padding: 1rem; border-left: 2px solid #8cc5cc; background: #102130; }
+.core-transcript small { color: #a7e4ea; font: 700 12px/1.2 var(--mono); letter-spacing: .12em; }
+.modal .core-transcript p { margin: .55rem 0 0; color: #eef4f7; font-size: clamp(14px,2vw,21px); line-height: 1.46; }
+.core-actions { justify-content: flex-end; }
+.core-choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .65rem; }
+.core-choice { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: .8rem; border: 1px solid #446071; background: #131f2e; }
+.core-choice h3, .ending-library h3 { margin: 0 0 .45rem; color: #effbfb; font-size: clamp(16px,2.1vw,22px); }
+.core-choice .btn { flex: 0 0 auto; margin-top: auto; }
+.modal .core-action { color: #cce5e9; font-weight: 700; }
+.modal .core-cost { color: #efcfaf; }
+.core-preview { max-width: 700px; padding: .72rem .85rem; color: #a7dae3; border-left: 2px solid #7bb6c3; background: #111f2b; }
+.core-preview summary { cursor: pointer; }
+.core-preview p { margin: .45rem 0 .2rem; }
+.ending-library { display: grid; gap: .65rem; }
+.ending-library article { display: flex; align-items: center; justify-content: space-between; gap: .75rem; background: #141d2e; border: 1px solid #385366; padding: .75rem .85rem; }
+.ending-library h3 { margin: 0; }
+.modal .storage-warning { color: #f0c99a; }
+.story-epilogue .opening-rain { display: none; }
+.story-epilogue .opening-frame::after { background: linear-gradient(0deg,#060910 0,rgba(6,9,16,.91) 12%,transparent 46%); }
+.story-epilogue .opening-caption { max-width: 750px; }
+.opening-end-credits { background: radial-gradient(ellipse at 50% 42%,#172b3a,#070d17 65%); }
+.opening-credits { position: absolute; inset-inline: max(8%,18px); top: 50%; z-index: 2; transform: translateY(-55%);
+  color: #bad1dc; text-align: center; font-size: clamp(12px,2vw,18px); line-height: 1.42; }
+.opening-credits h2 { color: #ecf8f9; font-size: clamp(33px,8vw,95px); font-style: italic; letter-spacing: -.075em; margin: 0 0 .75rem; }
+.opening-credits p { margin: .64rem 0; }
+@media (max-width: 650px) {
+  .core-choices { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .core-transcript { min-height: 0; padding: .65rem; }
+  .core-dialogue { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .5rem; }
+  .core-choice { padding: .55rem; }
+  .core-choice p { margin: .2rem 0 .45rem; font-size: 11px; line-height: 1.3; }
+  .core-actions .btn { min-height: 36px; }
+  .opening-credits h2 { font-size: clamp(33px,11vh,68px); }
+}
+@media (max-width: 540px) and (orientation: portrait) {
+  .core-dialogue { grid-template-columns: minmax(0,1fr); }
+  .core-portrait { max-height: 31vh; }
+}

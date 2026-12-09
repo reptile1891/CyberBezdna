@@ -9,8 +9,10 @@ import { chapters, isStoryId, storyBeats } from '../game/data/story';
 import type { StoryId, StoryLine } from '../game/data/story';
 import { readEntryMarkup } from './story-state';
 import type { StoryFlag } from './story-state';
-import { finales, provisionalFinale } from '../game/data/finales';
-import type { FinaleId } from '../game/data/finales';
+import { endings, finales, isEndingId } from '../game/data/finales';
+import type { EndingId } from '../game/data/finales';
+import { FinaleScene } from './finale';
+import { showEpilogue, coreArt } from './epilogues';
 import { defaultLanguage } from './sign-text';
 import { biomes } from '../game/biomes';
 import type { Mix } from '../game/audio';
@@ -40,7 +42,7 @@ export interface Hud {
   objective: string; interaction: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'result';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result';
 
 export interface RunView {
   expeditionId: string;
@@ -100,7 +102,8 @@ export class View {
   private launch = (_seed?: number, _checkpoint?: RunCheckpoint) => {};
   private leave = () => {};
   private safeSeed?: number;
-  private openingAudio = (_active: boolean) => {};
+  private openingAudio = (_active: boolean, _liveRun?: boolean) => {};
+  private finaleScene?: FinaleScene;
   private requestingGuide = false;
   private dismissingGuide = false;
   private dialogueEnd?: (read: boolean) => void;
@@ -220,7 +223,7 @@ export class View {
   }
 
   bind(launch: (seed?: number, checkpoint?: RunCheckpoint) => void, leave: () => void, command: (command: Command) => void,
-    setMix: (settings: Mix) => void, openingAudio: (active: boolean) => void) {
+    setMix: (settings: Mix) => void, openingAudio: (active: boolean, liveRun?: boolean) => void) {
     this.launch = launch;
     this.leave = leave;
     this.openingAudio = openingAudio;
@@ -235,6 +238,13 @@ export class View {
           else this.startNew();
           break;
         case 'opening': this.playOpening(false); break;
+        case 'endings':
+          this.refreshProfile();
+          this.show('endings');
+          break;
+        case 'confirm-line':
+          if (this.panel === 'new-line' && !this.stats.activeRun) this.launch();
+          break;
         case 'guide': {
           this.requestingGuide = true;
           this.dismissingGuide = false;
@@ -280,7 +290,8 @@ export class View {
           if (this.stats.activeRun) {
             this.leave();
             this.show('replace-run');
-          } else this.launch();
+          } else if (this.stats.nextLine) this.show('new-line');
+          else this.launch();
           break;
         case 'menu': this.leave(); break;
         case 'shelter':
@@ -292,7 +303,12 @@ export class View {
         case 'close': this.close(); break;
         default: {
           const [action, choice] = element.dataset.action?.split('/') ?? [];
-          if (action === 'talk' && this.panel === 'shelter' && isCrewId(choice)) {
+          if (action === 'epilogue' && isEndingId(choice) && this.stats.endings.includes(choice)) {
+            const panel = this.panel;
+            this.playFinale(choice, () => {
+              if (panel === 'history' || panel === 'endings') this.show(panel);
+            });
+          } else if (action === 'talk' && this.panel === 'shelter' && isCrewId(choice)) {
             const lines = shelterTalk(choice, this.stats.story.discovered, this.stats.history[0]?.outcome);
             this.converse(crew[choice].name, lines, () => this.show('shelter'), choice);
           } else if (action === 'starter' && this.panel === 'shelter' && (choice === 'standard' || isUnlockableStarter(choice))) {
@@ -335,6 +351,7 @@ export class View {
   }
 
   private startNew() {
+    if (this.stats.nextLine && !this.stats.activeRun) { this.show('new-line'); return; }
     if (!this.stats.story.flags.includes('intro') && this.stats.runs === 0 && !this.stats.activeRun &&
       this.stats.cores === 0 && !this.stats.records.length && !this.stats.history.length && !this.stats.unlockedStarters.length) {
       this.playOpening(true);
@@ -390,7 +407,8 @@ export class View {
     this.menu.querySelector<HTMLElement>('[data-action="continue"]')!.hidden = !hasSave;
     start.classList.toggle('primary', !hasSave);
     start.classList.toggle('start-secondary', hasSave);
-    start.querySelector('span')!.textContent = hasSave ? 'Начать новую экспедицию' : text.start;
+    start.querySelector('span')!.textContent = hasSave ? 'Начать новую экспедицию' :
+      this.stats.nextLine ? 'Новая линия экспедиции' : text.start;
   }
 
   begin(run: RunView, resumed: boolean) {
@@ -418,6 +436,7 @@ export class View {
           latest.history = [abandoned, ...latest.history].slice(0, HISTORY_LIMIT);
         }
         latest.runs++;
+        latest.nextLine = false;
         latest.activeRun = current;
       });
     }
@@ -543,14 +562,44 @@ export class View {
     this.fillStats();
   }
 
-  private record(outcome: RunOutcome, finale?: FinaleId) {
+  openFinale(confirm: (id: EndingId) => void) {
+    if (!this.run || this.panel || this.result) return;
+    this.radio.clear();
+    this.offerRecap();
+    this.clearNotice();
+    this.openingAudio(true);
+    const knowsCore = this.stats.story.read.includes('zero.victory');
+    const knowsDiver = this.stats.story.read.includes('data.victory');
+    this.finaleScene = new FinaleScene({
+      art: coreArt, knowsCore, knowsDiver,
+      show: markup => { this.open('finale', markup); return this.modal; },
+      close: () => {
+        this.finaleScene = undefined;
+        this.openingAudio(false, true);
+        this.hidePanel();
+      },
+      confirm: id => {
+        this.finaleScene = undefined;
+        confirm(id);
+      }
+    });
+  }
+
+  private playFinale(id: EndingId, close: () => void) {
+    this.openingAudio(true);
+    showEpilogue(this.root, this.settings, id, () => {
+      this.openingAudio(false);
+      close();
+    });
+  }
+
+  private record(outcome: RunOutcome, finale?: EndingId) {
     const run = this.run;
-    if (!run) return 0;
-    let secured = 0;
-    updateStats(this.stats, latest => {
+    if (!run) return;
+    const { value, saved } = updateStats(this.stats, latest => {
       if (latest.activeRun?.id !== run.expeditionId ||
           (latest.activeRun.biome ?? 'metro') !== run.metro.biome || latest.activeRun.elapsed > run.elapsed) return;
-      if (outcome === 'victory' || outcome === 'evacuation') secured = run.cores;
+      const secured = outcome === 'victory' || outcome === 'evacuation' ? run.cores : 0;
       latest.cores += secured;
       latest.kills += run.kills;
       if (outcome === 'victory') {
@@ -558,14 +607,19 @@ export class View {
         if (!latest.best || run.elapsed < latest.best) latest.best = run.elapsed;
       }
       if (outcome === 'evacuation') latest.evacuations++;
+      if (finale) {
+        if (!latest.endings.includes(finale)) latest.endings.push(finale);
+        latest.nextLine = true;
+      }
       const record: RunRecord = {
         id: run.expeditionId, seed: run.seed, biome: run.metro.biome, elapsed: run.elapsed, kills: run.kills, secured,
         outcome, finishedAt: Date.now(), finale
       };
       latest.history = [record, ...latest.history].slice(0, HISTORY_LIMIT);
       latest.activeRun = null;
+      return record;
     });
-    return secured;
+    return value && { saved, secured: value.secured };
   }
 
   chooseDescent(next: string, evacuate: () => void, descend: () => void, exchange?: StoryId) {
@@ -604,14 +658,20 @@ export class View {
     this.modal.querySelector('[data-evacuate]')!.addEventListener('click', evacuate, { once: true });
   }
 
-  resultScreen(outcome: RunOutcome, beforeReveal?: (reveal: () => void) => void) {
+  resultScreen(outcome: RunOutcome, beforeReveal?: (reveal: () => void) => void, finale?: EndingId) {
     if (!this.run || this.result) return;
     const run = this.run;
     this.result = true;
     this.radio.clear();
     this.offerRecap();
-    const finale = outcome === 'victory' && run.metro.biome === 'zero' ? provisionalFinale : undefined;
-    const secured = this.record(outcome, finale);
+    const receipt = this.record(outcome, finale);
+    if (finale && !receipt) {
+      this.open('result', `<h2>Состояние экспедиции изменилось</h2>
+        <p>Проверь журнал экспедиций и активное сохранение.</p>
+        <div class="dialog-actions">${button('В меню', 'menu', 'primary')}</div>`);
+      return;
+    }
+    const secured = receipt?.secured ?? 0;
     const { elapsed, credits, kills, cores, seed } = this.run;
     const messages = {
       victory: run.metro.biome === 'data'
@@ -627,17 +687,24 @@ export class View {
     const markup = `
       <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : finale ? 'ГЛУБИНА −06 · ВОЗВРАЩЕНИЕ' : 'СИГНАЛ СТАБИЛЕН'}</div>
       <h2>${title}</h2><p>${description}</p>
+      ${receipt?.saved === false ? '<p class="storage-warning" role="status">Браузер не записал результат. В этой вкладке он доступен до её закрытия.</p>' : ''}
       <div class="result-grid">
         <span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span>
-        <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
+        <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : receipt?.saved === false ? 'ЯДЕР В ЭТОЙ ВКЛАДКЕ' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
       <p class="seed">SEED ${seed}${outcome === 'victory' && !finale ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
       <div class="dialog-actions">
-        ${button(text.restart + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
+        ${button((this.stats.nextLine ? 'Новая линия экспедиции' : text.restart) + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
       </div>
     `;
     const reveal = () => { if (this.run === run && this.result) this.open('result', markup); };
-    if (beforeReveal) beforeReveal(reveal);
+    if (finale && receipt?.saved === false) {
+      this.open('result', `<h2>Браузер не записал результат</h2>
+        <p>Решение и награда сейчас доступны только в этой вкладке.</p>
+        <div class="dialog-actions"><button type="button" class="btn primary" data-watch-unsaved>Смотреть эпилог</button></div>`);
+      this.modal.querySelector('[data-watch-unsaved]')!.addEventListener('click', () => this.playFinale(finale, reveal), { once: true });
+    } else if (finale) this.playFinale(finale, reveal);
+    else if (beforeReveal) beforeReveal(reveal);
     else reveal();
   }
 
@@ -893,7 +960,7 @@ export class View {
       this.open(panel, `<div class="shelter-header">
         <h2>Архив записей</h2><div class="shelter-balance">НАЙДЕНО <strong>${owned.length} / ${Object.keys(records).length}</strong></div>
         </div>
-        <div class="dialog-actions">${button('История', 'story')}${button('Назад в убежище', 'shelter', 'quiet')}</div>
+        <div class="dialog-actions">${button('История', 'story')}${this.stats.endings.length ? button('Концовки', 'endings') : ''}${button('Назад в убежище', 'shelter', 'quiet')}</div>
         ${entries ? '<div class="record-list">' + entries + '</div>' : '<p>Здесь появятся записи, найденные в экспедициях.</p>'}`);
     } else if (panel === 'story') {
       const owned = this.stats.story.discovered;
@@ -913,13 +980,23 @@ export class View {
       }
     } else if (panel === 'history') {
       const rows = this.stats.history.map(entry => `<li>
-        <div><strong>${outcomeTitle[entry.outcome]}</strong><small>${dateFormat.format(entry.finishedAt)}</small></div>
+        <div><strong>${outcomeTitle[entry.outcome]}</strong><small>${dateFormat.format(entry.finishedAt)}</small>
+        ${entry.finale ? `<small>${finales[entry.finale].title}</small>` : ''}</div>
         <span>${timeString(entry.elapsed)}</span><span>ЦЕЛИ <b>${entry.kills}</b></span>
         <span>ЯДРА <b>${entry.secured}</b></span><small>${biomes[entry.biome ?? 'metro'].depth} · SEED ${entry.seed}</small>
       </li>`).join('');
       this.open(panel, `<h2>Журнал экспедиций</h2>
         ${rows ? '<ul class="run-history">' + rows + '</ul>' : '<p>Здесь появятся итоги завершённых экспедиций.</p>'}
-        ${close}`);
+        <div class="dialog-actions">${this.stats.endings.length ? button('Концовки', 'endings') : ''}${close}</div>`);
+    } else if (panel === 'endings') {
+      this.open(panel, `<h2>Полученные концовки</h2><div class="ending-library">
+        ${this.stats.endings.map(id => `<article><h3>${endings[id].title}</h3>
+          ${button('Смотреть эпилог', 'epilogue/' + id)}</article>`).join('')}
+        </div><div class="dialog-actions">${button('К журналу экспедиций', 'history', 'quiet')}${close}</div>`);
+    } else if (panel === 'new-line') {
+      this.open(panel, `<div class="dialog-kicker">ТЕРМИНАЛ ДАЙВЕРА</div><h2>Новая линия экспедиции</h2>
+        <p>Следующий спуск начнёт новую линию событий до решения у ядра. Выбранный финал останется в журнале. Ядра, арсенал и найденные записи будут доступны.</p>
+        <div class="dialog-actions">${button('Начать спуск', 'confirm-line', 'primary')}${close}</div>`);
     } else if (panel === 'replace-run') {
       this.open(panel, `<h2>Начать новую экспедицию?</h2>
         <p>Текущий забег завершится. Его оружие, импланты и ядра из сумки останутся в метро.</p>
@@ -988,6 +1065,7 @@ export class View {
   }
 
   private close() {
+    if (this.panel === 'finale' && this.finaleScene) { this.finaleScene.back(); return; }
     if (this.panel === 'dialogue' && this.dialogueEnd) {
       this.dialogueEnd(false);
       return;
