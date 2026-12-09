@@ -15,6 +15,12 @@
   <main id="app">
     <div id="game" aria-label="Игровое поле"></div>
     <div id="ui"></div>
+    <dialog class="rotate" aria-labelledby="rotate-title" aria-describedby="rotate-help">
+      <span aria-hidden="true">↻</span>
+      <strong id="rotate-title">NEON DIVE</strong>
+      <p id="rotate-help">Поверни телефон горизонтально.</p>
+      <button type="button" class="btn primary" hidden>Открыть на весь экран</button>
+    </dialog>
   </main>
   <script type="module" src="/src/main.ts"></script>
 </body>

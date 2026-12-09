@@ -1,4 +1,5 @@
 import type { Settings } from './storage';
+import { portraitPhone } from './mobile';
 
 export type Shot = {
   start: number;
@@ -127,7 +128,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
   function playback() {
     cancelAnimationFrame(raf);
     last = 0;
-    const stopped = manual || document.hidden;
+    const stopped = manual || document.hidden || portraitPhone.matches;
     frame.classList.toggle('opening-paused', stopped);
     pause.textContent = stopped ? 'Продолжить' : 'Пауза';
     if (stopped) media.pause();
@@ -159,6 +160,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
   }, options);
   media.addEventListener('loadedmetadata', syncScore, options);
   document.addEventListener('visibilitychange', playback, options);
+  portraitPhone.addEventListener('change', playback, options);
   window.addEventListener('pagehide', () => finish(false), options);
   // Start loading the six small stills only when the viewer opens.
   for (const shot of shots) {

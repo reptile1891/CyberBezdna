@@ -6,8 +6,61 @@ export const metroPilotRequested = query.get('art') === 'metro';
 export const worldArtRequested = query.get('art') === 'world';
 export const classicArtRequested = query.get('art') === 'classic';
 
+const phone = matchMedia('(pointer: coarse)');
+export const portraitPhone = matchMedia('(pointer: coarse) and (orientation: portrait)');
+
+async function lockLandscape() {
+  const orientation = screen.orientation as (ScreenOrientation & {
+    lock?: (orientation: 'landscape') => Promise<void>;
+  }) | undefined;
+  try { await orientation?.lock?.('landscape'); }
+  catch { /* The phone can still be rotated by hand. */ }
+}
+
+export function setupMobilePresentation(app: HTMLElement) {
+  const gate = app.querySelector<HTMLDialogElement>('.rotate')!;
+  const button = gate.querySelector('button')!;
+  const help = gate.querySelector('p')!;
+  const installed = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone;
+  let attempted = false;
+
+  const syncGate = () => {
+    button.hidden = !!document.fullscreenElement || !!installed || !document.fullscreenEnabled;
+    help.textContent = document.fullscreenEnabled || installed
+      ? 'Поверни телефон горизонтально.'
+      : 'Поверни телефон горизонтально. Чтобы скрыть панели браузера, добавь игру на главный экран.';
+    if (portraitPhone.matches && !gate.open) gate.showModal();
+    if (!portraitPhone.matches && gate.open) gate.close();
+  };
+
+  async function enterFullscreen() {
+    try { await app.requestFullscreen({ navigationUI: 'hide' }); }
+    catch { return false; }
+    if (phone.matches) await lockLandscape();
+    return true;
+  }
+
+  gate.addEventListener('cancel', event => event.preventDefault());
+  portraitPhone.addEventListener('change', syncGate);
+  document.addEventListener('fullscreenchange', syncGate);
+  app.addEventListener('click', event => {
+    if (!event.isTrusted || !phone.matches) return;
+    if (attempted && event.target !== button) return;
+    attempted = true;
+    if (!installed && !document.fullscreenElement && document.fullscreenEnabled) void enterFullscreen();
+    else void lockLandscape();
+  }, true);
+  syncGate();
+
+  return async () => {
+    if (!document.fullscreenElement) return !!document.fullscreenEnabled && await enterFullscreen();
+    try { await document.exitFullscreen(); return true; }
+    catch { return false; }
+  };
+}
+
 export class MobileDisplay {
-  private readonly phone = matchMedia('(pointer: coarse)');
   private portraitGame = false;
   private pilot = false;
   private readonly fit: () => void;
@@ -15,20 +68,20 @@ export class MobileDisplay {
   private canvas: HTMLCanvasElement;
   cameraZoom = 1;
 
-  constructor(private readonly app: HTMLElement, canvas: HTMLCanvasElement,
+  constructor(app: HTMLElement, canvas: HTMLCanvasElement,
     resize: (width: number, height: number) => void, resetInput: () => void) {
     this.canvas = canvas;
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = app;
       if (!width || !height) return;
-      const portrait = this.phone.matches && height > width;
+      const portrait = portraitPhone.matches;
       if (portrait && !this.portraitGame) resetInput();
       this.portraitGame = portrait;
       app.classList.toggle('rotate-required', portrait);
 
       const dpr = devicePixelRatio || 1;
       if (this.pilot) {
-        const worldHeight = query.get('view') === 'classic' ? WORLD_HEIGHT : this.phone.matches ? 286 : 296;
+        const worldHeight = query.get('view') === 'classic' ? WORLD_HEIGHT : phone.matches ? 286 : 296;
         const renderHeight = Math.min(worldHeight * 2, Math.round(height * dpr));
         const renderWidth = Math.max(1, Math.round(renderHeight * width / height));
         this.cameraZoom = renderHeight / worldHeight;
@@ -59,7 +112,8 @@ export class MobileDisplay {
     document.addEventListener('fullscreenchange', () => { fit(); resetInput(); });
     window.visualViewport?.addEventListener('resize', fit);
     window.visualViewport?.addEventListener('scroll', () => { this.bounds = canvas.getBoundingClientRect(); });
-    this.phone.addEventListener('change', fit);
+    phone.addEventListener('change', fit);
+    portraitPhone.addEventListener('change', fit);
     let density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
     const refreshDensity = () => {
       density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
@@ -76,41 +130,11 @@ export class MobileDisplay {
       y: (point.y - rect.top) * this.canvas.height / Math.max(1, rect.height) };
   }
 
-  async fullscreen() {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else if (document.fullscreenEnabled) await this.app.requestFullscreen({ navigationUI: 'hide' });
-      else return false;
-      return true;
-    } catch { return false; }
-  }
-
   get waitingForLandscape() { return this.portraitGame; }
 
   useMetroPilot(active: boolean) {
     if (this.pilot === active) return;
     this.pilot = active;
     this.fit();
-  }
-
-  async enter() {
-    if (!this.phone.matches) return;
-    if (!document.fullscreenElement && document.fullscreenEnabled && this.app.requestFullscreen) {
-      try {
-        await this.app.requestFullscreen({ navigationUI: 'hide' });
-      } catch {
-        // The layout also works in a regular browser tab.
-      }
-    }
-
-    // Browsers generally permit orientation lock only in fullscreen or an installed web app.
-    const orientation = screen.orientation as (ScreenOrientation & {
-      lock?: (orientation: 'landscape') => Promise<void>;
-    }) | undefined;
-    try {
-      await orientation?.lock?.('landscape');
-    } catch {
-      // The rotate overlay handles browsers that require manual rotation.
-    }
   }
 }

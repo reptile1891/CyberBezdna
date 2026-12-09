@@ -7,9 +7,10 @@ import type { Command } from './game/controls';
 import { Run } from './game/run';
 import { newSeed } from './game/world';
 import { View } from './ui/view';
-import { MobileDisplay } from './ui/mobile';
+import { MobileDisplay, setupMobilePresentation } from './ui/mobile';
 
 const app = document.querySelector<HTMLElement>('#app')!;
+const fullscreen = setupMobilePresentation(app);
 const view = new View(document.querySelector<HTMLElement>('#ui')!);
 const audio = new Audio();
 audio.setMix(view.settings);
@@ -50,7 +51,6 @@ view.bind((seed, checkpoint, plan) => {
     view.showMenu();
     game.scene.stop('run');
   }
-  void mobile.enter();
   game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, plan, view, controls, audio, mobile });
 }, () => {
   view.showMenu();
@@ -61,7 +61,7 @@ view.bind((seed, checkpoint, plan) => {
 }, command, settings => audio.setMix(settings), (active, liveRun) => {
   if (active) audio.scene();
   else if (!liveRun) audio.scene('menu');
-}, () => controls.applyBindings(), () => mobile?.fullscreen() ?? Promise.resolve(false));
+}, () => controls.applyBindings(), fullscreen);
 
 app.addEventListener('pointerdown', event => { if (event.isTrusted && event.pointerType === 'mouse') audio.unlock(); });
 app.addEventListener('pointerup', event => { if (event.isTrusted && event.pointerType !== 'mouse') audio.unlock(); });

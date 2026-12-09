@@ -233,7 +233,6 @@ export class View {
       </section>
       <section class="modal-layer" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title"></div></section>
       <p class="storage-banner" data-storage-banner role="status" hidden></p>
-      <div class="rotate"><span>↻</span><strong>Поверни устройство</strong><small>Экспедиция продолжится в альбомном режиме.</small></div>
     `;
     this.menu = root.querySelector('#menu')!;
     this.hud = root.querySelector('#hud')!;
