@@ -48,6 +48,9 @@ const musicTracks = { menu, explore, combat, boss,
 const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'slum-air': slumAir, 'rot-air': rotAir, 'data-air': dataAir, 'zero-air': zeroAir };
 export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60 };
 const VOICE_LIMIT = 12;
+const pitchedEffects = new Set<Sound>(['hit-chassis', 'hit-flesh', 'hit-phase', 'armor-chip', 'wall',
+  'enemy-carbine', 'enemy-shotgun', 'enemy-turret', 'enemy-lunge', 'enemy-rotor', 'swap-weapon']);
+const pitchVariants = [1, .94, 1.07, .97, 1.04];
 
 interface Loop {
   track: Track;
@@ -82,6 +85,7 @@ export class Audio {
   private readonly loading = new Map<Track, Promise<AudioBuffer | undefined>>();
   private readonly voices = new Map<AudioBufferSourceNode, number>();
   private readonly last = new Map<Sound, number>();
+  private readonly pitches = new Map<Sound, number>();
 
   unlock() {
     if (this.hidden) return;
@@ -196,6 +200,11 @@ export class Audio {
     this.last.set(sound, now);
     const voice = ctx.createBufferSource();
     voice.buffer = this.bank;
+    if (pitchedEffects.has(sound)) {
+      const variant = this.pitches.get(sound) ?? 0;
+      this.pitches.set(sound, (variant + 1) % pitchVariants.length);
+      rate *= pitchVariants[variant];
+    }
     voice.playbackRate.value = rate;
     const gain = volume === 1 ? undefined : ctx.createGain();
     const stereo = pan && typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : undefined;

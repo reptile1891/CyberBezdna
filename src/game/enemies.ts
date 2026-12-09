@@ -22,7 +22,7 @@ export interface Enemy extends Target {
   elite?: boolean;
   room: Room;
   sprite: Phaser.GameObjects.Image;
-  visual: { strikeAt: number; strike: number; phaseAt: number; stride: number; moving: boolean; deathAt?: number; guardAt?: number };
+  visual: { strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; moving: boolean; deathAt?: number; guardAt?: number };
   state: State;
   until: number;
   phase: number;
@@ -100,6 +100,13 @@ const containsArc = (source: Enemy, target: Point, length: number, width: number
 };
 
 const wardenAttacks = ['', 'laser-', 'drone-'];
+const metroAnchors: Partial<Record<EnemyId, readonly [number, number]>> = {
+  cyborg: [.30, .52], sniper: [.26, .62], warden: [.40, .50]
+};
+const shotSounds = {
+  gunner: 'enemy-carbine', guard: 'enemy-carbine', brute: 'enemy-cannon',
+  bandit: 'enemy-shotgun', merc: 'enemy-cannon', turret: 'enemy-turret'
+} as const satisfies Partial<Record<EnemyId, Sound>>;
 const wardenFan = [
   [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54],
   [-0.88, -0.704, -0.528, -0.352, -0.176, 0, 0.176, 0.352, 0.528, 0.704, 0.88]
@@ -137,6 +144,7 @@ export class EnemyForce {
     rivalHit: (target: Target, amount: number) => void;
     infected: (enemyId: number) => boolean;
     beam: (a: Point, b: Point, tint: number) => void;
+    hostileRay: (a: Point, b: Point, width: number) => void;
     ring: (a: Point, tint: number, radius: number) => void;
     muzzle: (point: Point, angle: number, heavy: boolean) => void;
     sound: (sound: Sound, rate: number, at: Point) => void;
@@ -256,9 +264,11 @@ export class EnemyForce {
     const sprite = this.scene.add.image(point.x, point.y,
       detailed ? 'metro-pilot-actors' : Object.hasOwn(zeroEnemies, kind) ? 'zero-actors' : Object.hasOwn(dataEnemies, kind) ? 'data-actors' : Object.hasOwn(rotEnemies, kind) ? 'rot-actors' : Object.hasOwn(ironEnemies, kind) ? 'iron-actors' : this.scene.textures.get('actors').has(kind) ? 'actors' : 'slum-actors', kind)
       .setDepth(10).setAlpha(0).setVisible(false).setScale(detailed ? .5 : 1);
+    const anchor = detailed && metroAnchors[kind];
+    if (anchor) sprite.setOrigin(...anchor);
     const enemy: Enemy = {
       id: this.nextId++, kind, room, elite, gang: gangOf(kind), x: point.x, y: point.y, hp: eliteHealth(def.hp, elite), radius: def.radius,
-      sprite, visual: { strikeAt: -Infinity, strike: 0, phaseAt: -Infinity, stride: 0, moving: false }, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,
+      sprite, visual: { strikeAt: -Infinity, strike: 0, phaseAt: -Infinity, stride: 0, heading: Math.PI, moving: false }, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,
       lockAt: 0, attackPhase: 0, laserEnd: { ...point }, slowUntil: 0, flashUntil: 0, knockX: 0, knockY: 0
     };
     return enemy;
@@ -385,7 +395,7 @@ export class EnemyForce {
       enemy.state = 'dead';
       enemy.visual.deathAt = time;
       enemy.sprite.clearTint();
-      animate(enemy.sprite, enemy.kind + '-death', 0, false, this.metroPilot);
+      animate(enemy.sprite, enemy.kind + '-death', 0, false, this.metroPilot, true);
     }
     return applied;
   }
@@ -405,7 +415,7 @@ export class EnemyForce {
 
   private laser(enemy: Enemy, player: Point, damage: number, width: number) {
     const end = enemy.laserEnd;
-    this.hooks.beam(enemy, end, 0xff238c);
+    this.hooks.hostileRay(enemy, end, width);
     const dx = end.x - enemy.x;
     const dy = end.y - enemy.y;
     const t = ((player.x - enemy.x) * dx + (player.y - enemy.y) * dy) / (dx * dx + dy * dy);
@@ -854,18 +864,18 @@ export class EnemyForce {
     if (Object.hasOwn(ironEnemies, enemy.kind)) { this.industrialStrike(enemy, player); return; }
     const def = enemies[enemy.kind];
     const angle = enemy.angle;
-    const ranged = ['gunner', 'guard', 'brute', 'bandit', 'merc', 'turret'].includes(enemy.kind) ||
-      (enemy.kind === 'warden' && enemy.attack === 0);
-    if (ranged) {
+    const report = (shotSounds as Partial<Record<EnemyId, Sound>>)[enemy.kind];
+    if (report || enemy.kind === 'warden' && enemy.attack === 0) {
       const barrel = enemy.kind === 'warden' ? 23 : enemy.radius + 3;
       this.hooks.muzzle({ x: enemy.x + Math.cos(angle) * barrel, y: enemy.y + Math.sin(angle) * barrel }, angle,
         enemy.kind === 'warden' || enemy.kind === 'brute');
-      if (enemy.kind !== 'warden') this.sound(enemy, gangOf(enemy.kind) ? 'slum-clash' : 'hostile', enemy.kind === 'brute' ? 0.79 : 1);
+      if (report) this.sound(enemy, report, enemy.kind === 'brute' ? .86 : enemy.kind === 'guard' ? .91 : 1);
     }
     switch (enemy.kind) {
       case 'samurai':
       case 'butcher':
         if (enemy.kind === 'samurai' || enemy.attack === 0) {
+          if (enemy.visual.strikeAt === this.time) this.sound(enemy, 'enemy-lunge', enemy.kind === 'samurai' ? 1.24 : .74);
           move(this.metro, enemy, Math.cos(angle) * 299 * dt, Math.sin(angle) * 299 * dt, enemy.radius);
           if (!enemy.attackHit && distance(enemy, player) < enemy.radius + 22 && canSee(this.metro, enemy, player)) {
             enemy.attackHit = true;
@@ -888,7 +898,7 @@ export class EnemyForce {
         for (const offset of [-0.38, -0.19, 0, 0.19, 0.38]) this.fire(enemy, angle + offset, def.damage, 239);
         break;
       case 'runner':
-        this.sound(enemy, 'electric', 0.70);
+        this.sound(enemy, 'runner-discharge');
         this.laser(enemy, player, def.damage, 11);
         break;
       case 'smuggler': {
@@ -913,6 +923,7 @@ export class EnemyForce {
         if (distance(enemy, player) < 39 && canSee(this.metro, enemy, player)) this.harm(player, def.damage, enemy);
         break;
       case 'cyborg':
+        this.sound(enemy, 'enemy-lunge');
         this.hooks.ring(enemy, def.tint, def.range);
         if (distance(enemy, player) < def.range + 5 && canSee(this.metro, enemy, player)) this.harm(player, def.damage, enemy);
         break;
@@ -920,11 +931,12 @@ export class EnemyForce {
         this.fire(enemy, angle, def.damage, 211);
         break;
       case 'sniper':
-        this.sound(enemy, 'electric', 0.84);
+        this.sound(enemy, 'sniper-shot');
         this.laser(enemy, player, def.damage, 9);
         break;
       case 'drone':
         if (enemy.attack !== 0) break;
+        if (enemy.visual.strikeAt === this.time) this.sound(enemy, 'enemy-rotor');
         move(this.metro, enemy, Math.cos(angle) * 265 * dt, Math.sin(angle) * 265 * dt, 7);
         if (distance(enemy, player) < 16) {
           this.harm(player, def.damage, enemy);
@@ -977,7 +989,7 @@ export class EnemyForce {
         enemy.sprite.setVisible(age < collapseTime(enemy));
         if (enemy.sprite.visible) {
           const fraction = Math.min(1, age / collapseTime(enemy));
-          animate(enemy.sprite, enemy.kind + '-death', fraction, false, this.metroPilot);
+          animate(enemy.sprite, enemy.kind + '-death', fraction, false, this.metroPilot, true);
           const material = enemyMaterial(enemy.kind);
           if (material === 'flight') enemy.sprite.setPosition(Math.round(enemy.x + Math.cos(enemy.angle) * fraction * 10),
             Math.round(enemy.y + fraction * 5)).setRotation(enemy.angle + fraction * 1.4);
@@ -1085,7 +1097,11 @@ export class EnemyForce {
             this.sound(enemy, 'architect-wind', 1 + phase * .11);
           }
           enemy.lockAt = enemy.until - (enemy.attack === 1 ? 0.40 : 0.30);
-          if (enemy.kind === 'warden' || enemy.kind === 'butcher') this.sound(enemy, 'warden-charge', enemy.kind === 'butcher' ? 0.76 + phase * 0.12 : phase ? 1.24 : 1);
+          if (this.rayAttack(enemy)) {
+            this.sound(enemy, enemy.kind === 'sniper' ? 'sniper-lock' : 'ray-lock', ironRay(enemy) ? .82 : 1);
+          } else if (enemy.kind === 'warden' || enemy.kind === 'butcher') {
+            this.sound(enemy, 'warden-charge', enemy.kind === 'butcher' ? 0.76 + phase * 0.12 : phase ? 1.24 : 1);
+          }
         } else {
           const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) *
             (enemy.kind === 'psycho' && ratio < .45 ? 1.28 : phase ? 1 + .21 * phase : enemy.elite ? 1.12 : 1);
@@ -1098,7 +1114,7 @@ export class EnemyForce {
             seen && time < enemy.lockAt) {
           enemy.angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
         }
-        if (this.digitalRay(enemy) || ironRay(enemy) || enemy.kind === 'sniper' || enemy.kind === 'runner' || (enemy.kind === 'warden' && enemy.attack === 1)) {
+        if (this.rayAttack(enemy)) {
           this.trace(enemy, enemy.angle, enemy.kind === 'welder' ? 110 : 330);
         }
         if (time >= enemy.until) {
@@ -1134,8 +1150,11 @@ export class EnemyForce {
       this.separate(enemy, dt);
       const travelled = Math.hypot(enemy.x - xBefore, enemy.y - yBefore);
       enemy.visual.moving = enemy.state === 'chase' && def.speed > 0 && travelled > .07;
-      if (enemy.visual.moving) enemy.visual.stride = (enemy.visual.stride + travelled / Math.max(15, def.speed / gaitRate[enemy.kind])) % 1;
-      this.render(enemy, time);
+      if (enemy.visual.moving) {
+        enemy.visual.stride = (enemy.visual.stride + travelled / Math.max(15, def.speed / gaitRate[enemy.kind])) % 1;
+        enemy.visual.heading = Math.atan2(enemy.y - yBefore, enemy.x - xBefore);
+      }
+      this.render(enemy, time, dt);
       if (!playerVisible) continue;
       if (enemy.gang) this.bars.fillStyle(enemy.gang === 'thorns' ? 0xff63aa : 0xffc478, .88)
         .fillRect(enemy.x - 2, enemy.y - enemy.radius - 6, 4, 2);
@@ -1171,13 +1190,13 @@ export class EnemyForce {
     direct(center({ x: Math.floor(enemy.x / TILE), y: Math.floor(enemy.y / TILE) }));
   }
 
-  private render(enemy: Enemy, time: number) {
+  private render(enemy: Enemy, time: number, dt: number) {
     const { kind, state, visual } = enemy;
     const flying = kind === 'drone' || kind === 'repair' || kind === 'ironMite';
     const boss = kind === biomes[this.metro.biome].boss;
     const moving = visual.moving;
     const strikeAge = time - visual.strikeAt;
-    const strikeDuration = boss ? 0.42 : 0.27;
+    const strikeDuration = boss ? 0.46 : 0.31;
     const hurt = enemy.flashUntil + 0.065 - time;
     const phaseAge = time - visual.phaseAt;
     let clip = moving ? 'move' : 'idle';
@@ -1188,10 +1207,6 @@ export class EnemyForce {
       clip = 'phase';
       phase = phaseAge / 0.54;
       loop = false;
-    } else if (hurt > 0 && strikeAge >= 0.08) {
-      clip = 'hurt';
-      phase = 1 - hurt / 0.16;
-      loop = false;
     } else if (state === 'windup') {
       clip = (kind === 'warden' ? wardenAttacks[enemy.attack] : kind === 'zeroCore' ? zeroClips[enemy.attack] : kind === 'chorus' ? chorusClip[enemy.attack] : kind === 'matriarch' ? rotClip[enemy.attack] : kind === 'butcher' || kind === 'architect' ? ['', 'sweep-', 'tech-'][enemy.attack] : '') + 'windup';
       phase = 1 - (enemy.until - time) / (enemies[kind].windup * (enemy.attackPhase ? .85 : 1));
@@ -1200,9 +1215,16 @@ export class EnemyForce {
       clip = (kind === 'warden' ? wardenAttacks[visual.strike] : kind === 'zeroCore' ? zeroClips[visual.strike] : kind === 'chorus' ? chorusClip[visual.strike] : kind === 'matriarch' ? rotClip[visual.strike] : kind === 'butcher' || kind === 'architect' ? ['', 'sweep-', 'tech-'][visual.strike] : '') + 'attack';
       phase = strikeAge / strikeDuration;
       loop = false;
+    } else if (hurt > 0) {
+      clip = 'hurt';
+      phase = 1 - hurt / 0.16;
+      loop = false;
     }
-    animate(enemy.sprite, kind + '-' + clip, phase, loop, this.metroPilot);
-    enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0)).setRotation(kind === 'zeroCore' || kind === 'matriarch' || kind === 'chorus' ? 0 : enemy.angle);
+    animate(enemy.sprite, kind + '-' + clip, phase, loop, this.metroPilot, true);
+    const fixed = kind === 'zeroCore' || kind === 'matriarch' || kind === 'chorus';
+    const heading = moving ? visual.heading : enemy.angle;
+    const angle = fixed ? 0 : Phaser.Math.Angle.RotateTo(enemy.sprite.rotation, heading, dt * (moving ? 15 : 24));
+    enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0)).setRotation(angle);
     if (enemy.flashUntil - time > 0.056) enemy.sprite.setTint(0xffabac);
     else enemy.sprite.setTint(this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff : this.hooks.infected(enemy.id) ? 0xaaffbc : 0xffffff);
   }
@@ -1249,6 +1271,36 @@ export class EnemyForce {
       !this.silenced(enemy) && (enemy.kind === 'avatar' || enemy.kind === 'chorusVoice') && enemy.attack !== 0;
   }
 
+  private rayAttack(enemy: Enemy) {
+    return this.digitalRay(enemy) || ironRay(enemy) || enemy.kind === 'sniper' || enemy.kind === 'runner' ||
+      enemy.kind === 'warden' && enemy.attack === 1;
+  }
+
+  private drawRayWarning(enemy: Enemy, strength: number, width: number) {
+    const { x, y } = enemy;
+    const dx = enemy.laserEnd.x - x;
+    const dy = enemy.laserEnd.y - y;
+    const distance = Math.hypot(dx, dy);
+    const tell = this.tell;
+    if (distance > 1) {
+      tell.lineStyle(width * 2, 0xffb629, .06 + strength * .07)
+        .lineBetween(x, y, enemy.laserEnd.x, enemy.laserEnd.y);
+      tell.lineStyle(2, 0xffcb71, strength).beginPath();
+      const offset = Math.min(enemy.radius, distance / 2);
+      for (let gap = offset; gap < distance; gap += 15) {
+        const start = gap / distance;
+        const end = Math.min(gap + 9, distance) / distance;
+        tell.moveTo(x + dx * start, y + dy * start).lineTo(x + dx * end, y + dy * end);
+      }
+      tell.strokePath();
+    }
+    // The marker follows the shooter so the source is readable from the edge of a room.
+    const py = Math.round(y - enemy.radius - 23), px = Math.round(x);
+    tell.fillStyle(0x151019, .95).fillTriangle(px, py - 1, px - 8, py + 12, px + 8, py + 12);
+    tell.lineStyle(1, 0xffcb71, Math.max(.8, strength)).strokeTriangle(px, py - 1, px - 8, py + 12, px + 8, py + 12);
+    tell.fillStyle(0xffe6ad, .98).fillRect(px - 1, py + 3, 2, 4).fillRect(px - 1, py + 9, 2, 1);
+  }
+
   private drawWarning(enemy: Enemy, time: number) {
     const urgency = 1 - Math.min(1, (enemy.until - time) / enemies[enemy.kind].windup);
     const alpha = 0.48 + urgency * 0.39;
@@ -1259,9 +1311,10 @@ export class EnemyForce {
     const mx = Math.round(enemy.x + Math.cos(enemy.angle) * muzzle);
     const my = Math.round(enemy.y + Math.sin(enemy.angle) * muzzle);
     tell.fillStyle(0xffe6ad, alpha).fillRect(mx - 1, my - 1, 3, 3);
-    if (this.digitalRay(enemy)) {
-      tell.lineStyle(24, color, alpha * .24).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
-      tell.lineStyle(2, 0xe7d5ff, alpha).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
+    if (this.rayAttack(enemy)) {
+      const width = enemy.kind === 'welder' ? 16 : enemy.kind === 'architect' || enemy.kind === 'zeroCore' ||
+        enemy.kind === 'chorus' ? 15 : enemy.kind === 'sniper' ? 9 : 11;
+      this.drawRayWarning(enemy, locked ? alpha : alpha * .7, width);
     } else if (enemy.kind === 'zeroCore' || !this.silenced(enemy) && Object.hasOwn(zeroEnemies, enemy.kind)) {
       if (enemy.kind === 'executor' || enemy.kind === 'reflection' && enemy.attack === 1) {
         this.drawVector(enemy, enemy.angle, 95, 22, alpha);
@@ -1312,9 +1365,6 @@ export class EnemyForce {
       const radius = enemy.kind === 'regenerator' ? 59 : enemy.kind === 'rotMite' ? 34 : 64;
       tell.fillStyle(color, .12).fillCircle(enemy.x, enemy.y, radius);
       tell.lineStyle(2, color, alpha).strokeCircle(enemy.x, enemy.y, radius);
-    } else if (ironRay(enemy)) {
-      tell.lineStyle(enemy.kind === 'welder' ? 32 : 29, color, alpha * .25).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
-      tell.lineStyle(2, 0xffd18a, alpha).lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
     } else if (enemy.kind === 'architect' || enemy.kind === 'breaker' || enemy.kind === 'disposer' || enemy.kind === 'magnetGuard') {
       if (enemy.kind === 'architect' && enemy.attack === 2 && enemy.attackPhase === 1) {
         for (const [dx, dy] of dronePorts) {
@@ -1357,12 +1407,6 @@ export class EnemyForce {
           tell.lineStyle(2, color, alpha).lineBetween(enemy.x, enemy.y, x, y);
         }
       }
-    } else if (enemy.kind === 'sniper' || enemy.kind === 'runner' || (enemy.kind === 'warden' && enemy.attack === 1)) {
-      const width = enemy.kind === 'warden' ? 22 : 18;
-      tell.lineStyle(width, color, locked ? 0.22 : 0.08)
-        .lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
-      tell.lineStyle(locked ? 2 : 1, color, locked ? alpha + 0.25 : alpha)
-        .lineBetween(enemy.x, enemy.y, enemy.laserEnd.x, enemy.laserEnd.y);
     } else if (enemy.kind === 'warden' && enemy.attack === 2) {
       let capacity = 7 - this.countResidents(enemy.room);
       for (let port = 0; port < 2 + enemy.attackPhase && capacity > 0; port++) {

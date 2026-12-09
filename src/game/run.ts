@@ -373,10 +373,8 @@ export class Run extends Phaser.Scene implements RunView {
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
       muzzle: (point, angle, heavy) => this.fx.muzzle(point, angle, 'flash-cone', 0xffae80, heavy ? 0.9 : 0.52, heavy ? 5 : 2),
       sound: (sound, rate, at) => audio.at(sound, at, rate),
-      beam: (a, b, tint) => {
-        this.fx.beam(a, b, tint, 0.21, 5, true);
-        this.fx.beam(a, b, 0xffd0db, 0.17, 2, true);
-      }
+      beam: (a, b, tint) => this.fx.beam(a, b, tint, 0.20, 3, true),
+      hostileRay: (a, b, width) => this.fx.hostileRay(a, b, width)
     }, this.metroPilot, this.condition === 'hunt' || this.expedition.plan.contract?.id === 'elite');
     this.combat = new Combat({
       targets: () => this.force.active,
@@ -1595,9 +1593,11 @@ export class Run extends Phaser.Scene implements RunView {
 
   private shoot(dt: number) {
     const { controls, audio } = this.options;
+    const previousSlot = this.activeSlot;
     if (controls.take('slot1')) this.activeSlot = 0;
     if (controls.take('slot2')) this.activeSlot = 1;
     if (controls.take('swap')) this.activeSlot = 1 - this.activeSlot;
+    if (this.activeSlot !== previousSlot) audio.play('swap-weapon', this.activeSlot ? .91 : 1);
     for (const gun of this.guns) this.combat.tickGun(gun, dt);
     const gun = this.guns[this.activeSlot];
     const art = shotArt[gun.id];

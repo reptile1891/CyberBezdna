@@ -355,6 +355,29 @@ def render_fx():
                          for i,note in enumerate(notes)], (0,.38,tone(.80,112,54,.36,'drive',.02)))
         add('score-'+name, .68, wave, 2, 4)
 
+    add('sniper-lock', .53, combine((0, .56, tone(.18, 690, 1180, .099, 'fm')),
+        (.13, .52, tone(.20, 1180, 1840, .09, 'sine'))), .28, 4)
+    add('ray-lock', .49, combine((0, .53, tone(.40, 128, 760, .29, 'fm', .03)),
+        (.085, .34, clicks(2, .125, 1130)), (.16, .27, grain(.27, 1540, 4300, .11))), .22, 4)
+    add('sniper-shot', .78, combine((0, .78, report(.23, 214, .42, 1360)),
+        (.022, .40, tone(.32, 2940, 178, .11, 'fm'))), .16, 5)
+    add('runner-discharge', .68, combine((0, .6, tone(.29, 940, 169, .115, 'drive')),
+        (.026, .43, grain(.24, 1080, 8500, .08)), (.080, .27, clicks(3, .035, 1800))), .15, 5)
+    add('enemy-carbine', .56, combine((0, .86, report(.13, 174, .52, 750)),
+        (.054, .39, clicks(2, .028, 750))), .08, 2)
+    add('enemy-shotgun', .73, combine((0, .79, report(.31, 134, .72, 540)),
+        (.033, .52, grain(.30, 190, 4500, .095)), (.17, .32, clicks(1, .02, 470))), .12, 3)
+    add('enemy-cannon', .75, combine((0, .79, report(.41, 98, .58, 510)),
+        (.025, .49, tone(.41, 122, 42, .15, 'drive')), (.09, .27, clicks(2, .045, 330))), .14, 3)
+    add('enemy-turret', .60, combine((0, .62, report(.095, 228, .42, 2190)),
+        (.02, .44, tone(.11, 1980, 967, .043, 'metal'))), .075, 2)
+    add('enemy-lunge', .55, combine((0, .62, grain(.22, 440, 4820, .08, .036)),
+        (.08, .49, tone(.15, 425, 218, .063, 'metal'))), .14, 2)
+    add('enemy-rotor', .52, combine((0, .58, tone(.32, 110, 233, .15, 'drive', .026)),
+        (.031, .45, grain(.23, 670, 3320, .084, .021))), .18, 2)
+    add('swap-weapon', .42, combine((0, .42, grain(.16, 290, 4300, .039)),
+        (.022, .54, tone(.09, 840, 390, .025, 'metal')), (.064, .48, clicks(1, .026, 546))), .10, 2)
+
     gutter = np.zeros(round(RATE * .076))
     bank = [gutter]
     index = {}

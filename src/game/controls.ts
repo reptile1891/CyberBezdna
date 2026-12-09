@@ -22,6 +22,7 @@ export class Controls {
   touch = matchMedia('(pointer: coarse)').matches;
   mouseDown = false;
   private running = false;
+  private lastWheel = -Infinity;
   private readonly held = new Set<InputAction>();
   private readonly pending = new Set<Command>();
   private readonly contacts = new Map<number, HTMLButtonElement>();
@@ -59,6 +60,16 @@ export class Controls {
       if (key) this.held.delete(key);
     });
     window.addEventListener('blur', () => this.reset());
+    root.addEventListener('wheel', event => {
+      if (!this.gameplay || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      const gap = event.timeStamp - this.lastWheel;
+      this.lastWheel = event.timeStamp;
+      // Pixel-mode trackpads can send a stream of events for a single swipe.
+      if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && gap < 120) return;
+      onCommand('swap');
+    }, { passive: false });
     root.addEventListener('pointermove', event => {
       if (event.pointerType !== 'mouse') return;
       this.mouse.x = event.clientX;

@@ -172,6 +172,15 @@ export class Effects {
     if (!beam) return;
     beam.sprite.setTexture('__WHITE').setRotation(Math.atan2(dy, dx)).setDisplaySize(Math.hypot(dx, dy), width);
     beam.size = -1;
+    return beam;
+  }
+
+  hostileRay(from: Point, to: Point, width: number) {
+    this.beam(from, to, 0xff3d53, .24, Math.min(12, width * .74), true)?.sprite.setDepth(17);
+    this.beam(from, to, 0xffeadf, .17, 2, true)?.sprite.setDepth(18);
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    this.muzzle(from, angle, 'flash-cross', 0xff654c, Math.min(1.05, width * .07), 3);
+    this.burst(to, 0xffac73, 4, 66, angle + Math.PI);
   }
 
   arc(from: Point, to: Point) {
