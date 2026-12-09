@@ -350,6 +350,11 @@ export class Projectiles {
     }
   }
 
+  get hasHostile() {
+    for (const shot of this.flying) if (shot.hostile) return true;
+    return false;
+  }
+
   get count() {
     return this.flying.size;
   }

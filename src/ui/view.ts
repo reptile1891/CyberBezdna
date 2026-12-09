@@ -1,6 +1,12 @@
+import kiraPortrait from '../art/story/portraits/kira.webp';
+import veraPortrait from '../art/story/portraits/vera.webp';
+import markPortrait from '../art/story/portraits/mark.webp';
+import { briefing, crew, isCrewId, shelterTalk } from '../game/data/shelter-story';
+import type { CrewId } from '../game/data/shelter-story';
+import { StoryRadio } from './story-radio';
 import { showOpening } from './opening';
-import { chapters, isStoryId } from '../game/data/story';
-import type { StoryId } from '../game/data/story';
+import { chapters, isStoryId, storyBeats } from '../game/data/story';
+import type { StoryId, StoryLine } from '../game/data/story';
 import { readEntryMarkup } from './story-state';
 import type { StoryFlag } from './story-state';
 import { finales, provisionalFinale } from '../game/data/finales';
@@ -34,7 +40,7 @@ export interface Hud {
   objective: string; interaction: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'result';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'result';
 
 export interface RunView {
   expeditionId: string;
@@ -72,6 +78,7 @@ const timeString = (seconds: number) =>
 const outcomeTitle = {
   victory: 'Победа', evacuation: 'Эвакуация', death: 'Гибель', abandoned: 'Прерван'
 } as const;
+const portraits: Record<CrewId, string> = { kira: kiraPortrait, vera: veraPortrait, mark: markPortrait };
 const dateFormat = new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'short' });
 
 export class View {
@@ -96,6 +103,9 @@ export class View {
   private openingAudio = (_active: boolean) => {};
   private requestingGuide = false;
   private dismissingGuide = false;
+  private dialogueEnd?: (read: boolean) => void;
+  private readonly radio: StoryRadio;
+  private scenePrompt?: StoryId;
 
   constructor(private readonly root: HTMLElement) {
     const seed = new URLSearchParams(location.search).get('seed');
@@ -180,6 +190,8 @@ export class View {
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
         <div class="interact-prompt" data-field="interaction" hidden></div>
         <div class="notification" data-field="notice" hidden role="status"></div>
+        <aside class="story-radio" data-field="radio" hidden aria-label="Радиопереговоры" aria-live="polite"><b></b><span></span></aside>
+        <button type="button" class="btn quiet story-recap" data-field="scene-offer" data-action="story-recap" hidden>Открыть запись</button>
         <aside class="story-guide" data-field="guide" hidden aria-label="Обучение">
           <span data-field="guide-text" role="status"></span>${button('Пропустить', 'guide-skip', 'quiet')}
         </aside>
@@ -203,6 +215,7 @@ export class View {
     this.mini = root.querySelector('.hud-nav canvas')!;
     this.fields = Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-field]')]
       .map(node => [node.dataset.field!, node]));
+    this.radio = new StoryRadio(this.fields.radio);
     this.fillStats();
   }
 
@@ -245,6 +258,15 @@ export class View {
           this.refreshProfile();
           this.show('archive');
           break;
+        case 'briefing':
+          if (this.panel === 'shelter') this.converse('Перед спуском', briefing, () => {
+            this.storyFlag('briefing');
+            this.show('shelter');
+          }, 'kira');
+          break;
+        case 'story-recap':
+          if (!this.panel && this.scenePrompt) this.storyScene(this.scenePrompt, () => this.hidePanel());
+          break;
         case 'story':
           this.refreshProfile();
           this.show('story');
@@ -270,7 +292,10 @@ export class View {
         case 'close': this.close(); break;
         default: {
           const [action, choice] = element.dataset.action?.split('/') ?? [];
-          if (action === 'starter' && this.panel === 'shelter' && (choice === 'standard' || isUnlockableStarter(choice))) {
+          if (action === 'talk' && this.panel === 'shelter' && isCrewId(choice)) {
+            const lines = shelterTalk(choice, this.stats.story.discovered, this.stats.history[0]?.outcome);
+            this.converse(crew[choice].name, lines, () => this.show('shelter'), choice);
+          } else if (action === 'starter' && this.panel === 'shelter' && (choice === 'standard' || isUnlockableStarter(choice))) {
             selectStarter(this.stats, choice);
             this.fillStats();
             this.show('shelter');
@@ -376,6 +401,8 @@ export class View {
     this.fields['boss-title'].textContent = biome.boss === 'warden' ? 'СМОТРИТЕЛЬ' : '';
     this.result = false;
     this.guide('');
+    this.radio.clear();
+    this.offerRecap();
     this.lastHUD = undefined;
     this.settingsFromPause = false;
     this.menu.hidden = true;
@@ -422,6 +449,72 @@ export class View {
     return first;
   }
 
+  relayStory(id: StoryId) { this.radio.push(storyBeats[id].radio); }
+  tickRadio(dt: number) { this.radio.tick(dt); }
+
+  private freshScene(id: StoryId) {
+    const { discovered, read, scenes } = this.stats.story;
+    return !!storyBeats[id].scene && discovered.includes(id) && !read.includes(id) && !scenes.includes(id);
+  }
+
+  offerRecap(id?: StoryId) {
+    const offered = id && this.freshScene(id) ? id : undefined;
+    if (this.scenePrompt === offered) return;
+    this.scenePrompt = offered;
+    this.fields['scene-offer'].hidden = !offered;
+  }
+
+  private storyScene(id: StoryId, exit: () => void) {
+    const { title, radio, scene } = storyBeats[id];
+    this.converse(title, [radio, ...(scene ?? [])], read => {
+      updateStats(this.stats, latest => {
+        if (!latest.story.scenes.includes(id)) latest.story.scenes.push(id);
+        if (read && !latest.story.read.includes(id)) latest.story.read.push(id);
+      });
+      this.offerRecap();
+      exit();
+    });
+  }
+
+  private converse(title: string, lines: readonly StoryLine[], exit: (read: boolean) => void, portrait?: CrewId) {
+    this.dialogueEnd = read => { this.dialogueEnd = undefined; exit(read); };
+    this.open('dialogue', `<div class="dialog-kicker">${portrait ? 'УБЕЖИЩЕ' : 'ЗАПИСЬ КАНАЛА'}</div><h2>${title}</h2>
+      <div class="story-conversation">
+        <figure class="story-portrait" hidden><img alt=""><figcaption></figcaption></figure>
+        <div class="story-turn" aria-live="polite"><small></small><p></p></div>
+      </div>
+      <div class="dialog-actions"><button type="button" class="btn primary" data-line-next>Далее</button>
+        ${button('Пропустить', 'close', 'quiet')}</div>`);
+    const face = this.modal.querySelector<HTMLElement>('.story-portrait')!;
+    const image = face.querySelector('img')!;
+    const label = face.querySelector('figcaption')!;
+    const speaker = this.modal.querySelector<HTMLElement>('.story-turn small')!;
+    const words = this.modal.querySelector<HTMLElement>('.story-turn p')!;
+    const next = this.modal.querySelector<HTMLButtonElement>('[data-line-next]')!;
+    let index = 0;
+    let subject = portrait;
+    const show = () => {
+      const [voice, text] = lines[index];
+      const known = (Object.keys(crew) as CrewId[]).find(id => crew[id].name === voice);
+      subject = known ?? subject;
+      const shown = known ?? (portrait && voice === 'Риф' ? subject : undefined);
+      face.hidden = !shown;
+      if (shown && image.alt !== crew[shown].name) {
+        image.alt = crew[shown].name;
+        image.src = portraits[shown];
+        label.textContent = crew[shown].role;
+      }
+      speaker.textContent = voice;
+      words.textContent = text;
+      next.textContent = index + 1 === lines.length ? 'Готово' : 'Далее';
+    };
+    next.addEventListener('click', () => {
+      if (++index >= lines.length) this.dialogueEnd?.(true);
+      else show();
+    });
+    show();
+  }
+
   markStoryRead(id: StoryId) {
     if (this.stats.story.read.includes(id)) return;
     updateStats(this.stats, latest => {
@@ -440,6 +533,8 @@ export class View {
     this.saveActive();
     this.hidePanel();
     this.clearNotice();
+    this.radio.clear();
+    this.offerRecap();
     this.run = undefined;
     this.result = false;
     this.menu.hidden = false;
@@ -473,12 +568,20 @@ export class View {
     return secured;
   }
 
-  chooseDescent(next: string, evacuate: () => void, descend: () => void) {
+  chooseDescent(next: string, evacuate: () => void, descend: () => void, exchange?: StoryId) {
     if (!this.run || this.panel) return;
+    const report: StoryId = `${this.run.metro.biome}.victory`;
+    const readable = this.freshScene(report);
+    const line = exchange && storyBeats[exchange].radio;
     this.open('evacuation', `<div class="dialog-kicker">ШЛЮЗ ОТКРЫТ</div><h2>Маршрут экспедиции</h2>
+      ${line ? `<p class="story-airlock-line"><b>${line[0]}</b> · ${line[1]}</p>` : ''}
       <p>Эвакуация сохранит ядра данных. Спуск в «${next}» продолжит текущий забег со всем снаряжением.</p>
       <div class="dialog-actions"><button class="btn primary" data-descend>Спуститься глубже</button>
-      <button class="btn" data-evacuate>Эвакуироваться</button>${button('Остаться', 'close', 'quiet')}</div>`);
+      <button class="btn" data-evacuate>Эвакуироваться</button>
+      ${readable ? '<button class="btn quiet" type="button" data-read-report>Открыть запись</button>' : ''}${button('Остаться', 'close', 'quiet')}</div>`);
+    this.modal.querySelector('[data-read-report]')?.addEventListener('click', () => {
+      this.storyScene(report, () => { this.hidePanel(); this.chooseDescent(next, evacuate, descend, exchange); });
+    }, { once: true });
     const choose = (action: () => void) => {
       for (const button of this.modal.querySelectorAll('button')) button.disabled = true;
       action();
@@ -505,6 +608,8 @@ export class View {
     if (!this.run || this.result) return;
     const run = this.run;
     this.result = true;
+    this.radio.clear();
+    this.offerRecap();
     const finale = outcome === 'victory' && run.metro.biome === 'zero' ? provisionalFinale : undefined;
     const secured = this.record(outcome, finale);
     const { elapsed, credits, kills, cores, seed } = this.run;
@@ -513,7 +618,9 @@ export class View {
         ? ['Эвакуация завершена', 'ХОР замолчал. Ты вернулся с глубины −05 через выходной шлюз.']
         : ['Выход найден', 'Охрана отключена. Ты эвакуировался через выходной шлюз.'],
       evacuation: ['Эвакуация завершена', 'Ты вернулся на поверхность и сохранил ядра данных.'],
-      death: ['Связь оборвалась', 'Твоё снаряжение осталось на глубине.']
+      death: this.stats.story.discovered.includes('data.victory') ?
+        ['Сигнал в убежище', 'Вера приняла резервный нейроснимок. Восстановление началось. Снаряжение осталось на глубине.'] :
+        ['Связь оборвалась', 'Твоё снаряжение осталось на глубине.']
     } as const;
     const [title, description] = finale ? [finales[finale].title, finales[finale].message] : messages[outcome];
     const died = outcome === 'death';
@@ -742,6 +849,12 @@ export class View {
         <h2>Убежище</h2>
         <div class="shelter-balance">ЯДРА ДАННЫХ <strong>${this.stats.cores}</strong></div>
       </div>
+      <section class="story-crew" aria-label="Люди убежища">
+        ${(Object.keys(crew) as CrewId[]).map(id => `<button type="button" data-action="talk/${id}" class="crew-card">
+          <img alt="" src="${portraits[id]}" width="400" height="400"><span><strong>${crew[id].name}</strong><small>${crew[id].role}</small></span>
+        </button>`).join('')}
+      </section>
+      <div class="dialog-actions story-briefing">${button(this.stats.story.flags.includes('briefing') ? 'Первый разговор' : 'Поговорить перед спуском', 'briefing', 'quiet')}</div>
       <p>Выбери оружие для следующего спуска. «Осколок» входит в каждый комплект.</p>
       <div class="starter-grid">${choices.map(id => {
         const weapon = id === 'standard' ? undefined : weapons[id];
@@ -875,6 +988,10 @@ export class View {
   }
 
   private close() {
+    if (this.panel === 'dialogue' && this.dialogueEnd) {
+      this.dialogueEnd(false);
+      return;
+    }
     if (this.settingsFromPause && (this.panel === 'settings' || this.panel === 'controls')) {
       this.settingsFromPause = false;
       this.show('pause');

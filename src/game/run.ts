@@ -806,9 +806,9 @@ export class Run extends Phaser.Scene implements RunView {
       this.options.view.confirmEvacuation(() => this.finish('evacuation'));
     } else if (loot.kind === 'exit') {
       if (this.exitReady) {
-        this.story('airlock');
+        const airlock = this.story('airlock', false);
         const next = biomes[this.metro.biome].next;
-        if (next) this.options.view.chooseDescent(biomes[next].name, () => this.finish('evacuation'), () => this.descend(next));
+        if (next) this.options.view.chooseDescent(biomes[next].name, () => this.finish('evacuation'), () => this.descend(next), airlock);
         else this.finish('victory');
       } else this.options.view.notice(this.bossDown ? 'Активируй оба реле доступа' : 'Отключи ' + enemies[biomes[this.metro.biome].boss].name);
     } else if (!loot.room?.cleared) {
@@ -1149,6 +1149,7 @@ export class Run extends Phaser.Scene implements RunView {
       }
       if (boss) {
         this.bossDown = true;
+        this.story('contact');
         this.story('victory');
         const cores = this.metro.biome === 'zero' ? 7 : this.metro.biome === 'data' ? 6 : this.metro.biome === 'rot' ? 5 : this.metro.biome === 'iron' ? 4 : this.metro.biome === 'slums' ? 3 : 2;
         this.cores += cores;
@@ -1231,8 +1232,12 @@ export class Run extends Phaser.Scene implements RunView {
     ]);
   }
 
-  private story(moment: Moment) {
-    return this.options.view.discoverStory(`${this.metro.biome}.${moment}`);
+  private story(moment: Moment, radio = true) {
+    const id = `${this.metro.biome}.${moment}` as const;
+    const view = this.options.view;
+    if (!view.discoverStory(id)) return;
+    if (radio) view.relayStory(id);
+    return id;
   }
 
   private descend(biome: BiomeId) {
@@ -1587,7 +1592,14 @@ export class Run extends Phaser.Scene implements RunView {
       this.nextHud = this.elapsed + 0.067;
       this.syncHud();
     }
-    if (!this.ended && this.elapsed >= this.nextAudio) this.syncAudio();
+    if (!this.ended) {
+      this.options.view.tickRadio(dt);
+      const calm = (this.room.safe || this.room.kind === 'entry' || this.room.kind === 'boss' && this.room.cleared)
+        && this.bossDown && !this.projectiles.hasHostile &&
+        !this.force.active.some(enemy => enemy.hp > 0 && DISTANCE(enemy, this.player) < 150);
+      this.options.view.offerRecap(calm ? `${this.metro.biome}.victory` : undefined);
+      if (this.elapsed >= this.nextAudio) this.syncAudio();
+    }
   }
 
   private drawReticle() {
