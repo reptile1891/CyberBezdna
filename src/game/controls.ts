@@ -96,13 +96,22 @@ export class Controls {
     }
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-touch-command]')) {
       const command = button.dataset.touchCommand as Command;
-      button.addEventListener('pointerdown', event => {
+      // Interaction can place a dialog under the finger. Open it after the tap has finished.
+      const activateOnPress = command !== 'interact';
+      if (activateOnPress) button.addEventListener('pointerdown', event => {
         if (!this.running || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return;
         event.preventDefault();
         onCommand(command);
       });
+      else button.addEventListener('pointerup', event => {
+        // A second finger can interact while a stick is held, but does not produce a click.
+        if (!this.running || event.isPrimary || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return;
+        const target = document.elementFromPoint(event.clientX, event.clientY);
+        if (button.contains(target)) onCommand(command);
+      });
       button.addEventListener('click', event => {
-        if (!this.running || ('pointerType' in event && (event.pointerType === 'touch' || event.pointerType === 'pen'))) return;
+        const touchClick = 'pointerType' in event && (event.pointerType === 'touch' || event.pointerType === 'pen');
+        if (!this.running || (activateOnPress && touchClick)) return;
         onCommand(command);
       });
     }
