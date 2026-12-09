@@ -125,7 +125,7 @@ export class Audio {
     this.applyMix(.12);
   }
 
-  scene(music: Music, ambience?: Ambience) {
+  scene(music?: Music, ambience?: Ambience) {
     if (music === this.music.wanted && ambience === this.ambience.wanted) return;
     this.music.wanted = music;
     this.ambience.wanted = ambience;

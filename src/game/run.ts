@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { EntryGuide } from './entry-guide';
 import type { Moment } from './data/story';
 import type { Audio, Sound } from './audio';
 import { animate } from './animation';
@@ -145,6 +146,8 @@ export class Run extends Phaser.Scene implements RunView {
   private diagnosticAt = 0;
   private nearby?: Loot;
   private bossDown = false;
+  private lesson?: EntryGuide;
+  private lessonAim = 0;
   private ended = false;
   private metroPilot = false;
   private station?: StationPlacement;
@@ -229,6 +232,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.markers.clear();
     this.serviceRooms = [];
     this.bossDown = false;
+    this.lesson = undefined;
     this.ended = false;
   }
 
@@ -500,7 +504,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.controls.enable(true);
     this.options.view.begin(this, !!(this.options.checkpoint || this.options.carry));
     if (!this.options.checkpoint) {
-      if (this.metro.biome === 'metro') this.options.view.discoverStory('signal');
+      if (this.metro.biome === 'metro') {
+        this.options.view.discoverStory('signal');
+        this.options.view.prepareGuide();
+      }
       this.story('arrival');
     }
     if (this.options.carry) this.options.view.saveActive();
@@ -1206,6 +1213,24 @@ export class Run extends Phaser.Scene implements RunView {
     this.cameras.main.shake(duration, amount * (0.65 + this.fx.strength * 0.35), amount >= 0.005);
   }
 
+  private trainAtEntry(dt: number, interacting: boolean) {
+    const { view, controls } = this.options;
+    const inside = this.room === this.metro.entry && inRoom(this.room, this.player.x, this.player.y);
+    if (!this.lesson && inside && view.takeGuide()) {
+      this.lessonAim = this.aim;
+      this.lesson = new EntryGuide(text => view.guide(text), () => {
+        view.storyFlag('tutorial');
+        this.lesson = undefined;
+      });
+    }
+    if (view.guideSkipped) { this.lesson = undefined; return; }
+    if (!this.lesson) return;
+    this.lesson.update(dt, controls.touch, inside, [
+      this.walking, Math.abs(this.aim - this.lessonAim) > .25 || this.firedAt >= 0,
+      this.firedAt >= 0, this.elapsed < this.dashEnd, interacting && !!this.nearby
+    ]);
+  }
+
   private story(moment: Moment) {
     return this.options.view.discoverStory(`${this.metro.biome}.${moment}`);
   }
@@ -1502,7 +1527,9 @@ export class Run extends Phaser.Scene implements RunView {
     this.lootMarker.setVisible(!!nearby && nearby.sprite.alpha > 0.5);
     if (nearby && this.lootMarker.visible) this.lootMarker.setPosition(nearby.x, nearby.y + nearby.sprite.height * 0.42)
       .setAlpha(0.7 + Math.sin(this.elapsed * 5) * 0.13);
-    if (this.options.controls.take('interact')) this.interact();
+    const interacting = this.options.controls.take('interact');
+    if (interacting) this.interact();
+    this.trainAtEntry(dt, interacting);
     if (this.paused || this.ended) return;
     if (this.options.controls.take('medkit')) this.useConsumable('medkit');
     if (this.options.controls.take('jammer')) this.useConsumable('jammer');

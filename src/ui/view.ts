@@ -1,3 +1,4 @@
+import { showOpening } from './opening';
 import { chapters, isStoryId } from '../game/data/story';
 import type { StoryId } from '../game/data/story';
 import { readEntryMarkup } from './story-state';
@@ -92,6 +93,9 @@ export class View {
   private launch = (_seed?: number, _checkpoint?: RunCheckpoint) => {};
   private leave = () => {};
   private safeSeed?: number;
+  private openingAudio = (_active: boolean) => {};
+  private requestingGuide = false;
+  private dismissingGuide = false;
 
   constructor(private readonly root: HTMLElement) {
     const seed = new URLSearchParams(location.search).get('seed');
@@ -113,6 +117,7 @@ export class View {
               <div class="menu-secondary">
                 ${button('Убежище', 'shelter', 'quiet')}
                 ${button('Журнал', 'history', 'quiet')}
+                ${button('Вступление', 'opening', 'quiet')}
                 <button class="btn quiet" data-action="controls"><span class="keyboard-icon">⌨</span>${text.controls}</button>
               </div>
             </div>
@@ -175,6 +180,9 @@ export class View {
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
         <div class="interact-prompt" data-field="interaction" hidden></div>
         <div class="notification" data-field="notice" hidden role="status"></div>
+        <aside class="story-guide" data-field="guide" hidden aria-label="Обучение">
+          <span data-field="guide-text" role="status"></span>${button('Пропустить', 'guide-skip', 'quiet')}
+        </aside>
         <pre class="debug" data-field="debug" hidden></pre>
         <div class="touch-controls" aria-label="Сенсорное управление">
           <div class="stick" data-stick="left" aria-label="Движение"><i></i></div>
@@ -199,9 +207,10 @@ export class View {
   }
 
   bind(launch: (seed?: number, checkpoint?: RunCheckpoint) => void, leave: () => void, command: (command: Command) => void,
-    setMix: (settings: Mix) => void) {
+    setMix: (settings: Mix) => void, openingAudio: (active: boolean) => void) {
     this.launch = launch;
     this.leave = leave;
+    this.openingAudio = openingAudio;
     this.root.addEventListener('click', event => {
       const element = (event.target as HTMLElement).closest<HTMLElement>('[data-action], [data-command]');
       if (!element) return;
@@ -211,6 +220,19 @@ export class View {
           this.refreshProfile();
           if (this.stats.activeRun) this.show('replace-run');
           else this.startNew();
+          break;
+        case 'opening': this.playOpening(false); break;
+        case 'guide': {
+          this.requestingGuide = true;
+          this.dismissingGuide = false;
+          this.close();
+          if (this.run) this.notice('Подсказки включатся во входном секторе.');
+          break;
+        }
+        case 'guide-skip':
+          this.dismissingGuide = true;
+          this.storyFlag('tutorial');
+          this.guide('');
           break;
         case 'replace':
           if (this.panel === 'replace-run') this.startNew();
@@ -288,9 +310,45 @@ export class View {
   }
 
   private startNew() {
+    if (!this.stats.story.flags.includes('intro') && this.stats.runs === 0 && !this.stats.activeRun &&
+      this.stats.cores === 0 && !this.stats.records.length && !this.stats.history.length && !this.stats.unlockedStarters.length) {
+      this.playOpening(true);
+      return;
+    }
     const seed = this.safeSeed;
     this.safeSeed = undefined;
     this.launch(seed);
+  }
+
+  private playOpening(first: boolean) {
+    this.hidePanel();
+    this.openingAudio(true);
+    showOpening(this.root, this.settings, seen => {
+      this.openingAudio(false);
+      if (!seen) return;
+      this.storyFlag('intro');
+      this.discoverStory('signal');
+      if (first) this.show('shelter');
+    });
+  }
+
+  prepareGuide() {
+    if (this.stats.runs === 1 && this.stats.story.flags.includes('intro') && !this.stats.story.flags.includes('tutorial')) {
+      this.requestingGuide = true;
+    }
+  }
+
+  takeGuide() {
+    if (!this.requestingGuide) return false;
+    this.requestingGuide = this.dismissingGuide = false;
+    return true;
+  }
+
+  get guideSkipped() { return this.dismissingGuide; }
+
+  guide(instruction: string) {
+    this.fields.guide.hidden = !instruction;
+    if (instruction !== this.fields['guide-text'].textContent) this.fields['guide-text'].textContent = instruction;
   }
 
   private refreshProfile() {
@@ -317,6 +375,7 @@ export class View {
     this.fields['boss-name'].textContent = enemies[biome.boss].name;
     this.fields['boss-title'].textContent = biome.boss === 'warden' ? 'СМОТРИТЕЛЬ' : '';
     this.result = false;
+    this.guide('');
     this.lastHUD = undefined;
     this.settingsFromPause = false;
     this.menu.hidden = true;
@@ -701,7 +760,8 @@ export class View {
         </article>`;
       }).join('')}</div>
       <div class="dialog-actions shelter-footer">
-        ${button('Архив записей', 'archive')}${button(text.back, 'close', 'quiet')}
+        ${this.stats.activeRun ? button('Продолжить экспедицию', 'continue', 'primary') : button(text.start, 'start', 'primary')}
+        ${button('Архив записей', 'archive')}${button('Настройки', 'settings')}${button(text.back, 'close', 'quiet')}
       </div>
     `);
   }
@@ -771,7 +831,7 @@ export class View {
     } else if (panel === 'controls') {
       this.open(panel, `<h2>${text.controls}</h2><div class="controls-grid">${text.actions.map(([key, description]) =>
         `<div><kbd>${key}</kbd><span>${description}</span></div>`).join('')}</div>
-        <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${close}`);
+        <p>На смартфоне левый стик отвечает за движение, правый — за прицел и огонь. Оружие перезаряжается автоматически.</p>${button('Повторить обучение', 'guide')}${close}`);
     } else if (panel === 'map' && this.run) {
       const discovered = this.run.metro.rooms.filter(room => room.discovered);
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biomes[this.run.metro.biome].depth}</div><h2>${biomes[this.run.metro.biome].name}</h2><canvas width="768" height="470" class="full-map" aria-label="Карта открытых секторов"></canvas>

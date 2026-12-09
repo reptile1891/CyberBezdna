@@ -58,7 +58,9 @@ view.bind((seed, checkpoint) => {
   mobile.useMetroPilot(false);
   audio.setPaused(false);
   audio.scene('menu');
-}, command, settings => audio.setMix(settings));
+}, command, settings => audio.setMix(settings), active => {
+  audio.scene(active ? undefined : 'menu');
+});
 
 app.addEventListener('pointerdown', event => { if (event.isTrusted && event.pointerType === 'mouse') audio.unlock(); });
 app.addEventListener('pointerup', event => { if (event.isTrusted && event.pointerType !== 'mouse') audio.unlock(); });
