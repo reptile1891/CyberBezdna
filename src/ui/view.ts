@@ -26,7 +26,7 @@ import { version } from '../../package.json';
 import { consumables, enemies, implants, isUnlockableStarter, starterCosts, supplies, weapons } from '../game/catalog';
 import type { ClinicImplantId, ImplantId, Pouch, Starter, SupplyService, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
-import { BACKUP_LIMIT, HISTORY_LIMIT, loadSettings, loadStats, makeBackup, parseBackup, replaceBackup, saveSettings, selectStarter, updateStats } from './storage';
+import { BACKUP_LIMIT, HISTORY_LIMIT, loadSettings, loadStats, makeBackup, parseBackup, replaceBackup, saveSettings, selectStarter, storageEvents, storageMessage, updateStats } from './storage';
 import type { Backup } from './storage';
 import { applyPad, connectPadEditor, keysEditor, livePad, padEditor } from './input-panel';
 import { preferenceMarkup, preferenceTabs } from './preferences';
@@ -231,6 +231,7 @@ export class View {
         ${livePad(this.settings.touch)}
       </section>
       <section class="modal-layer" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title"></div></section>
+      <p class="storage-banner" data-storage-banner role="status" hidden></p>
       <div class="rotate"><span>↻</span><strong>Поверни устройство</strong><small>Экспедиция продолжится в альбомном режиме.</small></div>
     `;
     this.menu = root.querySelector('#menu')!;
@@ -240,6 +241,14 @@ export class View {
     this.fields = Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-field]')]
       .map(node => [node.dataset.field!, node]));
     this.radio = new StoryRadio(this.fields.radio);
+    const warning = root.querySelector<HTMLElement>('[data-storage-banner]')!;
+    const showStorageIssue = () => {
+      const message = storageMessage();
+      warning.textContent = message;
+      warning.hidden = !message;
+    };
+    storageEvents.addEventListener('change', showStorageIssue);
+    showStorageIssue();
     this.fillStats();
     this.applyPreferences();
   }
@@ -540,7 +549,7 @@ export class View {
       this.bindingMessage(keyName(event.code) + ' уже используется · ' + actionLabels[conflict] + '.');
       return;
     }
-    this.settings.keys[action] = [event.code];
+    this.settings.keys = { ...this.settings.keys, [action]: [event.code] };
     this.keysChanged();
     this.show('keys');
     this.modal.querySelector<HTMLElement>('[data-action="bind/' + action + '"]')?.focus({ preventScroll: true });

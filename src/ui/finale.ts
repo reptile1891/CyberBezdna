@@ -118,12 +118,12 @@ export class FinaleScene {
       <p>После подтверждения ядро исполнит решение. В этой линии экспедиции его нельзя отменить.</p>
       <div class="dialog-actions core-actions">
         <button type="button" class="btn quiet" data-core-cancel>Вернуться к выбору</button>
-        <button type="button" class="btn" data-core-confirm>Подтвердить решение</button>
+        <button type="button" class="btn" data-core-confirm disabled>Подтвердить решение</button>
       </div>`);
-    const confirmAt = performance.now() + 420;
     const confirm = modal.querySelector<HTMLButtonElement>('[data-core-confirm]')!;
+    this.hold = window.setTimeout(() => { confirm.disabled = false; }, 420);
     confirm.addEventListener('click', () => {
-      if (this.stage !== 'confirm' || this.aside !== id || performance.now() < confirmAt) return;
+      if (this.stage !== 'confirm' || this.aside !== id || confirm.disabled) return;
       this.aside = undefined;
       confirm.disabled = true;
       this.options.confirm(id);

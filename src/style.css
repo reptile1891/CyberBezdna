@@ -910,3 +910,12 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 }
 
 [data-display-status]:empty { display: none; }
+
+.storage-banner {
+  position: absolute; z-index: 20; left: 50%; bottom: max(8px, env(safe-area-inset-bottom));
+  width: max-content; max-width: min(660px, calc(100% - 32px)); margin: 0;
+  transform: translateX(-50%); padding: 6px 10px;
+  background: #261b18f5; border: 1px solid #d5aa80; color: #ffe4c8;
+  font: calc(12px * var(--text-scale, 1))/1.35 system-ui, sans-serif;
+  text-align: center; pointer-events: none;
+}

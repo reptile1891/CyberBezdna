@@ -179,6 +179,8 @@ export class Scenery {
     if (stationSet) sets.push(stationSet);
     if (authoredSet) sets.push(authoredSet);
     this.layer = map.createLayer(0, sets, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
+    // A tile of overscan covers camera shake and rounding on the Zero level.
+    if (metro.biome === 'zero') this.layer.setCullPadding(1, 1);
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
     const horizontal = metro.gate[0]?.y === metro.gate[1]?.y;
     this.shutters = metro.gate.map(tile => {

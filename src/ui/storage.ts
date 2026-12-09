@@ -64,22 +64,61 @@ function merge<T extends object>(saved: unknown, defaults: T): T {
   return result;
 }
 
-function readValue(key: string) {
+type StorageKey = 'settings' | 'stats';
+type StorageIssue = 'blocked' | 'quota' | 'corrupt';
+const readIssues = new Map<StorageKey, StorageIssue>();
+const writeIssues = new Map<StorageKey, StorageIssue>();
+export const storageEvents = new EventTarget();
+
+function noteStorage(issues: Map<StorageKey, StorageIssue>, key: StorageKey, issue?: StorageIssue) {
+  if (issues.get(key) === issue) return;
+  if (issue) issues.set(key, issue);
+  else issues.delete(key);
+  storageEvents.dispatchEvent(new Event('change'));
+}
+
+export function storageMessage() {
+  const writeIssue = writeIssues.get('stats') ?? writeIssues.get('settings');
+  if (writeIssue) {
+    const subject = writeIssues.has('stats') ? 'Прогресс' : 'Настройки';
+    return (writeIssue === 'quota' ? 'Хранилище браузера заполнено. ' : 'Запись в хранилище браузера недоступна. ') +
+      subject + ' пока есть в открытой вкладке. Можно выгрузить копию в «Настройки → Сохранения».';
+  }
+  if ([...readIssues.values()].includes('blocked')) return 'Браузер заблокировал чтение сохранения. Проверь разрешения сайта.';
+  if (readIssues.has('stats')) return 'Часть сохранения повреждена. Загружен доступный прогресс. Резервную копию можно импортировать в настройках.';
+  if (readIssues.has('settings')) return 'Настройки повреждены. Загружены стандартные значения.';
+  return '';
+}
+
+function readValue(key: StorageKey) {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem('neon-dive.' + key);
-    return raw ? JSON.parse(raw) as unknown : undefined;
+    raw = localStorage.getItem('neon-dive.' + key);
   } catch {
+    noteStorage(readIssues, key, 'blocked');
+    return undefined;
+  }
+  try {
+    const value: unknown = raw === null ? {} : JSON.parse(raw);
+    if (!isObject(value)) throw new TypeError('Invalid storage value');
+    noteStorage(readIssues, key, undefined);
+    return value;
+  } catch {
+    noteStorage(readIssues, key, 'corrupt');
     return undefined;
   }
 }
 
-function write(key: string, value: Settings | Stats) {
+function write(key: StorageKey, value: Settings | Stats) {
   try {
     localStorage.setItem('neon-dive.' + key, JSON.stringify(value));
-    return true;
-  } catch {
+  } catch (error) {
+    noteStorage(writeIssues, key, error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'blocked');
     return false;
   }
+  noteStorage(readIssues, key, undefined);
+  noteStorage(writeIssues, key, undefined);
+  return true;
 }
 
 // Keep the live profile coherent when storage can be read but temporarily refuses writes.
@@ -104,7 +143,11 @@ function settingsFrom(value: unknown): Settings {
 export function loadSettings() { return settingsFrom(readValue('settings')); }
 
 export function loadStats(fallback = initialStats): Stats {
-  return statsFrom(unsaved.has(fallback) ? fallback : readValue('stats'), fallback);
+  const pending = unsaved.has(fallback);
+  const value = pending ? fallback : readValue('stats');
+  const profile = statsFrom(value, fallback);
+  if (!pending && value?.activeRun && !profile.activeRun) noteStorage(readIssues, 'stats', 'corrupt');
+  return profile;
 }
 
 function statsFrom(value: unknown, fallback = initialStats): Stats {
@@ -184,10 +227,11 @@ export function replaceBackup(backup: Backup, profile: Stats, prefs: Settings) {
   let previous: string | null;
   try {
     previous = localStorage.getItem('neon-dive.settings');
-    localStorage.setItem('neon-dive.settings', JSON.stringify(backup.settings));
   } catch {
+    noteStorage(writeIssues, 'settings', 'blocked');
     return false;
   }
+  if (!write('settings', backup.settings)) return false;
   if (!write('stats', backup.stats)) {
     try {
       if (previous === null) localStorage.removeItem('neon-dive.settings');

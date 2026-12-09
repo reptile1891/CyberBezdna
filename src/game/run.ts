@@ -1347,7 +1347,7 @@ export class Run extends Phaser.Scene implements RunView {
     const inside = this.room === this.metro.entry && inRoom(this.room, this.player.x, this.player.y);
     if (!this.lesson && inside && view.takeGuide()) {
       this.lessonAim = this.aim;
-      this.lesson = new EntryGuide(text => view.guide(text), () => {
+      this.lesson = new EntryGuide(view.settings.keys, text => view.guide(text), () => {
         view.storyFlag('tutorial');
         this.lesson = undefined;
       });
@@ -1357,7 +1357,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.lesson.update(dt, controls.touch, inside, [
       this.walking, Math.abs(this.aim - this.lessonAim) > .25 || this.firedAt >= 0,
       this.firedAt >= 0, this.elapsed < this.dashEnd, interacting && !!this.nearby
-    ]);
+    ], view.settings.keys);
   }
 
   private story(moment: Moment, radio = true) {

@@ -74,6 +74,7 @@ export const bossExposed = (boss: Enemy, time: number) =>
   boss.state === 'recover' && time < (boss.exposedUntil ?? 0);
 
 const eliteHealth = (base: number, elite?: boolean) => elite ? Math.ceil(base * 1.35) : base;
+const summonedKinds = new Set<EnemyId>(['drone', 'turret', 'ironSentry', 'ironMite', 'rotMite', 'dataClone', 'chorusVoice', 'zeroSegment']);
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const gaitRate: Record<EnemyId, number> = { cyborg: 2.8, gunner: 2.3, sniper: 1.65, guard: 1.35, brute: 1.45, drone: 3.2, warden: 1.45, samurai: 2.8, bandit: 1.8, runner: 2, smuggler: 1.7, psycho: 3.2, merc: 1.35, turret: 1.2, butcher: 1.4, welder: 1.6, breaker: 1.3, repair: 2.8, assembler: 2.3, magnetGuard: 1.4,
@@ -325,14 +326,16 @@ export class EnemyForce {
     for (const sector of saved.sectors) {
       const room = this.metro.rooms.find(candidate => candidate.id === sector.roomId);
       if (!room || room.safe || this.sectors.has(room.id)) continue;
-      const restored = sector.enemies.map(state => {
+      const restored = sector.enemies.flatMap(state => {
+        // A checkpoint has no remaining death animation. Finished summons can be reclaimed now.
+        if (state.hp <= 0 && this.temporary(state.kind, room)) return [];
         const point = state.hp > 0 ? this.fitSpawn(state, room, state.radius) : state;
         const enemy = this.spawn(state.kind, point, room, state.elite);
         Object.assign(enemy, state, { x: point.x, y: point.y, laserEnd: { ...state.laserEnd } });
         const previous = oldBalance ? previousBossHealth[state.kind] : undefined;
         if (previous && enemy.hp > 0) enemy.hp = Math.max(1, Math.floor(enemy.hp * enemies[state.kind].hp / previous));
         enemy.sprite.setVisible(false).setRotation(state.angle);
-        return enemy;
+        return [enemy];
       });
       this.sectors.set(room.id, restored);
     }
@@ -1204,11 +1207,15 @@ export class EnemyForce {
     else enemy.sprite.setTint(this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff : this.hooks.infected(enemy.id) ? 0xaaffbc : 0xffffff);
   }
 
+  private temporary(kind: EnemyId, room: Room) {
+    return summonedKinds.has(kind) && (this.metro.biome !== 'metro' || room.kind === 'boss');
+  }
+
   private removeDestroyedDrones(time: number) {
     for (let i = this.active.length - 1; i >= 0; i--) {
       const enemy = this.active[i];
-      if (this.metro.biome === 'metro' && enemy.room.kind !== 'boss') continue;
-      if ((enemy.kind !== 'drone' && enemy.kind !== 'turret' && enemy.kind !== 'ironSentry' && enemy.kind !== 'ironMite' && enemy.kind !== 'rotMite' && enemy.kind !== 'dataClone' && enemy.kind !== 'chorusVoice' && enemy.kind !== 'zeroSegment') || enemy.state !== 'dead' || time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy)) continue;
+      if (enemy.state !== 'dead' || !this.temporary(enemy.kind, enemy.room) ||
+          time - (enemy.visual.deathAt ?? -Infinity) < collapseTime(enemy)) continue;
       enemy.sprite.destroy();
       this.active.splice(i, 1);
       const sector = this.sectors.get(enemy.room.id)!;
