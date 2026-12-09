@@ -54,7 +54,7 @@ export class Anomalies {
 
   constructor(scene: Phaser.Scene, private readonly world: Metro, private readonly hooks: {
     hurt: (amount: number) => void; hit: (enemy: Enemy, amount: number) => void; sound: (sound: Sound) => void;
-  }) {
+  }, private readonly spacing = 1) {
     this.marks = scene.add.graphics().setDepth(6);
     for (const room of world.rooms) {
       if (room.safe || room.kind === 'entry' || room.kind === 'secret') continue;
@@ -159,7 +159,7 @@ export class Anomalies {
       } else if (zone.end && time >= zone.end) {
         this.switch(zone, false);
         zone.tell = zone.end = 0;
-        zone.next = time + (arena ? 3.65 - Math.max(0, bossPhase) * .64 : 3.55) + index * .21;
+        zone.next = time + ((arena ? 3.65 - Math.max(0, bossPhase) * .64 : 3.55) + index * .21) * this.spacing;
       }
       if (zone.end) this.process(zone, player, foes, dt, light);
       else if (zone.kind === 'phase' && zone.cell) {

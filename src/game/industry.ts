@@ -60,7 +60,7 @@ export class Industry {
     cover: (x: number, y: number) => void;
     anchored: () => boolean;
     amplified: () => boolean;
-  }) {
+  }, private readonly spacing = 1) {
     this.field = scene.add.graphics().setDepth(5);
     for (const room of world.rooms) {
       if (room.safe || room.kind === 'entry' || room.kind === 'secret') continue;
@@ -207,7 +207,7 @@ export class Industry {
         }
         continue;
       }
-      const period = arena && bossPhase === 2 ? 3.1 : phaseLength;
+      const period = (arena && bossPhase === 2 ? 3.1 : phaseLength) * this.spacing;
       const cycle = elapsed - this.joinedAt + machine.phase;
       const beat = Math.floor(cycle / period);
       const countdown = cycle % period;

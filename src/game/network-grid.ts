@@ -50,7 +50,7 @@ export class NetworkGrid {
     spawn: (point: Point) => void;
     sound: (sound: Sound) => void;
     beam: (a: Point, b: Point, tint: number) => void;
-  }) {
+  }, private readonly spacing = 1) {
     this.marks = scene.add.graphics().setDepth(5);
     for (const room of world.rooms) {
       if (room.safe || room.kind === 'entry' || room.kind === 'secret') continue;
@@ -187,7 +187,7 @@ export class NetworkGrid {
       if (node.firesAt && !warning) {
         node.firesAt = 0;
         node.cycle++;
-        node.next = time + spacing[kind] * (arena && bossPhase === 2 ? .72 : 1);
+        node.next = time + spacing[kind] * (arena && bossPhase === 2 ? .72 : 1) * this.spacing;
         switch (kind) {
           case 'laser':
             this.hooks.sound('data-laser');

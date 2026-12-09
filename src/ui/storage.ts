@@ -1,3 +1,5 @@
+import { emptyCareer, readCareer } from './career';
+import type { Career } from './career';
 import { isEndingId } from '../game/data/finales';
 import type { EndingId } from '../game/data/finales';
 import { emptyStory, readStory } from './story-state';
@@ -28,6 +30,7 @@ export interface Stats {
   story: StoryState;
   endings: EndingId[];
   nextLine: boolean;
+  career: Career;
 }
 
 export const HISTORY_LIMIT = 20;
@@ -35,7 +38,7 @@ export const HISTORY_LIMIT = 20;
 const settings: Settings = { ...DEFAULT_MIX, shake: true, effects: 'balanced', quality: 'full', art: 'authored', debug: false };
 const initialStats: Stats = {
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
-  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false
+  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, career: emptyCareer
 };
 
 function read<T extends object>(key: string, defaults: T): T {
@@ -92,13 +95,14 @@ export function loadStats(fallback = initialStats): Stats {
   const endings = [...new Set([...(Array.isArray(saved.endings) ? saved.endings : []), ...history.map(run => run.finale)]
     .filter(isEndingId))];
   return { ...saved, cores, starter, unlockedStarters, history, records, endings,
-    story: readStory(saved.story), activeRun: readCheckpoint(saved.activeRun) };
+    career: readCareer(saved.career, history), story: readStory(saved.story), activeRun: readCheckpoint(saved.activeRun) };
 }
 
 export const saveSettings = (value: Settings) => write('settings', value);
 
 export function updateStats<T>(profile: Stats, change: (latest: Stats) => T) {
   const latest = loadStats(profile);
+  if (!latest.career.boardSeed) latest.career.boardSeed = (Math.random() * 0xffffffff) >>> 0 || 1;
   const value = change(latest);
   const saved = write('stats', latest);
   if (saved) unsaved.delete(profile);

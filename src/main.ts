@@ -45,13 +45,13 @@ export const game = new Phaser.Game({
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
   scene: [Boot, Run]
 });
-view.bind((seed, checkpoint) => {
+view.bind((seed, checkpoint, plan) => {
   if (view.run) {
     view.showMenu();
     game.scene.stop('run');
   }
   void mobile.enter();
-  game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, view, controls, audio, mobile });
+  game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, plan, view, controls, audio, mobile });
 }, () => {
   view.showMenu();
   game.scene.stop('run');

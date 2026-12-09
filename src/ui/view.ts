@@ -1,3 +1,8 @@
+import { boardOffers, campaign, conditions, contractBonus, contractStatus, contractTitle, depthOf, isCondition } from '../game/expedition';
+import type { ExpeditionPlan, ExpeditionProgress } from '../game/expedition';
+import { isBiome } from '../game/biomes';
+import { hasEnding, hasReturned, recordCareer } from './career';
+import { boardMarkup, careerMarkup, replayTalk } from './expedition-board';
 import kiraPortrait from '../art/story/portraits/kira.webp';
 import veraPortrait from '../art/story/portraits/vera.webp';
 import markPortrait from '../art/story/portraits/mark.webp';
@@ -42,10 +47,11 @@ export interface Hud {
   objective: string; interaction: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result';
+export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics';
 
 export interface RunView {
   expeditionId: string;
+  expedition: ExpeditionProgress;
   seed: number;
   checkpoint: () => RunCheckpoint | null;
   metro: Metro;
@@ -99,7 +105,9 @@ export class View {
   private hud: HTMLElement;
   private mini: HTMLCanvasElement;
   private fields: Record<string, HTMLElement>;
-  private launch = (_seed?: number, _checkpoint?: RunCheckpoint) => {};
+  private launch = (_seed?: number, _checkpoint?: RunCheckpoint, _plan?: ExpeditionPlan) => {};
+  private draft: ExpeditionPlan = { ...campaign };
+  private pendingLaunch?: ExpeditionPlan;
   private leave = () => {};
   private safeSeed?: number;
   private openingAudio = (_active: boolean, _liveRun?: boolean) => {};
@@ -222,7 +230,7 @@ export class View {
     this.fillStats();
   }
 
-  bind(launch: (seed?: number, checkpoint?: RunCheckpoint) => void, leave: () => void, command: (command: Command) => void,
+  bind(launch: (seed?: number, checkpoint?: RunCheckpoint, plan?: ExpeditionPlan) => void, leave: () => void, command: (command: Command) => void,
     setMix: (settings: Mix) => void, openingAudio: (active: boolean, liveRun?: boolean) => void) {
     this.launch = launch;
     this.leave = leave;
@@ -233,6 +241,7 @@ export class View {
       if (element.dataset.command) { command(element.dataset.command as Command); return; }
       switch (element.dataset.action) {
         case 'start':
+          this.pendingLaunch = undefined;
           this.refreshProfile();
           if (this.stats.activeRun) this.show('replace-run');
           else this.startNew();
@@ -243,7 +252,34 @@ export class View {
           this.show('endings');
           break;
         case 'confirm-line':
-          if (this.panel === 'new-line' && !this.stats.activeRun) this.launch();
+          if (this.panel === 'new-line' && !this.stats.activeRun) this.launchPlan();
+          break;
+        case 'expeditions':
+          if (this.run) this.leave();
+          this.refreshProfile();
+          this.show('expeditions');
+          break;
+        case 'dispatch':
+          if (this.panel !== 'expeditions') break;
+          this.refreshProfile();
+          if (this.draft.mode === 'dive' && !hasEnding(this.stats) || this.draft.condition && !hasReturned(this.stats)) {
+            this.show('expeditions');
+            break;
+          }
+          if (this.draft.contract && !this.offers().some(offer =>
+            offer.id === this.draft.contract?.id && offer.biome === this.draft.contract.biome &&
+            offer.variant === this.draft.contract.variant)) {
+            this.draft.contract = undefined;
+            this.show('expeditions');
+            break;
+          }
+          this.pendingLaunch = { ...this.draft };
+          if (this.stats.activeRun) this.show('replace-run');
+          else this.startNew();
+          break;
+        case 'statistics':
+          this.refreshProfile();
+          this.show('statistics');
           break;
         case 'guide': {
           this.requestingGuide = true;
@@ -286,6 +322,7 @@ export class View {
           this.show('history');
           break;
         case 'restart':
+          this.pendingLaunch = undefined;
           this.refreshProfile();
           if (this.stats.activeRun) {
             this.leave();
@@ -303,14 +340,18 @@ export class View {
         case 'close': this.close(); break;
         default: {
           const [action, choice] = element.dataset.action?.split('/') ?? [];
-          if (action === 'epilogue' && isEndingId(choice) && this.stats.endings.includes(choice)) {
+          if (action === 'contract' && this.panel === 'expeditions') {
+            this.draft.contract = choice === 'none' ? undefined : this.offers()[Number(choice)];
+            this.show('expeditions');
+          } else if (action === 'epilogue' && isEndingId(choice) && this.stats.endings.includes(choice)) {
             const panel = this.panel;
             this.playFinale(choice, () => {
               if (panel === 'history' || panel === 'endings') this.show(panel);
             });
           } else if (action === 'talk' && this.panel === 'shelter' && isCrewId(choice)) {
             const lines = shelterTalk(choice, this.stats.story.discovered, this.stats.history[0]?.outcome);
-            this.converse(crew[choice].name, lines, () => this.show('shelter'), choice);
+            this.converse(crew[choice].name, [...lines, [crew[choice].name, replayTalk(choice, this.stats)]],
+              () => this.show('shelter'), choice);
           } else if (action === 'starter' && this.panel === 'shelter' && (choice === 'standard' || isUnlockableStarter(choice))) {
             selectStarter(this.stats, choice);
             this.fillStats();
@@ -325,6 +366,19 @@ export class View {
     this.root.addEventListener('input', event => {
       const input = event.target as HTMLInputElement | HTMLSelectElement;
       const name = input.name;
+      if (name === 'expedition-route' && this.panel === 'expeditions') {
+        if (input.value === 'campaign') this.draft = { ...campaign, condition: this.draft.condition };
+        else if (isBiome(input.value) && hasEnding(this.stats)) this.draft = { mode: 'dive', biome: input.value, condition: this.draft.condition };
+        this.show('expeditions');
+        this.modal.querySelector<HTMLSelectElement>('[name="expedition-route"]')?.focus({ preventScroll: true });
+        return;
+      }
+      if (name === 'expedition-condition' && this.panel === 'expeditions') {
+        this.draft.condition = isCondition(input.value) && hasReturned(this.stats) ? input.value : undefined;
+        this.show('expeditions');
+        this.modal.querySelector<HTMLSelectElement>('[name="expedition-condition"]')?.focus({ preventScroll: true });
+        return;
+      }
       if (name === 'music' || name === 'sfx' || name === 'ambience') {
         this.settings[name] = Number(input.value) / 100;
         input.parentElement!.querySelector('output')!.textContent = input.value + '%';
@@ -351,16 +405,33 @@ export class View {
   }
 
   private startNew() {
+    if (this.pendingLaunch?.mode === 'dive') { this.launchPlan(); return; }
     if (this.stats.nextLine && !this.stats.activeRun) { this.show('new-line'); return; }
     if (!this.stats.story.flags.includes('intro') && this.stats.runs === 0 && !this.stats.activeRun &&
       this.stats.cores === 0 && !this.stats.records.length && !this.stats.history.length && !this.stats.unlockedStarters.length) {
       this.playOpening(true);
       return;
     }
-    const seed = this.safeSeed;
-    this.safeSeed = undefined;
-    this.launch(seed);
+    this.launchPlan();
   }
+
+  private launchPlan() {
+    const seed = this.safeSeed;
+    const plan = this.pendingLaunch;
+    this.safeSeed = undefined;
+    this.pendingLaunch = undefined;
+    this.draft.contract = undefined;
+    this.launch(seed, undefined, plan);
+  }
+
+  private offers() {
+    return boardOffers(this.stats.career.boardSeed, this.stats.runs, this.draft, this.stats.career.deepest);
+  }
+
+  private contractProgress(run: RunView) {
+    return contractStatus(run.expedition, run.metro.biome, run.cores, run.credits, run.gunIds);
+  }
+
 
   private playOpening(first: boolean) {
     this.hidePanel();
@@ -370,7 +441,7 @@ export class View {
       if (!seen) return;
       this.storyFlag('intro');
       this.discoverStory('signal');
-      if (first) this.show('shelter');
+      if (first) this.show(this.pendingLaunch ? 'expeditions' : 'shelter');
     });
   }
 
@@ -432,11 +503,16 @@ export class View {
         if (latest.activeRun) {
           const { id, seed, elapsed, kills } = latest.activeRun;
           latest.kills += kills;
-          const abandoned: RunRecord = { id, seed, elapsed, kills, biome: latest.activeRun.biome, secured: 0, outcome: 'abandoned', finishedAt: Date.now() };
+          const previous = latest.activeRun;
+          const plan = previous.expedition?.plan;
+          recordCareer(latest, previous.biome ?? 'metro', previous.expedition, previous.cores, elapsed, 'abandoned', false, false, false, false);
+          const abandoned: RunRecord = { id, seed, elapsed, kills, biome: latest.activeRun.biome, secured: 0, outcome: 'abandoned', finishedAt: Date.now(), mode: plan?.mode, condition: plan?.condition,
+            contract: plan?.contract && { offer: plan.contract, done: false } };
           latest.history = [abandoned, ...latest.history].slice(0, HISTORY_LIMIT);
         }
         latest.runs++;
-        latest.nextLine = false;
+        if (run.expedition.plan.mode === 'campaign') latest.nextLine = false;
+        latest.career.deepest = Math.max(latest.career.deepest, depthOf(run.metro.biome));
         latest.activeRun = current;
       });
     }
@@ -453,6 +529,7 @@ export class View {
       const active = latest.activeRun;
       if (biomes[active.biome ?? 'metro'].depth > biomes[current.biome ?? 'metro'].depth || active.elapsed > current.elapsed) return;
       latest.activeRun = current;
+      latest.career.deepest = Math.max(latest.career.deepest, depthOf(current.biome ?? 'metro'));
       if (record && !latest.records.includes(record)) latest.records.push(record);
     });
   }
@@ -599,7 +676,15 @@ export class View {
     const { value, saved } = updateStats(this.stats, latest => {
       if (latest.activeRun?.id !== run.expeditionId ||
           (latest.activeRun.biome ?? 'metro') !== run.metro.biome || latest.activeRun.elapsed > run.elapsed) return;
-      const secured = outcome === 'victory' || outcome === 'evacuation' ? run.cores : 0;
+      const { plan, bosses, relays } = run.expedition;
+      const returned = outcome === 'victory' || outcome === 'evacuation';
+      const complete = returned && relays === 2 && bosses.includes(run.metro.biome);
+      const status = this.contractProgress(run);
+      const contracted = !!status?.ready && returned && (plan.mode === 'campaign' || complete);
+      const modified = complete && !!plan.condition;
+      const contract = contracted && status ? contractBonus(status.offer) : 0;
+      const condition = modified && plan.condition ? conditions[plan.condition].bonus : 0;
+      const secured = returned ? run.cores + contract + condition : 0;
       latest.cores += secured;
       latest.kills += run.kills;
       if (outcome === 'victory') {
@@ -613,13 +698,15 @@ export class View {
       }
       const record: RunRecord = {
         id: run.expeditionId, seed: run.seed, biome: run.metro.biome, elapsed: run.elapsed, kills: run.kills, secured,
-        outcome, finishedAt: Date.now(), finale
+        outcome, finishedAt: Date.now(), finale, mode: plan.mode, condition: plan.condition,
+        contract: status && { offer: status.offer, done: contracted }
       };
+      recordCareer(latest, run.metro.biome, run.expedition, run.cores, run.elapsed, outcome, complete, contracted, modified, !!finale);
       latest.history = [record, ...latest.history].slice(0, HISTORY_LIMIT);
       latest.activeRun = null;
-      return record;
+      return { secured, contract, condition };
     });
-    return value && { saved, secured: value.secured };
+    return value && { saved, ...value };
   }
 
   chooseDescent(next: string, evacuate: () => void, descend: () => void, exchange?: StoryId) {
@@ -665,7 +752,7 @@ export class View {
     this.radio.clear();
     this.offerRecap();
     const receipt = this.record(outcome, finale);
-    if (finale && !receipt) {
+    if (!receipt) {
       this.open('result', `<h2>Состояние экспедиции изменилось</h2>
         <p>Проверь журнал экспедиций и активное сохранение.</p>
         <div class="dialog-actions">${button('В меню', 'menu', 'primary')}</div>`);
@@ -682,7 +769,11 @@ export class View {
         ['Сигнал в убежище', 'Вера приняла резервный нейроснимок. Восстановление началось. Снаряжение осталось на глубине.'] :
         ['Связь оборвалась', 'Твоё снаряжение осталось на глубине.']
     } as const;
-    const [title, description] = finale ? [finales[finale].title, finales[finale].message] : messages[outcome];
+    const dive = run.expedition.plan.mode === 'dive';
+    const progress = this.contractProgress(run);
+    const condition = run.expedition.plan.condition;
+    const [title, description] = finale ? [finales[finale].title, finales[finale].message] :
+      dive && outcome === 'victory' ? ['Вылазка завершена', 'Марк открыл шлюз убежища. Снаряжение и отсчёт остались на глубине.'] : messages[outcome];
     const died = outcome === 'death';
     const markup = `
       <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : finale ? 'ГЛУБИНА −06 · ВОЗВРАЩЕНИЕ' : 'СИГНАЛ СТАБИЛЕН'}</div>
@@ -692,9 +783,14 @@ export class View {
         <span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span>
         <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : receipt?.saved === false ? 'ЯДЕР В ЭТОЙ ВКЛАДКЕ' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
+      ${progress || condition ? `<ul class="dispatch-receipt">
+        ${progress ? `<li><strong>${progress.title}</strong><span>${receipt?.contract ? 'Выполнен · +' + receipt.contract + ' ядра' : 'Не выполнен'}</span></li>` : ''}
+        ${condition ? `<li><strong>${conditions[condition].name}</strong><span>${receipt?.condition ? 'Пройдено · +' + receipt.condition + ' ядра' : 'Бонус не получен'}</span></li>` : ''}
+      </ul>` : ''}
       <p class="seed">SEED ${seed}${outcome === 'victory' && !finale ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
       <div class="dialog-actions">
-        ${button((this.stats.nextLine ? 'Новая линия экспедиции' : text.restart) + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
+        ${dive ? button('К доске контрактов' + arrow, 'expeditions', 'primary') :
+          button((this.stats.nextLine ? 'Новая линия экспедиции' : text.restart) + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
       </div>
     `;
     const reveal = () => { if (this.run === run && this.result) this.open('result', markup); };
@@ -921,6 +1017,8 @@ export class View {
           <img alt="" src="${portraits[id]}" width="400" height="400"><span><strong>${crew[id].name}</strong><small>${crew[id].role}</small></span>
         </button>`).join('')}
       </section>
+      <div class="dispatch-shelter"><div><strong>Доска контрактов</strong><small>Кира · заявки и маршруты на глубину</small></div>
+        ${button('К доске', 'expeditions', 'primary')}</div>
       <div class="dialog-actions story-briefing">${button(this.stats.story.flags.includes('briefing') ? 'Первый разговор' : 'Поговорить перед спуском', 'briefing', 'quiet')}</div>
       <p>Выбери оружие для следующего спуска. «Осколок» входит в каждый комплект.</p>
       <div class="starter-grid">${choices.map(id => {
@@ -951,6 +1049,15 @@ export class View {
     const close = button(text.back, 'close', 'quiet');
     if (panel === 'shelter') {
       this.showShelter();
+    } else if (panel === 'expeditions') {
+      if (!this.stats.career.boardSeed) updateStats(this.stats, () => {});
+      const scroll = this.panel === panel ? this.modal.scrollTop : 0;
+      const offers = this.offers();
+      this.draft.contract = offers.find(offer => offer.id === this.draft.contract?.id);
+      this.open(panel, boardMarkup(this.stats, this.draft, offers, portraits.kira));
+      this.modal.scrollTop = scroll;
+    } else if (panel === 'statistics') {
+      this.open(panel, careerMarkup(this.stats, timeString));
     } else if (panel === 'archive') {
       const owned = this.stats.records;
       const entries = owned.map(id => {
@@ -981,13 +1088,16 @@ export class View {
     } else if (panel === 'history') {
       const rows = this.stats.history.map(entry => `<li>
         <div><strong>${outcomeTitle[entry.outcome]}</strong><small>${dateFormat.format(entry.finishedAt)}</small>
-        ${entry.finale ? `<small>${finales[entry.finale].title}</small>` : ''}</div>
+        ${entry.finale ? `<small>${finales[entry.finale].title}</small>` : ''}
+        ${entry.mode === 'dive' ? '<small>Глубинная вылазка</small>' : ''}
+        ${entry.contract?.offer ? `<small>${contractTitle(entry.contract.offer)} · ${entry.contract.done ? 'сдан' : 'не сдан'}</small>` : ''}
+        ${entry.condition ? `<small>${conditions[entry.condition].name}</small>` : ''}</div>
         <span>${timeString(entry.elapsed)}</span><span>ЦЕЛИ <b>${entry.kills}</b></span>
         <span>ЯДРА <b>${entry.secured}</b></span><small>${biomes[entry.biome ?? 'metro'].depth} · SEED ${entry.seed}</small>
       </li>`).join('');
       this.open(panel, `<h2>Журнал экспедиций</h2>
         ${rows ? '<ul class="run-history">' + rows + '</ul>' : '<p>Здесь появятся итоги завершённых экспедиций.</p>'}
-        <div class="dialog-actions">${this.stats.endings.length ? button('Концовки', 'endings') : ''}${close}</div>`);
+        <div class="dialog-actions">${button('Статистика и достижения', 'statistics')}${this.stats.endings.length ? button('Концовки', 'endings') : ''}${close}</div>`);
     } else if (panel === 'endings') {
       this.open(panel, `<h2>Полученные концовки</h2><div class="ending-library">
         ${this.stats.endings.map(id => `<article><h3>${endings[id].title}</h3>
@@ -1003,7 +1113,13 @@ export class View {
         <div class="dialog-actions">${button('Начать заново', 'replace', 'primary')}${close}</div>`);
       this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     } else if (panel === 'pause') {
-      this.open(panel, `<div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2><div class="dialog-actions stack">
+      const progress = this.run && this.contractProgress(this.run);
+      const condition = this.run?.expedition.plan.condition;
+      this.open(panel, `<div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
+        ${progress || condition ? `<ul class="dispatch-receipt">
+          ${progress ? `<li><strong>${progress.title}</strong><span>${progress.ready ? 'Готов к сдаче' : progress.text}</span></li>` : ''}
+          ${condition ? `<li><strong>${conditions[condition].name}</strong><span>+${conditions[condition].bonus} ядра при завершении</span></li>` : ''}
+        </ul>` : ''}<div class="dialog-actions stack">
         ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);
     } else if (panel === 'settings') {
       const { shake, effects, quality, art, debug } = this.settings;
@@ -1065,6 +1181,11 @@ export class View {
   }
 
   private close() {
+    if (this.panel === 'replace-run' || this.panel === 'new-line') {
+      const planned = this.pendingLaunch;
+      this.pendingLaunch = undefined;
+      if (planned) { this.show('expeditions'); return; }
+    }
     if (this.panel === 'finale' && this.finaleScene) { this.finaleScene.back(); return; }
     if (this.panel === 'dialogue' && this.dialogueEnd) {
       this.dialogueEnd(false);

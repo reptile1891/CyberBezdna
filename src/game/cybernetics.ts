@@ -86,7 +86,7 @@ function apply(modifiers: CyberModifiers, boost?: Boost) {
   for (const [key, value] of Object.entries(boost) as [keyof CyberModifiers, number][]) modifiers[key] += value;
 }
 
-export function cyberProfile(installed: Iterable<ImplantId>, calibrated = false): CyberProfile {
+export function cyberProfile(installed: Iterable<ImplantId>, calibrated = false, interference = 0): CyberProfile {
   const ids = [...new Set(installed)];
   const modifiers = { ...defaults };
   let raw = 0;
@@ -97,7 +97,7 @@ export function cyberProfile(installed: Iterable<ImplantId>, calibrated = false)
     apply(modifiers, effects[id]?.base);
   }
   const load = Math.max(0, raw - Math.min(18, electronics * modifiers.shunt));
-  const capacity = 100 + modifiers.capacity + (calibrated ? CALIBRATION_CAPACITY : 0);
+  const capacity = 100 - interference + modifiers.capacity + (calibrated ? CALIBRATION_CAPACITY : 0);
   const tier = loadTier(load, capacity);
   const benefits = tier > 0 ? ids.filter(id => effects[id]?.overloaded) : [];
   for (const id of benefits) apply(modifiers, effects[id]?.overloaded);

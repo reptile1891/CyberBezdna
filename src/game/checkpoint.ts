@@ -1,3 +1,5 @@
+import { isCondition, isContractOffer, readExpedition } from './expedition';
+import type { ExpeditionProgress } from './expedition';
 import type { AnomalyCheckpoint } from './anomalies';
 import { finales } from './data/finales';
 import type { FinaleId } from './data/finales';
@@ -36,6 +38,9 @@ export type RunRecord = {
   outcome: RunOutcome | 'abandoned';
   finishedAt: number;
   finale?: FinaleId;
+  mode?: 'campaign' | 'dive';
+  contract?: { offer: ExpeditionProgress['plan']['contract']; done: boolean };
+  condition?: ExpeditionProgress['plan']['condition'];
 };
 
 export interface RunCheckpoint {
@@ -43,6 +48,7 @@ export interface RunCheckpoint {
   id: string;
   seed: number;
   biome?: BiomeId;
+  expedition?: ExpeditionProgress;
   station?: StationPlacement;
   architecture?: ArchitecturePlacement[];
   player: Point;
@@ -310,7 +316,9 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
     return !!room && roomId(room.id) && typeof room.discovered === 'boolean' && typeof room.cleared === 'boolean' &&
       (room.relay === undefined || room.relay === 'offline' || room.relay === 'online');
   })) return null;
-  const checkpoint = c as RunCheckpoint;
+  const expedition = readExpedition(c.expedition);
+  if (c.expedition !== undefined && (!expedition || expedition.plan.mode === 'dive' && expedition.plan.biome !== (c.biome ?? 'metro'))) return null;
+  const checkpoint = { ...c, expedition } as RunCheckpoint;
   const security = checkpoint.security;
   // Versions before 0.5.1 could write a negative score after a peaceful event.
   return security && security.score < 0 ? { ...checkpoint, security: { ...security, score: 0, warning: undefined } } : checkpoint;
@@ -321,6 +329,9 @@ export function isRunRecord(value: unknown): value is RunRecord {
   return !!r && id(r.id) && seed(r.seed) && finite(r.elapsed) && r.elapsed >= 0 &&
     (r.biome === undefined || isBiome(r.biome)) &&
     (r.finale === undefined || r.biome === 'zero' && r.outcome === 'victory' && inCatalog(r.finale, finales)) &&
+    (r.mode === undefined || r.mode === 'campaign' || r.mode === 'dive') &&
+    (r.condition === undefined || isCondition(r.condition)) &&
+    (r.contract === undefined || !!r.contract && typeof r.contract.done === 'boolean' && isContractOffer(r.contract.offer)) &&
     natural(r.kills) && natural(r.secured) && natural(r.finishedAt) && r.finishedAt < 8640000000000000 &&
     ['victory', 'evacuation', 'death', 'abandoned'].some(outcome => outcome === r.outcome);
 }

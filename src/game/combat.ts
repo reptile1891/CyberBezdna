@@ -446,7 +446,8 @@ export class Combat {
     arc: (from: Point, to: Point) => void;
     burst: (point: Point, radius: number, color: number, sound: 'explosion' | 'emp') => void;
     visible: (from: Point, to: Point) => boolean;
-  }) {
+  }, private readonly interference = 0) {
+    this.cyber = this.preview();
     this.on('shot', ({ origin, spec, serial, gun }) => {
       if (gun === 'paradoxGun') {
         if (this.paradoxOrigin) this.queueEcho(this.paradoxOrigin, spec, .28);
@@ -656,16 +657,16 @@ export class Combat {
 
   add(id: ImplantId) {
     this.installed.add(id);
-    this.cyber = cyberProfile(this.installed, this.calibrated);
+    this.cyber = this.preview();
   }
 
   calibrate() {
     this.calibrated = true;
-    this.cyber = cyberProfile(this.installed, true);
+    this.cyber = this.preview();
   }
 
   preview(id?: ImplantId, calibrate = false) {
-    return cyberProfile(id ? [...this.installed, id] : this.installed, this.calibrated || calibrate);
+    return cyberProfile(id ? [...this.installed, id] : this.installed, this.calibrated || calibrate, this.interference);
   }
 
   healing(amount: number) {
@@ -772,7 +773,7 @@ export class Combat {
     this.tempoHits = saved.tempoHits ?? 0;
     this.refractAt = saved.refractAt ?? 0;
     this.drones.push(...(saved.drones ?? []).map(drone => ({ ...drone })));
-    this.cyber = cyberProfile(this.installed, this.calibrated);
+    this.cyber = this.preview();
   }
 
   get speed() { return this.has('surge') ? 134 : 114; }

@@ -69,7 +69,7 @@ export class Colony {
     fire: (point: Point, spec: ShotSpec) => void;
     burst: (point: Point, color: number) => void;
     sound: (sound: Sound) => void;
-  }) {
+  }, private readonly spacing = 1) {
     this.field = scene.add.graphics().setDepth(5);
     for (const room of world.rooms) {
       if (room.safe || room.kind === 'entry' || room.kind === 'secret') continue;
@@ -229,7 +229,7 @@ export class Colony {
       }
       if (node.strike && !warning) {
         node.strike = 0;
-        node.next = time + spec.period * (arena && bossPhase === 2 ? .66 : 1);
+        node.next = time + spec.period * (arena && bossPhase === 2 ? .66 : 1) * this.spacing;
         switch (kind) {
           case 'pool':
           case 'growth':

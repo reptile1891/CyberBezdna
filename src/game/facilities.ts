@@ -53,7 +53,7 @@ export function makeStock(seed: number, roomId: number, rotation: number, previo
 
 export const restockPrice = (merchant: Merchant) => 16 + Math.min(42, merchant.rotation * 7);
 
-function retainsRoute(metro: Metro, blocked: readonly number[]) {
+export function retainsRoute(metro: Metro, blocked: readonly number[]) {
   const known = new Set([metro.entry.id]);
   for (const id of known) {
     for (const next of metro.rooms.find(room => room.id === id)!.neighbors) {

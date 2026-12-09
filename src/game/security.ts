@@ -22,7 +22,7 @@ export class Security {
   private nextNoise = 0;
   private warning?: Warning;
 
-  constructor(private readonly warn: (points: readonly Point[], duration: number) => void) {}
+  constructor(private readonly warn: (points: readonly Point[], duration: number) => void, private readonly hunt = false) {}
 
   get score() { return this.threat; }
   get level() { return WAVE_THRESHOLDS.reduce((level, threshold) => level + Number(this.threat >= threshold), 0); }
@@ -36,7 +36,7 @@ export class Security {
   shot(time: number, loud: boolean) {
     if (time < this.nextNoise) return;
     this.nextNoise = time + 0.26;
-    this.add(loud ? 2.8 : 1.6);
+    this.add((loud ? 2.8 : 1.6) * (this.hunt ? 2 : 1));
   }
 
   reduce(amount: number) {

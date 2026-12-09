@@ -1,0 +1,93 @@
+import { biomes } from '../game/biomes';
+import { weapons } from '../game/catalog';
+import { conditions, conditionIds, contractBonus, contractText, contractTitle, depths, diveKits } from '../game/expedition';
+import type { ContractOffer, ExpeditionPlan } from '../game/expedition';
+import type { CrewId } from '../game/data/shelter-story';
+import { achievements, badges, favorite, hasEnding, hasReturned } from './career';
+import type { Stats } from './storage';
+
+export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: ContractOffer[], portrait: string) {
+  const graduated = hasEnding(stats);
+  const veteran = hasReturned(stats);
+  const condition = plan.condition && conditions[plan.condition];
+  const kit = diveKits[plan.biome];
+  return `<div class="dispatch-header">
+      <div><div class="dialog-kicker">УБЕЖИЩЕ · ЧАСТОТА КИРЫ</div><h2>Доска контрактов</h2>
+      <p>«С поверхности поступили три заявки. Берёшь одну или идёшь по своим делам».</p></div>
+      <img src="${portrait}" alt="Кира" width="72" height="72">
+    </div>
+    <div class="dispatch-selects">
+      <label>Маршрут <select name="expedition-route">
+        <option value="campaign" ${plan.mode === 'campaign' ? 'selected' : ''}>Кампания · Мёртвое метро</option>
+        ${depths.map(id => `<option value="${id}" ${plan.mode === 'dive' && plan.biome === id ? 'selected' : ''} ${graduated ? '' : 'disabled'}>
+          Вылазка · ${biomes[id].depth} ${biomes[id].name}</option>`).join('')}
+      </select></label>
+      <label>Особое условие <select name="expedition-condition" ${veteran ? '' : 'disabled'}>
+        <option value="">Обычные условия</option>
+        ${conditionIds.map(id => `<option value="${id}" ${plan.condition === id ? 'selected' : ''}>${conditions[id].name}</option>`).join('')}
+      </select></label>
+    </div>
+    ${plan.mode === 'dive' ? `<p class="dispatch-note">Отдельная вылазка на один этаж. Для сдачи контракта нужны два реле, победа над боссом и эвакуация.
+      Стартовый комплект — «Осколок», «${weapons[kit.gun].name}», импланты ${kit.implants.length} · аптечки ${kit.medkit} · глушилки ${kit.jammer}.</p>` :
+      !graduated ? '<p class="dispatch-note">Глубинные вылазки откроются после сюжетного решения у ядра.</p>' : ''}
+    ${condition ? `<p class="dispatch-note dispatch-risk">${condition.risk} <b>+${condition.bonus} ядра</b> за возвращение после победы над боссом и активации обоих реле на текущей глубине.</p>` :
+      !veteran ? '<p class="dispatch-note">Особые условия откроются после первого успешного возвращения.</p>' : ''}
+    <div class="dispatch-papers" role="group" aria-label="Контракт экспедиции">
+      ${offers.map((offer, index) => {
+        const selected = plan.contract?.id === offer.id;
+        return `<button type="button" class="dispatch-paper" data-action="contract/${index}" aria-pressed="${selected}">
+          <strong>${contractTitle(offer)}</strong><span>${contractText(offer)}</span>
+          <b>+${contractBonus(offer)} ядра · при возвращении</b>
+        </button>`;
+      }).join('')}
+    </div>
+    <div class="dialog-actions dispatch-actions">
+      <button class="btn primary" data-action="dispatch">${plan.mode === 'dive' ? 'Начать вылазку' : 'Начать экспедицию'}</button>
+      <button class="btn" data-action="contract/none" aria-pressed="${!plan.contract}">Без контракта</button>
+      <button class="btn quiet" data-action="shelter">К убежищу</button>
+    </div>`;
+}
+
+export function careerMarkup(stats: Stats, formatTime: (time: number) => string) {
+  const c = stats.career;
+  const earned = badges(stats);
+  const gun = favorite(c);
+  const displayTime = (time?: number) => time ? formatTime(time) : '—';
+  return `<div class="dialog-kicker">УБЕЖИЩЕ · ЛИЧНЫЙ АРХИВ</div><h2>Досье дайвера</h2>
+    <div class="result-grid dispatch-metrics">
+      ${[
+        ['Экспедиции', stats.runs], ['Победы', stats.wins], ['Эвакуации', stats.evacuations],
+        ['Противники', stats.kills], ['Боссы', c.bosses], ['Добыто ядер', c.grossCores],
+        ['Глубина', c.deepest ? biomes[depths[c.deepest - 1]].depth : '—'], ['Сдано контрактов', c.contracts],
+        ['Особые условия', Object.values(c.conditions).reduce((sum, value) => sum + value, 0)], ['Лучший возврат с ядрами', displayTime(c.bestReturn)],
+        ['Лучшая кампания', displayTime(c.bestCampaign)], ['Любимое оружие', gun ? `${gun.name} · ${gun.shots}` : '—']
+      ].map(([label, value]) => `<span>${label}<b>${value}</b></span>`).join('')}
+    </div>
+    ${hasReturned(stats) ? `<details class="dispatch-details"><summary>Особые условия по отдельности</summary>
+      <ul>${conditionIds.map(id => `<li>${conditions[id].name}<b>${c.conditions[id] ?? 0}</b></li>`).join('')}</ul></details>` : ''}
+    ${hasEnding(stats) ? `<details class="dispatch-details"><summary>Лучшее время глубинных вылазок</summary>
+      <ul>${depths.map(id => `<li>${biomes[id].depth} · ${biomes[id].name}<b>${displayTime(c.bestDives[id])}</b></li>`).join('')}</ul></details>` : ''}
+    <details class="dispatch-details" open><summary>Достижения · ${earned.size} / ${Object.keys(achievements).length}</summary>
+      <ul class="dispatch-badges">${(Object.keys(achievements) as Array<keyof typeof achievements>).map(id => `<li data-earned="${earned.has(id)}">
+        <div><strong>${achievements[id][0]}</strong><small>${achievements[id][1]}</small></div>
+        <span aria-label="${earned.has(id) ? 'Получено' : 'Закрыто'}">${earned.has(id) ? '◆' : '◇'}</span>
+      </li>`).join('')}</ul>
+    </details><div class="dialog-actions"><button class="btn" data-action="history">К журналу экспедиций</button>
+    <button class="btn quiet" data-action="close">Назад</button></div>`;
+}
+
+export function replayTalk(id: CrewId, stats: Stats): string {
+  const recent = stats.history[0];
+  switch (id) {
+    case 'kira': return recent?.contract?.done
+      ? 'Подтверждение пришло. Своё ты сделал. Теперь пусть заказчик выполнит свою часть.'
+      : 'Заявки у меня на доске. Пока готовишься к спуску, никто их из-под рук не утащит.';
+    case 'vera': return hasReturned(stats)
+      ? 'В бурю безопасный предел ниже. Посмотри на цифры до спуска. На глубине будет поздно спорить с датчиками.'
+      : 'Вернёшься хоть раз — сможем откалибровать страховку под тяжёлые маршруты.';
+    case 'mark': return recent?.mode === 'dive' && recent.outcome === 'victory'
+      ? 'Вылез прямо с глубины. Я уже ключом стучал по трубе, думал, не услышу ответа.'
+      : hasEnding(stats) ? 'Для короткой вылазки соберу комплект под этаж. Остальное там, на месте, сам найдёшь.'
+        : 'Если берёшь грузовой контракт, оставь запас кредитов. Убежище живёт на том, что мы привозим.';
+  }
+}

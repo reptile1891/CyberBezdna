@@ -126,7 +126,7 @@ export class EnemyForce {
     ring: (a: Point, tint: number, radius: number) => void;
     muzzle: (point: Point, angle: number, heavy: boolean) => void;
     sound: (sound: Sound, rate?: number) => void;
-  }, private readonly metroPilot = false) {
+  }, private readonly metroPilot = false, private readonly elitePatrol = false) {
     this.encounters = metro.rooms.filter(room => room.kind === 'combat' && !room.safe).sort((a, b) => a.distance - b.distance);
     this.ground = scene.add.graphics().setDepth(7);
     this.tell = scene.add.graphics().setDepth(16);
@@ -231,7 +231,8 @@ export class EnemyForce {
     for (const [i, kind] of composition.entries()) {
       const preferred = room.kind === 'boss' ? center(room) : room.spawns[i] ?? center(room);
       const point = this.fitSpawn(preferred, room, enemies[kind].radius, sector);
-      sector.push(this.spawn(kind, point, room));
+      const elite = this.elitePatrol && i === 0 && this.encounters.indexOf(room) >= 0 && this.encounters.indexOf(room) < 2;
+      sector.push(this.spawn(kind, point, room, elite));
     }
     this.sectors.set(room.id, sector);
     return sector;
