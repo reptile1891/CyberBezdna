@@ -1,21 +1,24 @@
 import Phaser from 'phaser';
-import { neonFixtures, neonPalettes, neonPilot } from './data/neon';
+import { neonFixtures, neonPalettes, neonPilot, neonProfiles } from './data/neon';
+import type { Channel } from './data/neon';
+import { bakeMotion, lightMotion } from './neon-activity';
 import type { MetroProp } from './metro-pilot-decor';
 import { bakeSpill, colorChannels, colorHex } from './neon-surface';
 import type { Spill } from './neon-surface';
 import { signTexture } from './signs';
-import { solid, TILE, Tile } from './world';
+import { center, solid, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { GameLanguage, SignId } from '../ui/sign-text';
 
 type Sprite = Phaser.GameObjects.Image;
 type Fixture = typeof neonFixtures[string];
 type Palette = typeof neonPalettes['metro'];
-type Channel = keyof Omit<Palette, 'shadow'>;
+type Emitter = Point & { kind: NonNullable<Fixture['activity']>[0]; hue: number; scale: number };
 type Circuit = {
   sources: Spill[];
   fault?: Sprite;
   floor?: Sprite;
+  emitter?: Emitter;
 };
 
 const damagedSigns = new Set(['outage', 'metro-depot-sidings', 'slum-backstreet', 'slum-bar-backroom', 'slum-drain-landing']);
@@ -25,6 +28,7 @@ export class NeonLighting {
   private readonly textures = new Set<string>();
   private readonly colors: Palette;
   private flickering?: Sprite;
+  private pulse?: Sprite;
 
   constructor(private readonly scene: Phaser.Scene, private readonly world: Metro, private readonly language: GameLanguage) {
     this.colors = neonPalettes[world.biome];
@@ -34,17 +38,22 @@ export class NeonLighting {
   }
 
   mount(room: Room, items: MetroProp[], board: Sprite, label: SignId) {
+    const biome = this.world.biome;
     const plan = room.architecture?.blueprint;
-    if (!room.station && (!plan || !neonPilot.has(plan))) return false;
-    const slums = this.world.biome === 'slums';
+    const slums = biome === 'slums';
+    const pilot = biome === 'metro' || slums;
+    if (pilot && !room.station && (!plan || !neonPilot.has(plan))) return false;
+    const profile = neonProfiles[biome];
     const family = room.architecture?.family;
-    const signHue = family === 'depot' || family === 'market' ? this.colors.warm : this.colors.main;
+    const signHue = family === 'depot' || family === 'market' ? this.colors.warm :
+      biome === 'zero' ? this.colors.accent : this.colors.main;
     const ceiling = Math.max(board.displayWidth, slums ? 70 : 62);
     const boardSkin = signTexture(this.scene, label, this.world.biome, signHue, this.language, 2, true);
     board.setTexture(boardSkin).setScale(Math.min(.52, ceiling / board.width));
 
     const sources: Spill[] = [];
     let advertisement: Sprite | undefined;
+    let emitter: Emitter | undefined;
     const mountPoints = items.filter((item): item is Sprite => item.type === 'Image' && !!neonFixtures[String(item.frame.name)]);
     // Fitters mount lights on the visible faces. Keep the facades ahead of secondary equipment.
     mountPoints.sort((a, b) => Number(String(b.frame.name).startsWith('slum-')) -
@@ -60,8 +69,13 @@ export class NeonLighting {
       const powerHue = name === 'station-power' && x > (room.x + .5) * TILE ? 'warm' : undefined;
       const channel = stallHue ?? powerHue ?? 'main';
       const spill = stallHue ?? powerHue ?? fixture.spill;
-      if (spill && sources.length < 4) {
-        this.connect(room, { x, y }, this.colors[spill], slums ? 82 : 67, sources);
+      if (spill && sources.length < profile.sources) {
+        this.connect(room, { x, y }, this.colors[spill], profile.reach, sources);
+      }
+      if (!emitter && fixture.activity) {
+        const [kind, u, v, color] = fixture.activity;
+        emitter = { kind, x: Math.round(x + (u - .5) * item.displayWidth), y: Math.round(top + v * item.displayHeight),
+          hue: this.colors[color], scale: Math.min(1, item.displayWidth / (kind === 'scan' ? 42 : 53)) };
       }
       if (!advertisement && fixture.ad) {
         const [sign, u, v] = fixture.ad;
@@ -73,12 +87,21 @@ export class NeonLighting {
       }
       this.energize(item, fixture, channel);
     }
-    if (sources.length < 4) this.connect(room, { x: board.x, y: board.y + board.displayHeight / 2 },
+    if (sources.length < profile.sources) this.connect(room, { x: board.x, y: board.y + board.displayHeight / 2 },
       signHue, slums ? 62 : 54, sources);
+    if (!pilot && sources.length < profile.sources) {
+      const { x, y } = center(room);
+      for (const [dx, dy, color] of room.architecture?.plan?.definition.lights ?? []) {
+        if (sources.length === profile.sources) break;
+        this.connect(room, { x: x + dx * TILE, y: y + dy * TILE - 8 },
+          this.colors[color === 0 ? 'main' : biome === 'zero' ? 'accent' : 'warm'], profile.reach * .84, sources);
+      }
+    }
     for (const item of items) {
       if (item.type === 'Image' && /^(station-)?wet$/.test(String(item.frame.name))) this.reflect(item as Sprite, sources);
     }
-    this.rooms.set(room.id, { sources, fault: damagedSigns.has(room.station ?? plan ?? '') ? advertisement ?? board : undefined });
+    this.rooms.set(room.id, { sources, emitter,
+      fault: damagedSigns.has(room.station ?? plan ?? '') ? advertisement ?? board : undefined });
     return true;
   }
 
@@ -133,7 +156,7 @@ export class NeonLighting {
         const x = Math.round(u * w), y = Math.round(v * h);
         const [r, g, b] = colorChannels(hue(channel));
         const wide = w * (kind === 'blade' ? .17 : length * .68 + .095);
-        const tall = h * (kind === 'blade' ? length * .72 : .17);
+        const tall = h * (kind === 'blade' ? length * .72 : kind === 'vessel' ? .31 : .17);
         for (let py = Math.max(0, Math.floor(y - tall)); py < Math.min(h, y + tall); py++) {
           for (let px = Math.max(0, Math.floor(x - wide)); px < Math.min(w, x + wide); px++) {
             const index = (py * w + px) * 4;
@@ -151,6 +174,22 @@ export class NeonLighting {
       ctx.putImageData(art, 0, 0);
       ctx.globalCompositeOperation = 'source-atop';
       for (const [u, v, length, channel, kind] of fixture.bulbs) {
+        if (kind === 'vessel') {
+          const x = Math.round((u - length / 2) * w), y = Math.round(v * h);
+          const width = Math.round(w * length), lift = Math.round(h * .14);
+          ctx.fillStyle = colorHex(hue(channel));
+          ctx.globalAlpha = .19;
+          ctx.fillRect(x, y - lift, width, lift * 2);
+          ctx.globalAlpha = .52;
+          ctx.fillRect(x + 1, y + lift - 2, width - 2, 2);
+          ctx.fillRect(x + 1, y - lift + 2, 1, lift + 3);
+          ctx.globalAlpha = .66;
+          ctx.fillStyle = '#effffc';
+          ctx.fillRect(x + 2, y - lift + 2, Math.floor(width * .32), 1);
+          ctx.fillRect(x + width - 4, y - 2, 1, 3);
+          ctx.globalAlpha = 1;
+          continue;
+        }
         const horizontal = kind !== 'blade';
         const width = horizontal ? Math.max(5, Math.round(w * length)) : 5;
         const height = horizontal ? (kind === 'screen' ? 8 : 4) : Math.max(7, Math.round(h * length));
@@ -213,6 +252,18 @@ export class NeonLighting {
     this.flickering = fault;
     const phase = (elapsed + room.id * .83) % 8.6;
     fault?.setAlpha(!animate ? 1 : phase < .16 ? .70 : phase > .26 && phase < .39 ? .88 : 1);
+    const emitter = circuit?.emitter;
+    const motion = animate && emitter && lightMotion(emitter.kind, elapsed, room.id);
+    if (emitter && motion) {
+      const key = `neon-motion:${emitter.kind}`;
+      if (!this.scene.textures.exists(key)) {
+        bakeMotion(this.scene, key, emitter.kind);
+        this.textures.add(key);
+      }
+      this.pulse ??= this.scene.add.image(0, 0, key).setDepth(4.76);
+      this.pulse.setTexture(key, String(motion.frame)).setPosition(emitter.x, emitter.y)
+        .setScale(emitter.scale).setTint(emitter.hue).setAlpha(motion.alpha).setVisible(true);
+    } else if (this.pulse?.visible) this.pulse.setVisible(false);
     return !!circuit;
   }
 }
