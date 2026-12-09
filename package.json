@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:standalone": "npm run build && node scripts/pack-standalone.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

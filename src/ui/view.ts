@@ -5,6 +5,7 @@ import { isBiome } from '../game/biomes';
 import { hasEnding, hasReturned, recordCareer } from './career';
 import { boardMarkup, careerMarkup, replayTalk } from './expedition-board';
 import kiraPortrait from '../art/story/portraits/kira.webp';
+import menuArt from '/art/metro.webp?url';
 import veraPortrait from '../art/story/portraits/vera.webp';
 import markPortrait from '../art/story/portraits/mark.webp';
 import { briefing, crew, firstRecovery, isCrewId, recoveryTalk, shelterTalk } from '../game/data/shelter-story';
@@ -88,7 +89,6 @@ const threatNames = ['Тихо', 'Поиск', 'Тревога', 'Блокиро
 const arrow = '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" aria-hidden="true"><path d="M1 7h18m-6-5 6 5-6 5" stroke="currentColor" stroke-width="1.5"/></svg>';
 const gear = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 3h4l1 3 3 1 3 2-1 3 1 3-3 2-3 1-1 3h-4l-1-3-3-1-3-2 1-3-1-3 3-2 3-1 1-3Z" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.4"/></svg>';
 const logo = '<svg viewBox="0 0 36 36" width="36" height="36" fill="none" aria-hidden="true"><path d="M18 1 35 18 18 35 1 18 18 1Z" stroke="currentColor" stroke-opacity=".68"/><path d="M12 24V12l12 12V12m-7 15 3-3" stroke="currentColor" stroke-width="2"/></svg>';
-const asset = import.meta.env.BASE_URL + 'art/';
 const button = (label: string, id: string, className = '') => '<button class="btn ' + className + '" data-action="' + id + '">' + label + '</button>';
 const timeString = (seconds: number) =>
   String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
@@ -166,7 +166,7 @@ export class View {
             </div>
           </div>
           <figure class="key-art">
-            <div class="art-image"><img src="${asset}metro.webp" alt="Дайвер на заброшенной подземной платформе" width="1280" height="960"></div>
+            <div class="art-image"><img src="${menuArt}" alt="Дайвер на заброшенной подземной платформе" width="1280" height="960"></div>
             <span class="art-corner top-left"></span><span class="art-corner top-right"></span>
             <span class="art-corner bottom-left"></span><span class="art-corner bottom-right"></span>
             <span class="art-live"><i></i> ПРИЁМ СИГНАЛА</span>
