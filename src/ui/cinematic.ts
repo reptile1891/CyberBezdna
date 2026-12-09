@@ -14,17 +14,19 @@ type Sequence = {
   score: string;
   duration: number;
   shots: readonly Shot[];
-  caption?: (shot: number, elapsed: number) => readonly [string, string];
+  caption?: (shot: number, elapsed: number, advanced: boolean) => readonly [string, string];
+  lastSlideLabel?: string;
   epilogue?: boolean;
   exitLabel?: string;
 };
 
 export function showCinematic(root: HTMLElement, settings: Settings, film: Sequence, close: (seen: boolean) => void) {
-  const { shots, duration } = film;
+  const { shots, duration, lastSlideLabel } = film;
   const view = document.createElement('dialog');
   view.className = 'story-opening';
   view.classList.toggle('story-still', settings.quality === 'light' || settings.effects === 'reduced');
   view.classList.toggle('story-epilogue', !!film.epilogue);
+  view.classList.toggle('opening-can-advance', !!lastSlideLabel);
   view.setAttribute('aria-label', film.label);
   view.innerHTML = `
     <div class="opening-frame" data-shot="0">
@@ -43,7 +45,8 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
       <progress max="${duration}" value="0" aria-label="Ход просмотра"></progress>
       <div class="opening-buttons"><button class="btn quiet" type="button" data-opening="exit">${film.exitLabel ?? 'В меню'}</button>
         <button class="btn quiet" type="button" data-opening="pause">Пауза</button>
-        <button class="btn" type="button" data-opening="skip">Пропустить</button></div>
+        <button class="btn${lastSlideLabel ? ' quiet' : ''}" type="button" data-opening="skip">Пропустить</button>
+        ${lastSlideLabel ? '<button class="btn" type="button" data-opening="next" aria-keyshortcuts="ArrowRight">Далее</button>' : ''}</div>
     </div>`;
   root.append(view);
   const frame = view.querySelector<HTMLElement>('.opening-frame')!;
@@ -53,6 +56,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
   const voice = view.querySelector<HTMLElement>('.opening-caption small')!;
   const subtitle = view.querySelector<HTMLElement>('.opening-caption p')!;
   const pause = view.querySelector<HTMLButtonElement>('[data-opening="pause"]')!;
+  const advance = view.querySelector<HTMLButtonElement>('[data-opening="next"]');
   const progress = view.querySelector<HTMLProgressElement>('progress')!;
   const media = new window.Audio(film.score);
   media.volume = settings.music * .8;
@@ -60,7 +64,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
   view.append(media);
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
-  let elapsed = 0, last = 0, raf = 0, beat = -1;
+  let elapsed = 0, last = 0, raf = 0, beat = -1, advancedBeat = -1;
   let manual = false, disposed = false;
 
   function finish(seen: boolean) {
@@ -89,8 +93,9 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
       title.hidden = shot.treatment !== 'logo';
       credits.hidden = shot.treatment !== 'credits';
       frame.classList.toggle('opening-end-credits', !credits.hidden);
+      if (advance && lastSlideLabel) advance.textContent = beat === shots.length - 1 ? lastSlideLabel : 'Далее';
     }
-    const [label, line] = film.caption?.(beat, elapsed) ?? [shots[beat].label ?? '', shots[beat].caption];
+    const [label, line] = film.caption?.(beat, elapsed, beat === advancedBeat) ?? [shots[beat].label ?? '', shots[beat].caption];
     if (voice.textContent !== label) voice.textContent = label;
     if (subtitle.textContent !== line) subtitle.textContent = line;
     progress.value = elapsed;
@@ -104,6 +109,20 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
     raf = requestAnimationFrame(tick);
   }
 
+  function syncScore() {
+    if (media.readyState && Math.abs(media.currentTime - elapsed) > .3) media.currentTime = elapsed;
+  }
+
+  function nextSlide() {
+    const next = shots[beat + 1];
+    if (!next) { finish(true); return; }
+    advancedBeat = beat + 1;
+    elapsed = next.start;
+    last = 0;
+    syncScore();
+    render();
+  }
+
   function playback() {
     cancelAnimationFrame(raf);
     last = 0;
@@ -112,7 +131,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
     pause.textContent = stopped ? 'Продолжить' : 'Пауза';
     if (stopped) media.pause();
     else {
-      if (media.readyState && Math.abs(media.currentTime - elapsed) > .3) media.currentTime = elapsed;
+      syncScore();
       void media.play().catch(() => undefined);
       raf = requestAnimationFrame(tick);
     }
@@ -124,13 +143,20 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
     if (action === 'skip') finish(true);
     if (action === 'exit') finish(false);
     if (action === 'pause') { manual = !manual; playback(); }
+    if (advance && (action === 'next' || !action && frame.contains(event.target as Node))) nextSlide();
   }, options);
   view.addEventListener('keydown', event => {
+    if (advance && event.code === 'ArrowRight') {
+      event.preventDefault();
+      if (!event.repeat) nextSlide();
+      return;
+    }
     if (event.code !== 'Space' || event.target instanceof HTMLButtonElement) return;
     event.preventDefault();
     manual = !manual;
     playback();
   }, options);
+  media.addEventListener('loadedmetadata', syncScore, options);
   document.addEventListener('visibilitychange', playback, options);
   window.addEventListener('pagehide', () => finish(false), options);
   // Start loading the six small stills only when the viewer opens.
@@ -138,7 +164,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
     if (shot.image) { const preload = new Image(); preload.src = shot.image; }
   }
   view.showModal();
-  pause.focus({ preventScroll: true });
+  (advance ?? pause).focus({ preventScroll: true });
   render();
   playback();
 }

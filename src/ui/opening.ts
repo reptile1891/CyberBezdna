@@ -19,15 +19,21 @@ const shots = [
 ] as const;
 const END = 55;
 
-export function showOpening(root: HTMLElement, settings: Settings, close: (seen: boolean) => void) {
+export function showOpening(root: HTMLElement, settings: Settings, startsCampaign: boolean, close: (seen: boolean) => void) {
   showCinematic(root, settings, {
     label: 'Вступление NEON DIVE',
     score,
     duration: END,
     shots,
-    caption: (beat, elapsed) => beat === 4 ? [
-      elapsed < 42 ? 'НЕИЗВЕСТНЫЙ КАНАЛ' : 'ГОЛОС СКВОЗЬ ПОМЕХИ',
-      elapsed < 35 ? '' : elapsed < 41 ? signal + '.' : elapsed < 42 ? '' : stairs + '.'
-    ] : ['', shots[beat].caption]
+    lastSlideLabel: startsCampaign ? 'Начать' : 'Готово',
+    exitLabel: startsCampaign ? 'Назад' : 'В меню',
+    caption: (beat, elapsed, advanced) => {
+      if (beat !== 4) return ['', shots[beat].caption];
+      if (advanced) return ['НЕИЗВЕСТНЫЙ КАНАЛ', signal + '. ' + stairs + '.'];
+      return [
+        elapsed < 42 ? 'НЕИЗВЕСТНЫЙ КАНАЛ' : 'ГОЛОС СКВОЗЬ ПОМЕХИ',
+        elapsed < 35 ? '' : elapsed < 41 ? signal + '.' : elapsed < 42 ? '' : stairs + '.'
+      ];
+    }
   }, close);
 }

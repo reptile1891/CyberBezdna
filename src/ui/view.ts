@@ -259,7 +259,7 @@ export class View {
     this.bindingsChanged = bindingsChanged;
     window.addEventListener('keydown', event => {
       this.captureBinding(event);
-      if (event.defaultPrevented || !this.panel) return;
+      if (event.defaultPrevented || !this.panel || event.target instanceof Element && event.target.closest('.story-opening')) return;
       if (!this.run && event.code === 'Escape') {
         event.preventDefault();
         this.close();
@@ -289,7 +289,7 @@ export class View {
           this.show('endings');
           break;
         case 'confirm-line':
-          if (this.panel === 'new-line' && !this.stats.activeRun) this.launchPlan();
+          if (this.panel === 'new-line' && !this.stats.activeRun) this.playOpening(true);
           break;
         case 'expeditions':
           if (this.run) this.leave();
@@ -371,8 +371,7 @@ export class View {
           if (this.stats.activeRun) {
             this.leave();
             this.show('replace-run');
-          } else if (this.stats.nextLine) this.show('new-line');
-          else this.launch();
+          } else this.startNew();
           break;
         case 'menu': this.leave(); break;
         case 'shelter':
@@ -604,12 +603,7 @@ export class View {
   private startNew() {
     if (this.pendingLaunch?.mode === 'dive') { this.launchPlan(); return; }
     if (this.stats.nextLine && !this.stats.activeRun) { this.show('new-line'); return; }
-    if (!this.stats.story.flags.includes('intro') && this.stats.runs === 0 && !this.stats.activeRun &&
-      this.stats.cores === 0 && !this.stats.records.length && !this.stats.history.length && !this.stats.unlockedStarters.length) {
-      this.playOpening(true);
-      return;
-    }
-    this.launchPlan();
+    this.playOpening(true);
   }
 
   private launchPlan() {
@@ -630,15 +624,14 @@ export class View {
   }
 
 
-  private playOpening(first: boolean) {
-    this.hidePanel();
+  private playOpening(startCampaign: boolean) {
     this.openingAudio(true);
-    showOpening(this.root, this.settings, seen => {
+    showOpening(this.root, this.settings, startCampaign, seen => {
       this.openingAudio(false);
       if (!seen) return;
       this.storyFlag('intro');
       this.discoverStory('signal');
-      if (first) this.show(this.pendingLaunch ? 'expeditions' : 'shelter');
+      if (startCampaign) this.launchPlan();
     });
   }
 

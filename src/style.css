@@ -605,6 +605,15 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 .opening-transport progress::-moz-progress-bar { background: #57c5d4; }
 .opening-buttons { display: flex; gap: .45rem; justify-content: flex-end; }
 .opening-buttons .btn { min-height: 40px; }
+.opening-can-advance .opening-frame { cursor: pointer; touch-action: manipulation; }
+.opening-can-advance .opening-buttons { flex-wrap: wrap; }
+.opening-can-advance .opening-transport {
+  left: max(4vw, 16px, env(safe-area-inset-left));
+  right: max(4vw, 16px, env(safe-area-inset-right));
+}
+@media (max-width: 460px) {
+  .opening-can-advance .opening-buttons .btn { padding-inline: .5rem; }
+}
 .story-still .opening-illustration, .story-still .opening-rain { animation: none; }
 .story-still .opening-rain, .story-still .opening-scan { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
