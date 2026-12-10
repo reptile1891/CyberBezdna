@@ -32,11 +32,12 @@ import slumAir from '../audio/amb-slums.mp3';
 import ironExplore from '../audio/music-iron-explore.mp3';
 import ironCombat from '../audio/music-iron-combat.mp3';
 import ironBoss from '../audio/music-iron-boss.mp3';
+import titleStation from '../audio/amb-title.mp3';
 import type { Point } from './world';
 
 export type Sound = keyof typeof cues;
 export type Music = keyof typeof musicTracks;
-export type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry' | 'rot-air' | 'data-air' | 'zero-air' | 'slum-air';
+export type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry' | 'rot-air' | 'data-air' | 'zero-air' | 'slum-air' | 'title-station';
 type Track = Music | Ambience;
 type Bus = 'music' | 'ambience' | 'sfx';
 
@@ -45,7 +46,7 @@ export interface Mix { music: number; ambience: number; sfx: number }
 const musicTracks = { menu, explore, combat, boss,
   'slum-explore': slumExplore, 'slum-combat': slumCombat, 'slum-boss': slumBoss,
   'iron-explore': ironExplore, 'iron-combat': ironCombat, 'iron-boss': ironBoss, 'rot-explore': rotExplore, 'rot-combat': rotCombat, 'rot-boss': rotBoss, 'data-explore': dataExplore, 'data-combat': dataCombat, 'data-boss': dataBoss, 'zero-explore': zeroExplore, 'zero-combat': zeroCombat, 'zero-boss': zeroBoss };
-const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'slum-air': slumAir, 'rot-air': rotAir, 'data-air': dataAir, 'zero-air': zeroAir };
+const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'slum-air': slumAir, 'rot-air': rotAir, 'data-air': dataAir, 'zero-air': zeroAir, 'title-station': titleStation };
 export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60 };
 const VOICE_LIMIT = 12;
 const pitchedEffects = new Set<Sound>(['hit-chassis', 'hit-flesh', 'hit-phase', 'armor-chip', 'wall',
@@ -79,7 +80,7 @@ export class Audio {
   private sheltered = false;
   private accentVoice?: AudioBufferSourceNode;
   private readonly music: Layer = { wanted: 'menu' };
-  private readonly ambience: Layer = {};
+  private readonly ambience: Layer = { wanted: 'title-station' };
   private bank?: AudioBuffer;
   private readonly cached = new Map<Track, AudioBuffer>();
   private readonly loading = new Map<Track, Promise<AudioBuffer | undefined>>();
@@ -146,7 +147,7 @@ export class Audio {
 
   hearFrom(point?: Point) { this.listener = point; }
 
-  scene(music?: Music, ambience?: Ambience, sheltered = false) {
+  scene(music?: Music, ambience: Ambience | undefined = music === 'menu' ? 'title-station' : undefined, sheltered = false) {
     if (sheltered !== this.sheltered) {
       this.sheltered = sheltered;
       this.applyMix(.38);
@@ -157,8 +158,8 @@ export class Audio {
     this.sync();
   }
 
-  play(sound: Sound, rate = 1) {
-    this.cue(sound, rate, 'sfx');
+  play(sound: Sound, rate = 1, volume = 1) {
+    this.cue(sound, rate, 'sfx', volume);
   }
 
   at(sound: Sound, point: Point, rate = 1, distant = false) {

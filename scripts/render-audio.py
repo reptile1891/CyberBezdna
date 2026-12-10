@@ -691,12 +691,51 @@ def arrange(suite, mode, bars=24):
     return drums + low * (1 - .40 * pumping) + music * (1 - pumping)
 
 
+def render_title_theme():
+    beat = 60 / 92
+    score = np.zeros((round(16 * 4 * beat * RATE), 2))
+    harmony = ((37, (0, 3, 7, 14)), (33, (0, 4, 7, 11)), (40, (0, 4, 7, 14)), (35, (0, 4, 7, 9)),
+               (37, (0, 3, 7, 10)), (33, (0, 4, 7, 11)), (42, (0, 3, 7, 14)), (35, (0, 5, 7, 14)))
+    kick, _, rim, hat, _ = drum_kit('analog')
+    phrases = {0: ((.75, 76), (2.5, 75)), 3: ((1.5, 73),), 6: ((.75, 80), (2.75, 78)),
+               9: ((1.0, 76), (2.75, 73)), 12: ((.5, 76), (2, 78)), 15: ((2.5, 75),)}
+    for bar in range(16):
+        root, chord = harmony[bar // 2]
+        at = bar * 4 * beat
+        if bar % 2 == 0:
+            for i, interval in enumerate(chord):
+                voice = pad(root + (24 if i == 0 else 12) + interval, (8.85 + .21 * i) * beat, i + 1)
+                place(score, at - beat * .48 + i * .058, voice, .091, (i - 1.5) * .43, ((beat * .75, .21),))
+        for step, length, pitch in ((0, 1.95, root), (2.65, 1.12, root + (12 if bar % 4 == 2 else 0))):
+            voice = synth(pitch, beat * length, 'analog', .23)
+            place(score, at + step * beat, voice, .24 if step == 0 else .15)
+        if 2 <= bar <= 13:
+            place(score, at + .06, kick, .19)
+            if bar % 2:
+                place(score, at + 2.8 * beat, kick, .09)
+            place(score, at + 2 * beat, rim, .08, .23, ((beat * .75, .34),))
+            place(score, at + 3.5 * beat, hat, .043, -.27)
+        for step, note in phrases.get(bar, ()):
+            voice = synth(note, 1.6 * beat, 'analog', .38)
+            place(score, at + step * beat, voice, .155, -.34, ((beat * .75, .38), (beat * 1.5, .17), (beat * 2.25, .085)))
+    encode('music-menu', master(score), '96k')
+
+
+def render_title_ambience():
+    bed = ambience('platform') * .53
+    for at, pitch, pan in ((.7, 1300, -.18), (3.4, 1180, .45), (7.5, 1010, -.35), (9.65, 1400, .58)):
+        drop = tone(.23, pitch, pitch * .63, .065, 'fm', .008)
+        place(bed, at, drop, .052, pan, ((.31, .49), (.57, .19)))
+    place(bed, 5.2, grain(3.2, 250, 2300, 1.1, .84), .037, .48, ((.38, .23),))
+    encode('amb-title', bed, '64k')
+
+
 def render_music(suites):
     for suite in suites:
         modes = ('menu',) if suite is MENU else ('explore', 'combat', 'boss')
         for mode in modes:
             if suite is MENU:
-                encode('music-menu', master(arrange(MENU, mode)), '96k')
+                render_title_theme()
                 continue
             path = '-'.join(part for part in ('music', suite.name, mode) if part)
             encode(path, master(arrange(suite, mode)), '96k')
@@ -770,3 +809,7 @@ if __name__ == '__main__':
         render_intro()
     if not selection or 'epilogues' in selection:
         render_epilogues()
+    if not selection or 'title' in selection:
+        if selection and 'music' not in selection and 'original' not in selection:
+            render_title_theme()
+        render_title_ambience()

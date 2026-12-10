@@ -12,7 +12,7 @@ export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: Contract
   const condition = plan.condition && conditions[plan.condition];
   const kit = diveKits[plan.biome];
   return `<div class="dispatch-header">
-      <div><div class="dialog-kicker">УБЕЖИЩЕ · ЧАСТОТА КИРЫ</div><h2>Доска контрактов</h2>
+      <div><div class="dialog-kicker">УБЕЖИЩЕ · ЧАСТОТА КИРЫ</div><h2>Подготовка экспедиции</h2>
       <p>«С поверхности поступили три заявки. Берёшь одну или идёшь по своим делам».</p></div>
       <img src="${portrait}" alt="Кира" width="72" height="72">
     </div>
@@ -44,7 +44,8 @@ export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: Contract
     <div class="dialog-actions dispatch-actions">
       <button class="btn primary" data-action="dispatch">${plan.mode === 'dive' ? 'Начать вылазку' : 'Начать экспедицию'}</button>
       <button class="btn" data-action="contract/none" aria-pressed="${!plan.contract}">Без контракта</button>
-      <button class="btn quiet" data-action="shelter">К убежищу</button>
+      <button class="btn" data-action="loadout">Снаряжение</button>
+      <button class="btn quiet" data-action="close">Назад</button>
     </div>`;
 }
 

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import './style.css';
+import './ui/title-menu.css';
 import { preloadArt, usePixelFiltering } from './game/art';
 import { Audio } from './game/audio';
 import { Controls } from './game/controls';
@@ -70,7 +71,11 @@ app.addEventListener('click', event => {
   if (!event.isTrusted) return;
   audio.unlock();
   const button = (event.target as Element).closest('button');
-  if (button && !button.disabled) audio.play(button.dataset.action === 'close' ? 'ui-back' : 'ui');
+  if (button && !button.disabled) {
+    const sound = button.dataset.action === 'close' ? 'ui-back' : 'ui';
+    const menu = !app.classList.contains('in-run');
+    audio.play(sound, menu ? .86 : 1, menu ? .68 : 1);
+  }
 }, true);
 
 document.addEventListener('visibilitychange', () => {

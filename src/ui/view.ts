@@ -9,7 +9,7 @@ import { isBiome } from '../game/biomes';
 import { hasEnding, hasReturned, recordCareer } from './career';
 import { boardMarkup, careerMarkup, replayTalk } from './expedition-board';
 import kiraPortrait from '../art/story/portraits/kira.webp';
-import menuArt from '/art/metro.webp?url';
+import { creditsMarkup, titleMenu } from './title-menu';
 import veraPortrait from '../art/story/portraits/vera.webp';
 import markPortrait from '../art/story/portraits/mark.webp';
 import { briefing, crew, crewForSpeaker, firstRecovery, isCrewId, recoveryTalk, shelterTalk } from '../game/data/shelter-story';
@@ -60,7 +60,7 @@ export interface Hud {
   objective: string; interaction: string; interactionDetail: string; interactionReady: boolean; terminalTimer: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   lessonAction: (action: LessonAction) => void;
@@ -93,8 +93,6 @@ interface ServiceStatus { credits: number; hp: number; maxHp: number; healAmount
 const threatNames = ['Тихо', 'Поиск', 'Тревога', 'Блокировка'] as const;
 
 const arrow = '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" aria-hidden="true"><path d="M1 7h18m-6-5 6 5-6 5" stroke="currentColor" stroke-width="1.5"/></svg>';
-const gear = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 3h4l1 3 3 1 3 2-1 3 1 3-3 2-3 1-1 3h-4l-1-3-3-1-3-2 1-3-1-3 3-2 3-1 1-3Z" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.4"/></svg>';
-const logo = '<svg viewBox="0 0 36 36" width="36" height="36" fill="none" aria-hidden="true"><path d="M18 1 35 18 18 35 1 18 18 1Z" stroke="currentColor" stroke-opacity=".68"/><path d="M12 24V12l12 12V12m-7 15 3-3" stroke="currentColor" stroke-width="2"/></svg>';
 const button = (label: string, id: string, className = '') => '<button class="btn ' + className + '" data-action="' + id + '">' + label + '</button>';
 const timeString = (seconds: number) =>
   String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
@@ -151,48 +149,7 @@ export class View {
     const seed = new URLSearchParams(location.search).get('seed');
     if (seed && /^\d{1,10}$/.test(seed) && Number(seed) <= 0xffffffff) this.safeSeed = Number(seed);
     root.innerHTML = `
-      <section class="menu" id="menu">
-        <header class="menu-header">
-          <div class="brand">${logo}<span>NEON DIVE<small>ТЕРМИНАЛ ДАЙВЕРА</small></span></div>
-          <div class="header-right"><span class="online"><i></i> СИСТЕМА В СЕТИ</span><button class="icon-btn" data-action="settings" aria-label="Настройки">${gear}</button></div>
-        </header>
-        <div class="menu-stage">
-          <div class="main-copy">
-            <div class="eyebrow"><span></span>${text.location}</div>
-            <h1 class="wordmark" aria-label="NEON DIVE"><span>NEON</span><em>DIVE<span class="title-dot">.</span></em></h1>
-            <p class="menu-description">Лида пропала в нижних районах Эребуса.<br>Спустя годы Риф услышал её слова на закрытой частоте.</p>
-            <div class="menu-actions">
-              <button class="btn primary" data-action="continue" hidden disabled><span>Продолжить экспедицию</span>${arrow}</button>
-              <button class="btn primary" data-action="start" disabled><span>${text.start}</span>${arrow}</button>
-              <div class="menu-secondary">
-                ${button('Снаряжение', 'shelter', 'quiet')}
-                ${button('Контракты', 'expeditions', 'quiet')}
-                ${button('Глубинные вылазки', 'dives', 'quiet')}
-                ${button('Архив', 'archive', 'quiet')}
-                ${button('Досье', 'statistics', 'quiet')}
-                ${button('Настройки', 'settings', 'quiet')}
-                ${button('Вступление', 'opening', 'quiet')}
-                <button class="btn quiet" data-action="controls"><span class="keyboard-icon">⌨</span>${text.controls}</button>
-              </div>
-            </div>
-          </div>
-          <figure class="key-art">
-            <div class="art-image"><img src="${menuArt}" alt="Дайвер на заброшенной подземной платформе" width="1280" height="960"></div>
-            <span class="art-corner top-left"></span><span class="art-corner top-right"></span>
-            <span class="art-corner bottom-left"></span><span class="art-corner bottom-right"></span>
-            <span class="art-live"><i></i> ПРИЁМ СИГНАЛА</span>
-            <span class="art-cross">+</span>
-            <figcaption><span>ТОЧКА СПУСКА<strong>${text.biome}</strong></span><b>ГЛУБИНА <strong>−01</strong></b></figcaption>
-          </figure>
-        </div>
-        <footer class="menu-footer">
-          <div class="stats-strip">
-            <span>ЗАБЕГИ <b data-stat="runs">0</b></span><span>ПОБЕДЫ <b data-stat="wins">0</b></span>
-            <span>ЭВАКУАЦИИ <b data-stat="evacuations">0</b></span><span>ЯДРА <b data-stat="cores">0</b></span>
-          </div>
-          <div class="version"><i></i> ВЕРСИЯ ${version}</div>
-        </footer>
-      </section>
+      ${titleMenu()}
       <section id="hud" class="hud" hidden aria-label="Игровой интерфейс">
         <div class="hud-vitals">
           <div class="hud-kicker"><span class="status-pip"></span> БИОСИГНАЛ <strong data-field="health"></strong></div>
@@ -285,7 +242,7 @@ export class View {
     };
     storageEvents.addEventListener('change', showStorageIssue);
     showStorageIssue();
-    this.fillStats();
+    this.syncContinue();
     this.applyPreferences();
   }
 
@@ -316,9 +273,11 @@ export class View {
         case 'start':
           this.pendingLaunch = undefined;
           this.refreshProfile();
-          if (this.stats.activeRun) this.show('replace-run');
-          else this.startNew();
+          this.draft = { ...campaign };
+          this.show('expeditions');
           break;
+        case 'loadout': this.showShelter(true); break;
+        case 'credits': this.show('credits'); break;
         case 'opening': this.playOpening(false); break;
         case 'endings':
           this.refreshProfile();
@@ -453,7 +412,7 @@ export class View {
               this.bindingsChanged();
               this.applyPreferences();
               setMix(this.settings);
-              this.fillStats();
+              this.syncContinue();
               this.backupStatus = 'Прогресс восстановлен из файла.';
             } else this.backupStatus = 'Браузер не сохранил файл. Проверь доступное место.';
             this.show('settings');
@@ -483,7 +442,7 @@ export class View {
               () => this.show('shelter'), { portrait: choice });
           } else if (action === 'starter' && this.panel === 'shelter' && (choice === 'standard' || isUnlockableStarter(choice))) {
             selectStarter(this.stats, choice);
-            this.fillStats();
+            this.syncContinue();
             this.show('shelter');
           } else if (action === 'equip' && choice && Object.hasOwn(weapons, choice)) {
             this.run?.equip(choice as WeaponId);
@@ -539,11 +498,19 @@ export class View {
       } else if (input.name === 'quality') {
         this.settings.quality = input.value === 'light' ? 'light' : 'full';
       } else return;
+      this.applyTitleEffects();
       saveSettings(this.settings);
     });
   }
 
+  private applyTitleEffects() {
+    const { effects, flashes, quality } = this.settings;
+    this.menu.classList.toggle('title-still', effects === 'reduced' || quality === 'light');
+    this.menu.classList.toggle('title-no-flashes', !flashes);
+  }
+
   private applyPreferences() {
+    this.applyTitleEffects();
     this.root.style.setProperty('--ui-scale', String(this.settings.uiScale / 100));
     this.root.style.setProperty('--text-scale', String(this.settings.textSize / 100));
     for (const element of this.root.querySelectorAll<HTMLElement>('[data-key]')) {
@@ -757,21 +724,11 @@ export class View {
 
   private refreshProfile() {
     Object.assign(this.stats, loadStats(this.stats));
-    this.fillStats();
+    this.syncContinue();
   }
 
-  private fillStats() {
-    for (const key of ['runs', 'wins', 'evacuations', 'cores'] as const) {
-      this.menu.querySelector('[data-stat="' + key + '"]')!.textContent = String(this.stats[key]).padStart(2, '0');
-    }
-    this.menu.querySelector<HTMLElement>('[data-action="dives"]')!.hidden = !hasEnding(this.stats);
-    const hasSave = !!this.stats.activeRun;
-    const start = this.menu.querySelector<HTMLElement>('[data-action="start"]')!;
-    this.menu.querySelector<HTMLElement>('[data-action="continue"]')!.hidden = !hasSave;
-    start.classList.toggle('primary', !hasSave);
-    start.classList.toggle('start-secondary', hasSave);
-    start.querySelector('span')!.textContent = hasSave ? 'Начать новую экспедицию' :
-      this.stats.nextLine ? 'Новая линия экспедиции' : text.start;
+  private syncContinue() {
+    this.menu.querySelector<HTMLButtonElement>('[data-action="continue"]')!.hidden = !this.stats.activeRun;
   }
 
   begin(run: RunView, resumed: boolean) {
@@ -937,7 +894,7 @@ export class View {
     this.menu.hidden = false;
     this.hud.hidden = true;
     this.root.parentElement!.classList.remove('in-run');
-    this.fillStats();
+    this.syncContinue();
   }
 
   openFinale(confirm: (id: EndingId) => void) {
@@ -1380,7 +1337,7 @@ export class View {
     }
   }
 
-  private showShelter() {
+  private showShelter(expandLoadout = this.panel === 'shelter' && !!this.modal.querySelector('.shelter-loadout[open]')) {
     const choices: Starter[] = ['standard', ...Object.keys(starterCosts).filter(isUnlockableStarter)];
     this.open('shelter', `
       <div class="shelter-header">
@@ -1392,9 +1349,10 @@ export class View {
           <img alt="" src="${portraits[id]}" width="400" height="400"><span><strong>${crew[id].name}</strong><small>${crew[id].role}</small></span>
         </button>`).join('')}
       </section>
-      <div class="dispatch-shelter"><div><strong>Доска контрактов</strong><small>Кира · заявки и маршруты на глубину</small></div>
-        ${button('К доске', 'expeditions', 'primary')}</div>
-      <div class="dialog-actions story-briefing">${button(this.stats.story.flags.includes('briefing') ? 'Первый разговор' : 'Поговорить перед спуском', 'briefing', 'quiet')}</div>
+      <div class="dispatch-shelter"><div><strong>Доска контрактов</strong><small>Контракты и маршруты на глубину</small></div>
+        <div class="shelter-route-actions">${button('К подготовке', 'expeditions', 'primary')}
+        ${hasEnding(this.stats) ? button('Глубинные вылазки', 'dives') : ''}</div></div>
+      <details class="shelter-loadout" ${expandLoadout ? 'open' : ''}><summary>Стартовое снаряжение</summary>
       <p>Выбери оружие для следующего спуска. «Осколок» входит в каждый комплект.</p>
       <div class="starter-grid">${choices.map(id => {
         const weapon = id === 'standard' ? undefined : weapons[id];
@@ -1411,10 +1369,11 @@ export class View {
           <button class="btn ${selected ? '' : 'primary'}" data-action="starter/${id}"
             ${selected || (!unlocked && this.stats.cores < price) ? 'disabled' : ''}>${label}</button>
         </article>`;
-      }).join('')}</div>
+      }).join('')}</div></details>
       <div class="dialog-actions shelter-footer">
-        ${this.stats.activeRun ? button('Продолжить экспедицию', 'continue', 'primary') : button(text.start, 'start', 'primary')}
-        ${button('Архив записей', 'archive')}${button('Настройки', 'settings')}${button(text.back, 'close', 'quiet')}
+        ${button(this.stats.story.flags.includes('briefing') ? 'Первый разговор' : 'Поговорить перед спуском', 'briefing', 'quiet')}
+        ${this.stats.activeRun ? button('Продолжить экспедицию', 'continue') : ''}
+        ${button('В главное меню', 'close', 'quiet')}
       </div>
     `);
   }
@@ -1422,7 +1381,9 @@ export class View {
   show(panel: Panel) {
     if (this.result && panel === 'pause') return;
     const close = button(text.back, 'close', 'quiet');
-    if (panel === 'shelter') {
+    if (panel === 'credits') {
+      this.open(panel, creditsMarkup(version));
+    } else if (panel === 'shelter') {
       this.showShelter();
     } else if (panel === 'expeditions') {
       if (!this.stats.career.boardSeed) updateStats(this.stats, () => {});
@@ -1438,9 +1399,9 @@ export class View {
         return `<article><small>${record.source}</small><h3>${record.title}</h3><p>${record.text}</p></article>`;
       }).join('');
       this.open(panel, `<div class="shelter-header">
-        <h2>Архив записей</h2><div class="shelter-balance">НАЙДЕНО <strong>${owned.length} / ${Object.keys(records).length}</strong></div>
+        <h2>Архив Эребуса</h2><div class="shelter-balance">НАЙДЕНО <strong>${owned.length} / ${Object.keys(records).length}</strong></div>
         </div>
-        <div class="dialog-actions">${button('История', 'story')}${this.stats.endings.length ? button('Концовки', 'endings') : ''}${button('Назад в убежище', 'shelter', 'quiet')}</div>
+        <div class="dialog-actions">${button('История', 'story')}${this.stats.endings.length ? button('Концовки', 'endings') : ''}${button('Смотреть вступление', 'opening')}${close}</div>
         ${entries ? '<div class="record-list">' + entries + '</div>' : '<p>Здесь появятся записи, найденные в экспедициях.</p>'}`);
     } else if (panel === 'story') {
       const owned = this.stats.story.discovered;
@@ -1638,6 +1599,7 @@ export class View {
     this.menu.inert = true;
     this.hud.inert = true;
     this.modal.dataset.panel = panel;
+    this.modal.classList.toggle('title-panel', !this.menu.hidden);
     this.modal.innerHTML = markup;
     this.modal.querySelector('h2')!.id = 'dialog-title';
     this.modal.parentElement!.hidden = false;

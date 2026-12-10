@@ -31,6 +31,7 @@ export function preferenceMarkup(s: Settings, tab: PreferenceTab, status: string
       content = check('vibration', 'Вибрация на сенсорном экране', s.vibration) + `
         <div class="dialog-actions"><button class="btn" data-action="keys">Клавиатура и мышь</button>
         <button class="btn" data-action="pad">Сенсорные стики и кнопки</button>
+        <button class="btn" data-action="guide">Повторить обучение</button>
         <button class="btn quiet" data-action="fullscreen">Полноэкранный режим</button></div><p data-display-status role="status"></p>`;
       break;
     case 'ui':
