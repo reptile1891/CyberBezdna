@@ -169,6 +169,88 @@ d.point((1,2), fill='#f59a51')
 d.point((15,8), fill='#788ba1')
 FRAMES['vent'] = duct
 
+def soup(base, tube):
+    base.polygon([(3,12),(9,4),(43,4),(49,12),(45,27),(8,27)], fill='#372223', outline='#805450')
+    tube.arc((5,9,24,21), 0, 180, fill=255, width=2)
+    tube.line((6,14,23,14), fill=255)
+    tube.line([(12,12),(14,9),(12,7)], fill=255)
+    text(tube, 'СУП', 25, 12)
+
+
+def service(base, tube):
+    base.polygon([(4,8),(10,3),(50,3),(50,22),(6,22)], fill='#18313a', outline='#47757a')
+    text(tube, 'СЕРВИС', 10, 9)
+    tube.line([(6,16),(6,19),(30,19)], fill=255)
+
+
+sign('soup', (53,31), (255,132,71), soup)
+sign('service-board', (55,26), (82,224,208), service)
+
+# Compact luminous fittings, with four poses for the few moving parts.
+icons = {
+    'address': ('24', '#75edef'), 'arrow': ('>', '#ffae59'),
+    'apothecary': ('+', '#7df5ab'), 'window': ('window', '#ffc177'),
+    'blinds': ('window', '#dd93cf'), 'lantern': ('lamp', '#ffa258'),
+    'sconce': ('lamp', '#77cdd5'), 'vent': ('vent', '#8dcad1'),
+    'fan': ('fan', '#90ced7'), 'steam': ('steam', '#a8bbce'),
+    'bus': ('bus', '#79d9ab'), 'display': ('screen', '#e396ef'),
+    'menu': ('screen', '#ffbc69'), 'vertical': ('vertical', '#74ebda'),
+    'bottles': ('bottles', '#f593aa'), 'speaker': ('speaker', '#ba93ef')
+}
+for name, (motif, tube) in icons.items():
+    for pose in range(4):
+        sprite = Image.new('RGBA', (25, 19))
+        d = ImageDraw.Draw(sprite)
+        if motif == 'steam':
+            d.rectangle((4,14,20,17), fill='#403846', outline='#9d8297')
+            for n in range(3):
+                x = 7 + 4*n
+                y = 11 - (pose + n) % 4
+                d.line([(x,y+3),(x+1,y),(x-1,y-2),(x,y-5)], fill=(171,159,187,115))
+        else:
+            d.rounded_rectangle((2,3,22,16),radius=2,fill='#23202f',outline='#695460')
+            if motif == 'fan':
+                import math
+                d.ellipse((6,3,19,16),outline=tube)
+                for k in range(4):
+                    a = k*math.pi/2 + pose*math.pi/8
+                    d.polygon([(12,10),(round(12+5*math.cos(a)),round(10+5*math.sin(a))),
+                               (round(12+4*math.cos(a+.7)),round(10+4*math.sin(a+.7)))],fill=tube)
+            elif motif == 'window':
+                d.rectangle((4,5,20,14),fill=tube)
+                for x in (8,16): d.line((x,5,x,14),fill='#513c50')
+                d.polygon([(4,5),(9,5),(4,12)], fill='#865365')
+                if name == 'blinds':
+                    for y in (6,9,12): d.line((4,y,20,y),fill='#695164')
+            elif motif == 'lamp':
+                d.polygon([(7,10),(9,5),(16,5),(18,10)],fill='#99785f',outline=tube)
+                d.rectangle((7,11,18,12),fill=tube)
+            elif motif == 'vertical':
+                d.rectangle((8,0,16,18),fill='#173c40',outline=tube)
+                for y in (3,8,13): d.line([(10,y),(14,y),(12,y+2),(10,y)],fill=tube)
+            elif motif == 'vent':
+                for y in (6,9,12): d.line((5,y,18,y),fill=tube)
+            elif motif == 'bus':
+                d.line([(1,12),(7,12),(11,7),(23,7)],fill='#918080',width=2)
+                d.rectangle((6+pose*3,8,8+pose*3,10),fill=tube)
+            elif motif == 'screen':
+                d.rectangle((4,5,20,13),fill='#58364e',outline=tube)
+                for i in range(3): d.line((6,7+2*i,9+(i*3+pose*2)%9,7+2*i),fill=tube)
+            elif motif == 'bottles':
+                for x,h in ((6,4),(12,6),(17,3)):
+                    d.rectangle((x,13-h,x+2,13),fill=tube)
+                    d.point((x+1,12-h),fill=tube)
+            elif motif == 'speaker':
+                for x in (8,16): d.ellipse((x-3,6,x+3,12),outline=tube)
+            elif motif == '+':
+                d.line((12,5,12,14),fill=tube,width=3)
+                d.line((7,9,17,9),fill=tube,width=3)
+            elif motif == '>':
+                d.line([(6,10),(18,10),(14,6),(18,10),(14,14)],fill=tube,width=2)
+            else:
+                d.text((6,2),motif,fill=tube)
+        FRAMES[f'{name}-{pose}'] = sprite
+
 frames = {}
 width = 256
 x = y = 1

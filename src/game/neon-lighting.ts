@@ -15,6 +15,7 @@ type Fixture = typeof neonFixtures[string];
 type Palette = typeof neonPalettes['metro'];
 type Channel = keyof Omit<Palette, 'shadow'>;
 type Circuit = {
+  fixtures?: ReturnType<typeof buildNight>['fixtures'];
   sources: Spill[];
   fault?: Sprite;
   floor?: Sprite;
@@ -50,7 +51,7 @@ export class NeonLighting {
       for (const item of items) {
         if (item.type === 'Image' && String(item.frame.name) === 'station-wet') this.reflect(item as Sprite, sources);
       }
-      this.rooms.set(room.id, { sources, night: theme, fault: night.fault });
+      this.rooms.set(room.id, { sources, night: theme, fixtures: night.fixtures, fault: night.fault });
       return true;
     }
     if (!room.station && (!plan || !neonPilot.has(plan))) return false;
@@ -217,6 +218,11 @@ export class NeonLighting {
 
   tick(room: Room, elapsed: number, animate: boolean) {
     const circuit = this.rooms.get(room.id);
+    for (const fixture of circuit?.fixtures ?? []) {
+      const rate = fixture.name === 'menu' || fixture.name === 'display' ? .65 : 5;
+      const frame = fixture.name + '-' + (animate ? (Math.floor(elapsed * rate) + fixture.phase) % 4 : 0);
+      if (fixture.sprite.frame.name !== frame) fixture.sprite.setFrame(frame);
+    }
     const fault = circuit?.fault;
     if (this.flickering && this.flickering !== fault) this.flickering.setAlpha(1);
     this.flickering = fault;

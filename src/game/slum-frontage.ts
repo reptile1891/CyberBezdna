@@ -59,7 +59,7 @@ export function streetPlan(world: Metro, room: Room, theme: SlumTheme) {
       let frame = 'service';
       let sign: string | undefined;
       if (front.role === 'housing') {
-        const profile = housing++ % 4;
+        const profile = (housing++ + (world.seed >>> 4)) % 4;
         frame = ['entrance','masonry','stairs','entrance'][profile];
         if (housing === 1) sign = 'inn';
       } else if (front.role === 'trade') {
@@ -169,7 +169,8 @@ export function paintStreet(scene: Phaser.Scene, ctx: CanvasRenderingContext2D, 
     const southOfWall = at(tx, ty - 1) === Tile.Wall;
     const sideOfWall = at(tx - 1, ty) === Tile.Wall || at(tx + 1, ty) === Tile.Wall;
     const surface = blueprintSurface(layout.plan, tx - room.x, ty - room.y);
-    if (tile === Tile.Grate && !southOfWall) continue;
+    const wear = (Math.imul(tx + world.seed, 73) ^ Math.imul(ty, 131)) >>> 0;
+    if (tile === Tile.Grate && !southOfWall && (ty + (world.seed >>> 4)) % 4 !== 0) continue;
     const edge = southOfWall || sideOfWall;
     const surfaceArt = theme === 'market' && (surface === 'work' || edge) ? 'market-paver' :
       theme === 'bar-wall' && (surface === 'work' || edge) ? 'bar-paver' :
@@ -177,6 +178,17 @@ export function paintStreet(scene: Phaser.Scene, ctx: CanvasRenderingContext2D, 
     ctx.globalAlpha = edge ? .86 : surface === 'wet' ? .40 : .61;
     stamp(scene, ctx, STREET_ATLAS, surfaceArt, x, y);
     ctx.globalAlpha = 1;
+    if (surface === 'wet' && wear % 4 === 1) {
+      ctx.fillStyle = '#30364dbb';
+      ctx.fillRect(x + 2, y + 9, 12, 2);
+      ctx.fillStyle = '#67557799';
+      ctx.fillRect(x + 5, y + 8, 6, 1);
+    } else if (wear % 9 === 2) {
+      ctx.fillStyle = '#231e2b';
+      ctx.fillRect(x + 4, y + 4, 5, 1);
+      ctx.fillRect(x + 8, y + 5, 3, 1);
+      ctx.fillRect(x + 10, y + 6, 2, 2);
+    }
     if (southOfWall) {
       stamp(scene, ctx, STREET_ATLAS, 'contact', x, y);
       stamp(scene, ctx, STREET_ATLAS, 'gutter', x, y + TILE - 3);

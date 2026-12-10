@@ -20,7 +20,7 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
   const texture = scene.textures.createCanvas(key, width, height)! as Phaser.Textures.CanvasTexture;
   const ctx = texture.getContext();
   const image = ctx.createImageData(width, height);
-  const shadow = colorChannels(night ? 0x080612 : neonPalettes[world.biome].shadow);
+  const shadow = colorChannels(night ? 0x151024 : neonPalettes[world.biome].shadow);
   const plan = room.architecture?.plan;
   const sources = lamps.map(lamp => ({ ...lamp, color: colorChannels(lamp.hue) }));
 
@@ -32,7 +32,7 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
     const visible = sources.filter(lamp => Math.hypot(lamp.x - point.x, lamp.y - point.y) < lamp.reach + TILE &&
       canSee(world, lamp, point));
     const material = plan && blueprintSurface(plan, wx - room.x, wy - room.y);
-    const wet = material === 'wet' || world.biome === 'slums' && material === 'apron';
+    const wet = material === 'wet' || world.biome === 'slums' && material === 'apron' && (!night || ((wx + wy + world.seed) & 3) === 0);
     const metal = tile === Tile.Plate || tile === Tile.TrackX || tile === Tile.TrackY || tile === Tile.Grate;
     const unit = TILE / size;
     for (let py = 0; py < unit; py++) for (let px = 0; px < unit; px++) {

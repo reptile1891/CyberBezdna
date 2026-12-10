@@ -18,7 +18,7 @@ export type { SlumTheme } from './slum-frontage';
 type Image = Phaser.GameObjects.Image;
 type NightLamp = { x: number; y: number; foot: Point; hue: number; reach: number };
 const signColors: Record<string, number> = {
-  inn: 0x34e9ee, bar: 0xff2590, noodles: 0xff8528, repair: 0xffac36, implants: 0x8677ff
+  soup: 0xff8447, 'service-board': 0x52e0d0, inn: 0x34e9ee, bar: 0xff2590, noodles: 0xff8528, repair: 0xffac36, implants: 0x8677ff
 };
 const replaced = /^(slum-(tenement|apartments|bar-front|stall)|station-partition|metro-(counter|pallet))$/;
 
@@ -43,7 +43,9 @@ export function buildNight(scene: Phaser.Scene, key: string, world: Metro, room:
   const shops = layout.fronts.flatMap(front => front.bays.map(bay => ({ front, bay })));
   const signs = shops.filter(({ bay }) => bay.sign).slice(0, 3);
   for (const [index, { front, bay }] of signs.entries()) {
-    const name = bay.sign!;
+    const alternate = ((world.seed >>> 3) + room.id + index) % 2;
+    const name = alternate && bay.sign === 'noodles' ? 'soup' :
+      alternate && bay.sign === 'repair' ? 'service-board' : bay.sign!;
     const sprite = index === 0 ? board : scene.add.image(0, 0, NIGHT_ATLAS, name).setVisible(false);
     const x = bay.x + bay.width * (name === 'inn' ? .20 : .51);
     const y = front.foot - (name === 'inn' ? 39 : name === 'bar' ? 48 : front.depth === 3 ? 50 : 39);
@@ -60,6 +62,38 @@ export function buildNight(scene: Phaser.Scene, key: string, world: Metro, room:
     const { front, bay } = window;
     const x = bay.x + bay.width * (bay.frame === 'bar-combined' ? .77 : .55);
     lamps.push({ x, y: front.foot - 12, foot: { x, y: front.foot }, hue: theme === 'market' ? 0x6ccec1 : 0xffa447, reach: 63 });
+  }
+
+  const fixtures: { sprite: Image; name: string; phase: number }[] = [];
+  const palette = theme === 'bar-wall' ? [0xff965e, 0xcb78cc] :
+    theme === 'market' ? [0x62dbbe, 0xf6ae65] : [0x78cadc, 0xf3b16d];
+  const fixed: { name: string; x: number; y: number; scale: number }[] = [];
+  const fittings: Record<string, string[]> = {
+    entrance: ['address', 'sconce', 'lantern'], masonry: ['window', 'blinds', 'vertical'],
+    stairs: ['bus', 'sconce'], electronics: ['display', 'apothecary', 'bus'],
+    noodle: ['menu', 'lantern'], shutter: ['arrow', 'vent'], service: ['fan', 'steam', 'vent'],
+    'bar-door': ['speaker', 'lantern'], 'bar-window': ['bottles', 'window'],
+    'bar-combined': ['bottles', 'speaker']
+  };
+  for (const [i, { bay, front }] of shops.entries()) {
+    if (i >= 12) break;
+    const seed = (Math.imul(world.seed ^ bay.x, 2654435761) + front.foot * 97 + i) >>> 0;
+    const variants = fittings[bay.frame] ?? fittings.service;
+    const name = variants[(seed >>> 8) % variants.length];
+    const x = bay.x + bay.width * (bay.sign === 'inn' ? .81 : .22);
+    const y = front.foot - (front.depth === 3 ? 32 : 22);
+    const scale = name === 'window' || name === 'blinds' ? .92 : .66;
+    if (fixtures.length < 2 && ['fan', 'steam', 'display', 'menu', 'bus'].includes(name)) {
+      const sprite = scene.add.image(Math.round(x), y, NIGHT_ATLAS, name + '-0').setDepth(3)
+        .setScale(scale).setVisible(false);
+      items.push(sprite);
+      fixtures.push({ sprite, name, phase: seed % 4 });
+    } else {
+      fixed.push({ name, x, y, scale });
+    }
+    if (lamps.length < 4 && !bay.sign && name !== 'steam') {
+      lamps.push({ x, y, foot: { x, y: front.foot }, hue: palette[(seed >>> 16) % 2], reach: 57 });
+    }
   }
 
   const left = layout.left * TILE;
@@ -132,8 +166,14 @@ export function buildNight(scene: Phaser.Scene, key: string, world: Metro, room:
   }
   ctx.resetTransform();
   washReceiver(ctx, texture.width, texture.height, { x: left, y: top, w: texture.width, h: texture.height }, lamps);
+  for (const fitting of fixed) {
+    const f = scene.textures.get(NIGHT_ATLAS).get(fitting.name + '-0');
+    const w = Math.round(f.cutWidth * fitting.scale), h = Math.round(f.cutHeight * fitting.scale);
+    ctx.drawImage(f.source.image as HTMLImageElement, f.cutX, f.cutY, f.cutWidth, f.cutHeight,
+      Math.round(fitting.x - left - w / 2), Math.round(fitting.y - top - h / 2), w, h);
+  }
   publish(texture, 2.8);
-  return { lamps, textures: [key, pavement.texture.key], fault: theme === 'bar-wall' && signs.length ? board : undefined };
+  return { lamps, fixtures, textures: [key, pavement.texture.key], fault: theme === 'bar-wall' && signs.length ? board : undefined };
 }
 
 function washReceiver(ctx: CanvasRenderingContext2D, width: number, height: number,
@@ -145,7 +185,7 @@ function washReceiver(ctx: CanvasRenderingContext2D, width: number, height: numb
     if (!pixels.data[i + 3]) continue;
     const px = bounds.x + x / width * bounds.w, py = bounds.y + y / height * bounds.h;
     let red = 0, green = 0, blue = 0;
-    let ambient = .58;
+    let ambient = .73;
     for (const light of colors) {
       const distance = Math.hypot((px - light.x) * .81, (py - light.y) * 1.28) / (light.reach * .57);
       if (distance >= 1) continue;
@@ -160,7 +200,7 @@ function washReceiver(ctx: CanvasRenderingContext2D, width: number, height: numb
     const base = Math.min(.91, ambient);
     pixels.data[i] = Math.min(255, pixels.data[i] * base + red * detail);
     pixels.data[i + 1] = Math.min(255, pixels.data[i + 1] * base + green * detail);
-    pixels.data[i + 2] = Math.min(255, pixels.data[i + 2] * base + blue * detail);
+    pixels.data[i + 2] = Math.min(255, pixels.data[i + 2] * base * 1.035 + blue * detail);
   }
   ctx.putImageData(pixels, 0, 0);
 }
