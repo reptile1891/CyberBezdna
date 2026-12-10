@@ -1,5 +1,5 @@
-import { SECTOR_H, SECTOR_W, TILE } from '../game/world';
-import type { Metro, Point } from '../game/world';
+import { inRoom, SECTOR_H, SECTOR_W, TILE } from '../game/world';
+import type { Metro, Point, Room } from '../game/world';
 import type { Facility } from '../game/facilities';
 import type { ExpeditionEvent } from '../game/expedition-events';
 
@@ -66,6 +66,25 @@ function marker(ctx: CanvasRenderingContext2D, shape: string, x: number, y: numb
   }
 }
 
+function currentRoom(metro: Metro, player: Point) {
+  return metro.rooms.find(room => room.discovered && inRoom(room, player.x, player.y));
+}
+
+function visibleExits(metro: Metro, room: Room) {
+  return metro.rooms.filter(next => room.neighbors.includes(next.id) && (next.discovered || next.kind !== 'secret'));
+}
+
+export function mapExits(metro: Metro, player: Point) {
+  const room = currentRoom(metro, player);
+  if (!room) return '';
+  const exits = visibleExits(metro, room).map(next => {
+    const direction = next.gx > room.gx ? '→ На восток' : next.gx < room.gx ? '← На запад' :
+      next.gy > room.gy ? '↓ На юг' : '↑ На север';
+    return direction + (next.discovered ? ' · ' + next.name : ' · Дальше туман');
+  });
+  return exits.length ? 'Выходы из сектора · ' + exits.join(' / ') : '';
+}
+
 export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false,
   serviceRooms: readonly number[] = [], facilities: readonly Facility[] = [], events: readonly ExpeditionEvent[] = [], pin?: number, view = viewDefault()) {
   const ctx = canvas.getContext('2d')!;
@@ -73,6 +92,8 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
   const height = canvas.height;
   const { cell, position } = layout(canvas);
   const rooms = metro.rooms.filter(room => room.discovered);
+  const current = currentRoom(metro, player);
+  const exits = current ? visibleExits(metro, current) : [];
   ctx.clearRect(0, 0, width, height);
   ctx.save();
   ctx.translate(width * (1 - view.zoom) / 2 + view.x, height * (1 - view.zoom) / 2 + view.y);
@@ -83,7 +104,9 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
       const next = metro.rooms.find(candidate => candidate.id === nextId)!;
       if (next.discovered ? next.id < room.id : next.kind === 'secret') continue;
       const reach = next.discovered ? 1 : 0.52;
-      ctx.strokeStyle = next.discovered ? '#3d5267' : '#8195aa';
+      const highlighted = room === current || next === current;
+      ctx.strokeStyle = highlighted ? '#83e7f2' : next.discovered ? '#3d5267' : '#8195aa';
+      ctx.lineWidth = highlighted ? (large ? 3 : 1.5) : (large ? 2 : 1);
       ctx.setLineDash(next.discovered ? [] : large ? [5, 4] : [2, 1]);
       ctx.beginPath();
       ctx.moveTo(...position(room.gx, room.gy));
@@ -92,6 +115,7 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     }
   }
   ctx.setLineDash([]);
+  ctx.lineWidth = large ? 2 : 1;
   for (const room of rooms) {
     const [x, y] = position(room.gx, room.gy);
     const w = cell * room.width / 38;
@@ -135,6 +159,22 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
         ctx.fillText(line, x, row, cell - 8);
       }
       ctx.lineWidth = 2;
+    }
+  }
+  if (current) {
+    const [x, y] = position(current.gx, current.gy);
+    const size = large ? 5 : 2;
+    ctx.fillStyle = '#bafdff';
+    for (const exit of exits) {
+      const dx = Math.sign(exit.gx - current.gx), dy = Math.sign(exit.gy - current.gy);
+      const px = x + dx * (cell * current.width / 76 + size);
+      const py = y + dy * (cell * current.height / 52 + size);
+      ctx.beginPath();
+      ctx.moveTo(px + dx * size, py + dy * size);
+      ctx.lineTo(px - dx * size - dy * size, py - dy * size + dx * size);
+      ctx.lineTo(px - dx * size + dy * size, py - dy * size - dx * size);
+      ctx.closePath();
+      ctx.fill();
     }
   }
   for (const room of metro.relays) {

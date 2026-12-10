@@ -165,6 +165,8 @@ export class Run extends Phaser.Scene implements RunView {
   private bossDown = false;
   private lesson?: EntryGuide;
   private lessonAim = 0;
+  private sawAutomaticReload = false;
+  private touchCamera = false;
   private ended = false;
   private metroPilot = false;
   private station?: StationPlacement;
@@ -256,6 +258,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.serviceRooms = [];
     this.bossDown = false;
     this.lesson = undefined;
+    this.sawAutomaticReload = false;
     this.ended = false;
   }
 
@@ -533,11 +536,11 @@ export class Run extends Phaser.Scene implements RunView {
     this.droneSprites = Array.from({ length: 2 }, () => this.add.image(0, 0, 'actors', 'drone')
       .setScale(0.65).setTint(0x79ffdb).setDepth(12).setVisible(false));
     const camera = this.cameras.main;
-    const zoom = () => camera.setZoom(this.options.mobile.cameraZoom);
+    const zoom = () => this.fitCamera();
     this.scale.on(Phaser.Scale.Events.RESIZE, zoom);
     zoom();
     camera.setRoundPixels(true).setBackgroundColor('#090b14')
-      .setBounds(0, 0, Scenery.width, Scenery.height).startFollow(this.player, true, 0.16, 0.16);
+      .startFollow(this.player, true, 0.16, 0.16);
     camera.centerOn(this.player.x, this.player.y);
     this.sceneReady = true;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -1372,7 +1375,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (request) {
       this.lessonAim = this.aim;
       this.lesson = new EntryGuide(request.step, (text, goal) => view.guide(text, goal), index => {
-        if (!request.replay) view.saveLessonStep(index);
+        if (!request.replay) view.saveLessonProgress(index);
         if (index >= lessonLength) {
           view.storyFlag('tutorial');
           view.guide('');
@@ -1405,7 +1408,7 @@ export class Run extends Phaser.Scene implements RunView {
       clinic: 'clinic', event: 'event', gate: 'secret', evac: 'evac'
     };
     const candidates = [
-      depthTip(this.metro.biome), kind && nearby[kind], this.exitReady && this.room.kind === 'boss' && 'evac',
+      this.sawAutomaticReload && 'autoReload', depthTip(this.metro.biome), kind && nearby[kind], this.exitReady && this.room.kind === 'boss' && 'evac',
       this.combat.augments.size > 0 && 'load', (this.pouch.medkit > 0 || this.pouch.jammer > 0) && 'supplies',
       (this.security?.score ?? 0) > 0 && 'threat'
     ].filter((tip): tip is TipId => !!tip);
@@ -1660,7 +1663,7 @@ export class Run extends Phaser.Scene implements RunView {
     const manualReload = controls.take('reload');
     if ((manualReload || gun.rounds === 0) && this.combat.reload(gun)) {
       if (gun.rounds > 0 && manualReload) this.lessonAction('reload');
-      else if (!manualReload) this.lessonAction('auto');
+      else if (!manualReload) this.sawAutomaticReload = true;
       audio.play(reloadCue[feel.reload], feel.report);
     }
     const firing = controls.touch ? Math.hypot(controls.right.x, controls.right.y) > 0.27 : controls.mouseDown;
@@ -1723,6 +1726,16 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.audio.scene(biomeScore[biome][boss ? 2 : combat ? 1 : 0], ambience, safe && inside);
   }
 
+  private fitCamera() {
+    const camera = this.cameras.main;
+    const zoom = this.options.mobile.cameraZoom;
+    this.touchCamera = this.options.controls.touch;
+    // Allow the camera to follow near the edge instead of pushing the diver under the pad.
+    const extraX = this.touchCamera ? Math.ceil(camera.width / (2 * zoom)) : 0;
+    const extraY = this.touchCamera ? Math.ceil(camera.height / (2 * zoom)) : 0;
+    camera.setZoom(zoom).setBounds(-extraX, -extraY, Scenery.width + 2 * extraX, Scenery.height + 2 * extraY);
+  }
+
   update(_time: number, delta: number) {
     if (!this.sceneReady || this.paused || document.hidden || this.options.mobile.waitingForLandscape) return;
     const dt = Math.min(delta / 1000, 0.033);
@@ -1730,6 +1743,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.animateDeath(dt);
       return;
     }
+    if (this.touchCamera !== this.options.controls.touch) this.fitCamera();
     this.elapsed += dt;
     this.combat.setTime(this.elapsed);
     this.fx.level = this.options.view.settings.effects;

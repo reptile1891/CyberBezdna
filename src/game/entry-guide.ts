@@ -1,7 +1,7 @@
 import { keyName } from './input-settings';
 import type { InputAction, KeyBindings } from './input-settings';
 
-const steps = ['move', 'aim', 'fire', 'reload', 'auto', 'swap', 'dash', 'emp', 'interact', 'map', 'goal'] as const;
+const steps = ['move', 'aim', 'fire', 'reload', 'swap', 'dash', 'emp', 'interact', 'map', 'goal'] as const;
 export type LessonAction = typeof steps[number];
 export const lessonLength = steps.length;
 
@@ -29,8 +29,7 @@ export class EntryGuide {
         'Поверни прицел мышью. Можно отступать и продолжать держать цель.',
       fire: (touch ? 'Отклони правый стик сильнее' : 'Нажми левую кнопку мыши') + ' и выстрели в стену.',
       reload: 'При полном магазине выстрели пару раз. ' + (touch ? 'Нажми ↻' : key('reload')) +
-        ' для перезарядки неполного магазина. В бою лучше сделать это за укрытием.',
-      auto: 'Израсходуй весь магазин. Пустое оружие перезарядится само. Боезапас в резерве бесконечен.',
+        ' перезаряжает неполный магазин. За укрытием это безопаснее.',
       swap: (touch ? 'Нажми ⇄' : 'Колесо мыши или ' + key('swap')) +
         ' · Переключись на второе оружие. Это может быть быстрее перезарядки.',
       dash: (touch ? 'Нажми ↯' : key('dash')) +

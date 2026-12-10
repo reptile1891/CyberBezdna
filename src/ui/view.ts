@@ -38,7 +38,7 @@ import { preferenceMarkup, preferenceTabs } from './preferences';
 import type { PreferenceTab } from './preferences';
 import { actionLabels, bounded, defaultKeys, defaultTouch, inputActions, isBindable, keyName, touchRanges } from '../game/input-settings';
 import type { InputAction } from '../game/input-settings';
-import { drawMap, linkMap } from './map';
+import { drawMap, linkMap, mapExits } from './map';
 import { text } from './ru';
 import type { Metro, Point } from '../game/world';
 import type { RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
@@ -204,7 +204,7 @@ export class View {
             </div>
           </div>
           <div class="hud-weapon">
-            <button data-command="swap" aria-label="Сменить оружие"><span class="hud-loadout"><span class="gear-art" data-field="weapon-art" aria-hidden="true"></span><span data-field="weapon"></span></span><strong data-field="ammo"></strong><small data-field="reload"></small></button>
+            <button data-command="swap" aria-label="Сменить оружие"><span class="hud-loadout"><span class="gear-art" data-field="weapon-art" aria-hidden="true"></span><span data-field="weapon"></span></span><span class="hud-ammunition"><strong data-field="ammo"></strong><small data-field="reload"></small></span></button>
             <div class="hud-skills">
               <span><kbd data-key="dash"></kbd> Рывок <b data-field="dash-state"></b><i data-field="dash"></i></span>
               <span><kbd data-key="ability"></kbd> ЭМИ <b data-field="ability-state"></b><i data-field="ability"></i></span>
@@ -233,11 +233,13 @@ export class View {
         <div class="interact-prompt" data-field="interaction-block" hidden><kbd data-key="interact"></kbd><span data-field="interaction"></span><small data-field="interaction-detail" hidden></small></div>
         <div class="terminal-timer" data-field="terminal-timer" hidden></div>
         <div class="notification" data-field="notice" hidden role="status"></div>
-        <aside class="story-radio" data-field="radio" hidden aria-label="Радиопереговоры" aria-live="polite"><b></b><span></span></aside>
-        <button type="button" class="btn quiet story-recap" data-field="scene-offer" data-action="story-recap" hidden>Открыть запись</button>
-        <aside class="story-guide" data-field="guide" hidden aria-label="Обучение">
-          <span data-field="guide-text" role="status"></span><button class="btn quiet" data-action="guide-done" hidden>Готово</button>${button('Пропустить', 'guide-skip', 'quiet')}
-        </aside>
+        <div class="story-hud">
+          <aside class="story-radio" data-field="radio" hidden aria-label="Радиопереговоры" aria-live="polite"><b></b><span></span></aside>
+          <aside class="story-guide" data-field="guide" hidden aria-label="Обучение">
+            <span data-field="guide-text" role="status"></span><button class="btn quiet" data-action="guide-done" hidden>Готово</button>${button('Пропустить', 'guide-skip', 'quiet')}
+          </aside>
+          <button type="button" class="btn quiet story-recap" data-field="scene-offer" data-action="story-recap" hidden>Открыть запись</button>
+        </div>
         <aside class="mechanic-tip" data-field="mechanic-tip" role="status" hidden></aside>
         <pre class="debug" data-field="debug" hidden></pre>
         ${livePad(this.settings.touch)}
@@ -350,7 +352,7 @@ export class View {
         case 'guide-skip':
           this.requestingGuide = false;
           this.dismissingGuide = true;
-          this.saveLessonStep(-1);
+          this.saveLessonProgress(-1);
           this.guide('');
           break;
         case 'replace':
@@ -676,7 +678,7 @@ export class View {
 
   prepareGuide() {
     if (this.stats.story.flags.includes('intro') && !this.stats.story.flags.includes('tutorial') &&
-        this.stats.lessonStep >= 0 && this.stats.lessonStep < lessonLength) this.requestingGuide = true;
+        this.stats.lessonProgress >= 0 && this.stats.lessonProgress < lessonLength) this.requestingGuide = true;
   }
 
   takeGuide() {
@@ -684,14 +686,14 @@ export class View {
     this.requestingGuide = this.dismissingGuide = false;
     const replay = this.replayGuide;
     this.replayGuide = false;
-    return { replay, step: replay ? 0 : Math.max(0, this.stats.lessonStep) };
+    return { replay, step: replay ? 0 : Math.max(0, this.stats.lessonProgress) };
   }
 
   get guideSkipped() { return this.dismissingGuide; }
 
-  saveLessonStep(step: number) {
-    if (this.stats.lessonStep === step) return;
-    updateStats(this.stats, latest => { latest.lessonStep = step; });
+  saveLessonProgress(step: number) {
+    if (this.stats.lessonProgress === step) return;
+    updateStats(this.stats, latest => { latest.lessonProgress = step; });
   }
 
   guide(instruction: string, goal = false) {
@@ -1150,7 +1152,8 @@ export class View {
       this.reloadControl.style.setProperty('--reloading', hud.reload ? hud.reloadPhase + '%' : '0%');
       this.reloadControl.toggleAttribute('data-reloading', hud.reload);
       this.reloadControl.setAttribute('aria-label', hud.reload ? 'Перезарядка идёт' : 'Перезарядить');
-      set('reload', hud.reload ? 'Перезарядка · ' + hud.reloadPhase + '%' : hud.ammo === 0 ? 'Пусто' : '');
+      set('reload', hud.reload ? '↻ ' + hud.reloadPhase + '%' : hud.ammo === 0 ? 'Пусто' : '');
+      this.fields.reload.title = hud.reload ? 'Перезарядка · ' + hud.reloadPhase + '%' : '';
     }
     set('dash-state', hud.dash === 100 ? 'Готов' : hud.dash + '%');
     set('ability-state', hud.ability === 100 ? 'Готов' : hud.ability + '%');
@@ -1505,6 +1508,7 @@ export class View {
       const contract = this.contractProgress(run);
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biome.depth}</div><h2>${biome.name}</h2>
         <div class="map-objective">${this.lastHUD?.objective ?? ''}${contract ? ' · ' + contract.title + ' · ' + (contract.ready ? 'Готов к сдаче' : contract.text) : ''}</div>
+        <p class="map-exits">${mapExits(run.metro, run.player)}</p>
         <div class="map-tools" aria-label="Управление картой">
           <button type="button" class="btn quiet" data-map-zoom="out" aria-label="Уменьшить карту">−</button>
           <button type="button" class="btn quiet" data-map-zoom="in" aria-label="Увеличить карту">+</button>
@@ -1514,7 +1518,7 @@ export class View {
         </div><small data-map-status role="status"></small>
         <canvas tabindex="0" width="768" height="470" class="full-map" aria-label="Карта открытых секторов. Стрелки перемещают карту."></canvas>
         <div class="map-legend"><span>■ Зачищено</span><span>□ Угроза</span><span>◇ Реле</span>
-          <span>┄ Новый проход</span><span>↥ Босс и шлюз</span><span>↧ Вход и эвакуация</span>
+          <span>▶ Выход из текущего сектора</span><span>┄ Проход в туман</span><span>↥ Босс и шлюз</span><span>↧ Вход и эвакуация</span>
           <span>Т Сервис</span><span>△ Торговец</span><span>+ Клиника</span><span>○ Событие</span><span>▽ Отметка</span></div>
         <details class="map-directory"><summary>Названия секторов</summary><ul>${discovered.map(room =>
           `<li><button type="button" class="btn quiet" data-room-pin="${room.id}"><b>${room.id.toString().padStart(2, '0')}</b> ${room.name}</button></li>`).join('')}</ul></details>

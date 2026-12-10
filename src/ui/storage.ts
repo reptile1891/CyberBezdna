@@ -40,7 +40,7 @@ export interface Stats {
   endings: EndingId[];
   nextLine: boolean;
   tipsSeen: TipId[];
-  lessonStep: number;
+  lessonProgress: number;
   career: Career;
 }
 
@@ -52,7 +52,7 @@ const settings: Settings = {
 };
 const initialStats: Stats = {
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
-  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, tipsSeen: [], lessonStep: 0, career: emptyCareer
+  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, tipsSeen: [], lessonProgress: 0, career: emptyCareer
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -171,8 +171,12 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
     if (!count(saved[key])) saved[key] = 0;
   }
   if (!Number.isFinite(saved.best) || saved.best < 0) saved.best = 0;
+  // 0.9.20 counted emptying an entire magazine as lesson step five.
+  const legacyStep = isObject(value) && typeof value.lessonProgress !== 'number'
+    ? Math.floor(bounded(value.lessonStep, -1, lessonLength + 1, 0)) : undefined;
+  const lessonProgress = legacyStep === undefined ? saved.lessonProgress : legacyStep > 4 ? legacyStep - 1 : legacyStep;
   return { ...saved, cores, starter, unlockedStarters, history, records, endings,
-    lessonStep: Math.floor(bounded(saved.lessonStep, -1, lessonLength, 0)),
+    lessonProgress: Math.floor(bounded(lessonProgress, -1, lessonLength, 0)),
     tipsSeen: Array.isArray(saved.tipsSeen) ? [...new Set(saved.tipsSeen.filter(isTip))] : [],
     career: readCareer(saved.career, history), story: readStory(saved.story), activeRun: readCheckpoint(saved.activeRun) };
 }
