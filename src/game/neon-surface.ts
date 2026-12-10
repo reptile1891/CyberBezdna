@@ -22,6 +22,11 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
   const image = ctx.createImageData(width, height);
   const shadow = colorChannels(night ? 0x151024 : neonPalettes[world.biome].shadow);
   const plan = room.architecture?.plan;
+  const biome = world.biome;
+  const relit = biome === 'iron' || biome === 'rot' || biome === 'data';
+  const core = biome === 'zero' && room.kind === 'boss';
+  const energy = night ? 1.36 : relit ? 1.02 : core ? .9 : biome === 'slums' ? .77 : .63;
+  const peak = relit || core ? 150 : 128;
   const sources = lamps.map(lamp => ({ ...lamp, color: colorChannels(lamp.hue) }));
 
   for (let ty = 0; ty < room.height; ty++) for (let tx = 0; tx < room.width; tx++) {
@@ -50,7 +55,7 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
         if (distance >= 1) continue;
         const dither = ((x >> 1 & 1) * 2 + (y >> 1 & 1)) * .2;
         const falloff = Math.floor((1 - distance) * 15 + dither) / 15;
-        let weight = falloff * falloff * (night ? 1.36 : world.biome === 'slums' ? .77 : .63);
+        let weight = falloff * falloff * energy;
         if (wet && dy > 2) {
           // Broken horizontal streaks narrow and separate down the reflected image.
           const row = y >> 1;
@@ -94,7 +99,7 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
         image.data[offset] = red / strength;
         image.data[offset + 1] = green / strength;
         image.data[offset + 2] = blue / strength;
-        image.data[offset + 3] = Math.min(128, strength * 159);
+        image.data[offset + 3] = Math.min(peak, strength * 159);
       } else {
         image.data[offset] = shadow[0];
         image.data[offset + 1] = shadow[1];

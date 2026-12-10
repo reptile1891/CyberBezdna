@@ -5,7 +5,7 @@ import type { MetroProp } from './metro-pilot-decor';
 import { bakeSpill, colorChannels, colorHex, lightCell } from './neon-surface';
 import type { Spill } from './neon-surface';
 import { signTexture } from './signs';
-import { solid, TILE, Tile } from './world';
+import { center, solid, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { GameLanguage, SignId } from '../ui/sign-text';
 import { buildNight, slumNight } from './slum-night';
@@ -54,13 +54,30 @@ export class NeonLighting {
       this.rooms.set(room.id, { sources, night: theme, fixtures: night.fixtures, fault: night.fault });
       return true;
     }
+    const biome = this.world.biome;
+    const relit = biome === 'iron' || biome === 'rot' || biome === 'data';
+    const core = biome === 'zero' && room.kind === 'boss';
     const equipment = items.filter(item => item.type === 'Image' && item.texture.key === EREBUS_ATLAS);
-    if (equipment.length && !room.station) {
+    if (!room.station && (equipment.length || relit || core)) {
       const sources: Spill[] = [];
-      for (const light of equipment) {
-        this.connect(room, { x: light.x, y: light.y+5 }, this.colors[sources.length % 2 ? 'accent' : 'main'],
-          68, sources);
+      const reach = core ? 114 : relit ? 90 : 68;
+      if (core) {
+        const { x, y } = center(room);
+        this.connect(room, { x: x - TILE * 5, y: y - TILE * 4 }, this.colors.accent, reach, sources);
+        this.connect(room, { x: x + TILE * 5, y: y + TILE * 2 }, this.colors.main, reach, sources);
+      }
+      for (const lamp of equipment) {
         if (sources.length === 4) break;
+        this.connect(room, { x: lamp.x, y: lamp.y + 5 },
+          this.colors[sources.length % 2 ? 'accent' : 'main'], reach, sources);
+      }
+      if (relit || core) {
+        const origin = center(room);
+        for (const [x, y, color] of room.architecture?.plan?.definition.lights ?? []) {
+          if (sources.length === 4) break;
+          this.connect(room, { x: origin.x + x * TILE, y: origin.y + y * TILE - 8 },
+            this.colors[color ? 'accent' : 'main'], reach - 12, sources);
+        }
       }
       if (sources.length) {
         this.rooms.set(room.id, { sources });

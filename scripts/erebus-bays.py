@@ -17,7 +17,10 @@ BIOMES = {
 
 bays = Image.open(ROOT / 'source/erebus-bays.png').convert('RGB')
 quays = Image.open(ROOT / 'source/erebus-quays.png').convert('RGB')
-sheet = Image.new('RGBA', (512, 716))
+materials = Image.open(ROOT / 'materials.png').convert('RGBA')
+fixtures = Image.open(ROOT / 'fixtures.png').convert('RGBA')
+fixture_frames = json.loads((ROOT / 'fixtures.json').read_text())['frames']
+sheet = Image.new('RGBA', (512, 770))
 frames = {}
 
 
@@ -61,8 +64,22 @@ def installation(source, bounds, size, colors):
     return art
 
 
+
+def zero_fixture(name, bounds):
+    frame = fixture_frames[name]['frame']
+    x,y = frame['x'],frame['y']
+    art = fixtures.crop((x,y,x+frame['w'],y+frame['h']))
+    art = art.crop(art.getbbox())
+    art.thumbnail(bounds, Image.Resampling.BOX)
+    return art
+
 rows = [0] + [gutter(bays,'y',0,bays.width,round(i*bays.height/6),16) for i in range(1,6)] + [bays.height]
 for i,(biome,colors) in enumerate(BIOMES.items()):
+    if biome == 'zero':
+        for column,name in enumerate(('zero-buttress','zero-pillars','zero-altar')):
+            store(f'zero-bay-{column}',zero_fixture(name,(52,28)),column*64,i*46)
+        store('zero-installation',zero_fixture('zero-broken-ring',(68,44)),196,i*46)
+        continue
     top,bottom = rows[i:i+2]
     cuts = [0]+[gutter(bays,'x',top,bottom,round(col*bays.width/3),52) for col in (1,2)]+[bays.width]
     for col in range(3):
@@ -75,13 +92,15 @@ for i,(biome,colors) in enumerate(BIOMES.items()):
     store(biome+'-installation',installation(quays,bounds,(64,28),colors),196,i*46)
 
 
-def detail_tile(colors, mask, variant):
+def material(index):
+    x,y = index%8*32,index//8*32
+    return materials.crop((x,y,x+32,y+32)).resize((16,16),Image.Resampling.BOX)
+
+
+def detail_tile(colors, mask, variant, masonry):
     shadow, cladding, edge, light, conduit = colors
-    tile = Image.new('RGBA',(16,16),shadow)
+    tile = Image.blend(Image.new('RGBA',(16,16),cladding),masonry,.63)
     draw = ImageDraw.Draw(tile)
-    draw.rectangle((0,0,15,12),fill=cladding)
-    for x,y in ((1,4),(5,5),(10,9),(3,10),(12,3),(8,7)):
-        draw.point(((x+2*variant)%16,y),fill=edge if (x+y)%3 == 0 else shadow)
     draw.line((0,12,15,12),fill=edge)
     for side, line in enumerate(((0,0,15,1),(14,0,15,15),(0,14,15,15),(0,0,1,15))):
         if mask & (1<<side):
@@ -106,18 +125,73 @@ def detail_tile(colors, mask, variant):
     return tile
 
 
+
+def corridor_detail(draw, biome, kind, colors):
+    shadow, cladding, edge, light, conduit = colors
+    side = kind in (0,1,3)
+    if biome == 'metro':
+        if side:
+            for x in (2,8,14):
+                draw.line((x,8,x+1,9),fill=conduit)
+        else:
+            draw.line((0,9,15,9),fill=edge)
+            for x in (2,7,12):
+                draw.rectangle((x,7,x+2,11),fill=cladding)
+    elif biome == 'slums':
+        if side:
+            draw.line([(0,8),(5,8),(8,11),(15,11)],fill=conduit)
+            draw.line([(6,7),(6,11)],fill=edge)
+        else:
+            draw.polygon([(3,3),(10,4),(12,8),(7,10),(2,8)],fill='#362536')
+            draw.line((4,5,8,5),fill='#70485f')
+    elif biome == 'iron':
+        if side:
+            draw.rectangle((0,7,15,10),fill='#704338')
+            draw.line((0,7,15,7),fill=conduit)
+            for x in (2,11):
+                draw.rectangle((x,6,x+1,11),fill=edge)
+            if kind == 1: draw.line((5,8,9,8),fill=light)
+        else:
+            for x in (3,8,13): draw.line((x,6,x,12),fill=edge)
+    elif biome == 'rot':
+        draw.line([(0,10),(5,9),(9,12),(15,11)],fill='#526349',width=2)
+        draw.line([(5,9),(7,6),(10,6)],fill='#677d54')
+        if side:
+            draw.line((0,4,15,4),fill='#73905d')
+            if kind == 1:
+                draw.ellipse((6,7,10,11),fill='#496143')
+                draw.point((8,8),fill=light)
+    elif biome == 'data':
+        if side:
+            draw.line((0,8,15,8),fill='#458696')
+            draw.line([(0,12),(5,12),(8,10),(15,10)],fill='#5c69a7')
+            if kind == 1:
+                for x in (4,8,12): draw.point((x,8),fill=light)
+        else:
+            draw.line((0,8,15,8),fill='#3a506b')
+            draw.rectangle((5,6,9,10),outline=conduit)
+    else:
+        draw.line([(0,10),(6,10),(8,7),(15,7)],fill=conduit)
+        if side:
+            draw.polygon([(2,7),(6,5),(9,7),(7,10),(3,11)],fill=cladding,outline=edge)
+            if kind == 1: draw.line((4,8,7,7),fill=light)
+        else:
+            draw.line([(2,13),(6,10),(9,12),(13,8)],fill='#8370a5')
+
 tiles = Image.new('RGBA',(26*32,len(BIOMES)*2*32))
 for i,(biome,colors) in enumerate(BIOMES.items()):
     for variant in range(2):
         for mask in range(16):
-            tile = detail_tile(colors,mask,variant)
+            masonry = material(i*40+(4 if variant else 1))
+            if mask in (2,8):
+                masonry = masonry.transpose(Image.Transpose.ROTATE_90)
+            tile = detail_tile(colors,mask,variant,masonry)
             tiles.paste(tile.resize((32,32),Image.Resampling.NEAREST),(mask*32,(i*2+variant)*32))
     shadow,cladding,edge,light,conduit = colors
     for direction in range(2):
         for kind in range(5):
-            tile = Image.new('RGBA',(16,16),shadow)
+            tile = Image.blend(Image.new('RGBA',(16,16),shadow),material(i*40+8+kind),.7)
             draw = ImageDraw.Draw(tile)
-            draw.rectangle((0,1,15,14),fill=cladding if kind in (3,4) else shadow)
             draw.line((0,6,15,6),fill=cladding)
             draw.line((0,14,15,14),fill=cladding)
             for x,y in ((3,2),(4,9),(12,7),(9,13)):
@@ -130,6 +204,7 @@ for i,(biome,colors) in enumerate(BIOMES.items()):
             if kind == 2:
                 draw.line((2,11,14,11),fill=cladding)
                 draw.point([(2,2),(13,12)],fill=edge)
+            corridor_detail(draw,biome,kind,colors)
             if kind in (3,4):
                 draw.rectangle((6,0,9,15),fill=edge)
                 draw.line((7,0,7,15),fill=shadow)
@@ -182,11 +257,20 @@ def arena(biome, colors):
         draw.rectangle((87,33,121,112),outline=edge)
         draw.line((104,33,104,112),fill=cladding)
     else:
-        for i in (0,8,27):
-            for start in (12,102,192,282):
-                draw.arc((22+i,8+i,186-i,136-i),start,start+62,fill=edge,width=2)
-        for x,y in ((23,72),(185,72),(104,10),(104,133)):
-            draw.line((x,y,104,72), fill=conduit,width=1)
+        art = Image.new('RGBA',(284,192))
+        draw = ImageDraw.Draw(art)
+        for start in (12,102,192,282):
+            draw.arc((8,4,276,188),start,start+65,fill=(48,40,67,180),width=10)
+            draw.arc((12,8,272,184),start,start+65,fill=edge,width=2)
+            draw.arc((18,14,266,178),start,start+65,fill=conduit,width=1)
+            draw.arc((53,35,231,157),start,start+65,fill='#554869',width=2)
+        for x,y in ((35,49),(249,49),(35,143),(249,143)):
+            inner_x,inner_y = (104 if x<142 else 180),(78 if y<96 else 114)
+            draw.line([(x,y),(inner_x,y),(inner_x,inner_y)],fill='#433957',width=8)
+            draw.line([(x,y),(inner_x,y),(inner_x,inner_y)],fill=conduit,width=1)
+            draw.rectangle((x-7,y-5,x+7,y+5), fill='#50415f',outline=edge)
+            draw.line((x-4,y,x+4,y),fill='#c0a3dd')
+        draw.arc((91,57,193,135),0,359,fill='#806b9b',width=2)
     return art
 
 
