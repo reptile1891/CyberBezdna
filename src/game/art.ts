@@ -1,4 +1,4 @@
-import { loadErebusWalls } from './erebus-walls';
+import { EREBUS_ATLAS, EREBUS_TILES, loadErebusWalls } from './erebus-walls';
 import livingEffects from '../art/metro/living-effects.png';
 import livingEffectFrames from '../art/metro/living-effects.json';
 import Phaser from 'phaser';
@@ -94,7 +94,7 @@ export function preloadArt(scene: Phaser.Scene) {
 
 export function usePixelFiltering(scene: Phaser.Scene) {
   filterMetroPilot(scene);
-  for (const texture of [ARCHITECTURE_TILES, 'architecture-fixtures']) {
+  for (const texture of [ARCHITECTURE_TILES, 'architecture-fixtures', EREBUS_ATLAS, EREBUS_TILES]) {
     if (scene.textures.exists(texture)) scene.textures.get(texture).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
   for (const key of ['metro-tiles', 'actors', 'motion', 'props', 'gear', 'effects', 'living-effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion', 'iron-tiles', 'iron-actors', 'iron-props', 'iron-motion', 'rot-tiles', 'rot-actors', 'rot-props', 'rot-motion', 'data-tiles', 'data-actors', 'data-props', 'data-motion', 'zero-tiles', 'zero-actors', 'zero-props', 'zero-motion']) {

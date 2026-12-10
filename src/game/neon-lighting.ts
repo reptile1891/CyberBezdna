@@ -1,4 +1,4 @@
-import { mountErebusWalls } from './erebus-walls';
+import { EREBUS_ATLAS } from './erebus-walls';
 import Phaser from 'phaser';
 import { neonFixtures, neonPalettes, neonPilot } from './data/neon';
 import type { MetroProp } from './metro-pilot-decor';
@@ -54,12 +54,18 @@ export class NeonLighting {
       this.rooms.set(room.id, { sources, night: theme, fixtures: night.fixtures, fault: night.fault });
       return true;
     }
-    const bays = mountErebusWalls(this.scene, this.world, room, items);
-    if (bays.lamps.length) {
+    const equipment = items.filter(item => item.type === 'Image' && item.texture.key === EREBUS_ATLAS);
+    if (equipment.length && !room.station) {
       const sources: Spill[] = [];
-      for (const lamp of bays.lamps) this.connect(room, lamp, lamp.hue, lamp.reach, sources);
-      this.rooms.set(room.id, { sources, fixtures: bays.fixtures });
-      return true;
+      for (const light of equipment) {
+        this.connect(room, { x: light.x, y: light.y+5 }, this.colors[sources.length % 2 ? 'accent' : 'main'],
+          68, sources);
+        if (sources.length === 4) break;
+      }
+      if (sources.length) {
+        this.rooms.set(room.id, { sources });
+        return true;
+      }
     }
     if (!room.station && (!plan || !neonPilot.has(plan))) return false;
     const family = room.architecture?.family;

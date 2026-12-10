@@ -1,68 +1,197 @@
-"""Pack the six-row original Erebus architecture sheet, retaining the scale of its doors."""
-from pathlib import Path
+"""Pack complete installations from the original sheets and draw their connecting tilework."""
 import json
-from PIL import Image, ImageDraw
-root = Path(__file__).resolve().parents[1] / 'src/art/architecture'
-src = Image.open(root/'source/erebus-bays.png').convert('RGB')
-sheet = Image.new('RGBA',(3*82*4+164,6*46))
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageEnhance
+
+ROOT = Path(__file__).resolve().parents[1] / 'src/art/architecture'
+BIOMES = {
+    # Shadow, cladding, worn edge, inset light, conduit.
+    'metro': ('#1a2333', '#374c5b', '#607384', '#9ec8d3', '#a88a54'),
+    'slums': ('#211727', '#4b3644', '#74556b', '#bf7b93', '#966f61'),
+    'iron': ('#252129', '#504748', '#7a6457', '#d99961', '#af7047'),
+    'rot': ('#222b2c', '#404f48', '#637760', '#a4bb69', '#7c8760'),
+    'data': ('#151d31', '#34445d', '#526d87', '#87bfe7', '#597aaf'),
+    'zero': ('#19182c', '#352f4d', '#685c82', '#af93d8', '#877ca5'),
+}
+
+bays = Image.open(ROOT / 'source/erebus-bays.png').convert('RGB')
+quays = Image.open(ROOT / 'source/erebus-quays.png').convert('RGB')
+sheet = Image.new('RGBA', (512, 716))
 frames = {}
-for row, biome in enumerate(('metro','slums','iron','rot','data','zero')):
-    top, bottom = round(src.height*row/6)+3, round(src.height*(row+1)/6)-3
-    def divider(x):
-        return sum(1 for y in range(top,bottom,2) if (lambda c:c[0]>165 and c[2]>150 and c[1]<85)(src.getpixel((x,y))))
-    edges = [0]+[max(range(int(src.width*(i/3-.07)),int(src.width*(i/3+.07))),key=divider) for i in (1,2)]+[src.width]
+
+
+def gutter(image, axis, low, high, guess, slack):
+    """Find a separator in a narrow window around the authored cell boundary."""
+    def count(pos):
+        line = ((pos, t) if axis == 'x' else (t, pos) for t in range(low, high, 2))
+        return sum(r > 150 and b > 140 and min(r,b) - g > 115 for r,g,b in map(image.getpixel, line))
+    return max(range(guess-slack, guess+slack+1), key=lambda p: (count(p), -abs(p-guess)))
+
+
+def store(name, art, x, y):
+    sheet.paste(art, (x, y))
+    frames[name] = {'frame': dict(x=x, y=y, w=art.width, h=art.height)}
+
+
+def installation(source, bounds, size, colors):
+    shadow, cladding, edge, _, _ = colors
+    width, height = size
+    # Inset the complete cell in a socket. The edge pixels belong to the
+    # socket, so they can end cleanly against existing tilework.
+    insert = source.crop(bounds).resize((width-6,height-6), Image.Resampling.BOX)
+    insert = ImageEnhance.Color(insert).enhance(.84)
+    insert = ImageEnhance.Brightness(insert).enhance(.79)
+    art = Image.new('RGBA', size)
+    ink = ImageDraw.Draw(art)
+    ink.polygon([(3,0),(width-4,0),(width-1,3),(width-1,height-4),(width-4,height-1),
+                 (3,height-1),(0,height-4),(0,3)], fill=shadow, outline=cladding)
+    for y in range(insert.height):
+        for x in range(insert.width):
+            r,g,b = insert.getpixel((x,y))
+            if r > 115 and b > 100 and min(r,b) - g > 100:
+                insert.putpixel((x,y),tuple(bytes.fromhex(cladding[1:])))
+    art.paste(insert,(3,2))
+    ink.line((3,1,width-4,1), fill=edge)
+    ink.line((3,height-3,width-4,height-3),fill=cladding)
+    ink.line((5,height-2,width-6,height-2),fill=shadow)
+    for x in (2,width-3):
+        ink.point((x,4),fill=edge)
+        ink.point((x,height-5),fill=edge)
+    return art
+
+
+rows = [0] + [gutter(bays,'y',0,bays.width,round(i*bays.height/6),16) for i in range(1,6)] + [bays.height]
+for i,(biome,colors) in enumerate(BIOMES.items()):
+    top,bottom = rows[i:i+2]
+    cuts = [0]+[gutter(bays,'x',top,bottom,round(col*bays.width/3),52) for col in (1,2)]+[bays.width]
     for col in range(3):
-        tile = src.crop((edges[col]+3,top,edges[col+1]-3,bottom)).resize((54,44),Image.Resampling.BOX)
-        bay = Image.new('RGB',(80,44))
-        bay.paste(tile,(13,0))
-        bay.paste(tile.crop((0,0,13,44)).transpose(Image.Transpose.FLIP_LEFT_RIGHT),(0,0))
-        bay.paste(tile.crop((41,0,54,44)).transpose(Image.Transpose.FLIP_LEFT_RIGHT),(67,0))
-        for phase in range(4):
-            art=bay.copy()
-            for y in range(44):
-                for x in range(80):
-                    r,g,b=bay.getpixel((x,y))
-                    if r>155 and b>150 and g<70:
-                        art.putpixel((x,y),(46,33,57))
-                    elif max(r,g,b)>130 and max(r,g,b)-min(r,g,b)>45 and (x//9+y//6+phase)%4==0:
-                        art.putpixel((x,y),tuple(min(255,int(c*1.14)+4) for c in (r,g,b)))
-            x=(col*4+phase)*82+1
-            y=row*46+1
-            sheet.paste(art,(x,y))
-            frames[f'{biome}-{col}-{phase}']={'frame':dict(x=x,y=y,w=80,h=44)}
-quays = Image.open(root/'source/erebus-quays.png').convert('RGB')
-for i,biome in enumerate(('metro','slums','iron','rot','data','zero')):
+        width = 60 if biome == 'metro' and col == 1 else 48
+        bounds = (cuts[col]+3, top+3, cuts[col+1]-3, bottom-3)
+        store(f'{biome}-bay-{col}',installation(bays,bounds,(width,34),colors),col*64,i*46)
     col,row = i%2,i//2
-    box = (col*quays.width//2+5,row*quays.height//3+4,
-           (col+1)*quays.width//2-5,(row+1)*quays.height//3-4)
-    ledge=quays.crop(box).resize((80,38),Image.Resampling.BOX)
-    x,y=3*82*4+1,i*46+1
-    sheet.paste(ledge,(x,y))
-    frames[biome+'-quay']={'frame':dict(x=x,y=y,w=80,h=38)}
-    # Different receiving materials directly below the architecture.
-    walk=Image.new('RGBA',(80,8))
-    ink=ImageDraw.Draw(walk)
-    ink.rectangle((0,0,79,2),fill=(14,11,24,155))
-    if biome=='metro':
-        ink.rectangle((0,3,79,5),fill='#685d46')
-        for u in range(1,80,4):ink.point((u,4),fill='#b9a065')
-    elif biome=='slums':
-        ink.line((0,6,79,6),fill='#564455')
-        for u in range(0,80,16):ink.line((u,3,u+1,6),fill='#292332')
-    elif biome=='iron':
-        for u in range(0,80,9):ink.polygon([(u,2),(u+4,2),(u+1,6),(u-2,6)], fill='#7f5a37')
-    elif biome=='rot':
-        for u in range(4,80,11):
-            ink.line([(u,0),(u+3,3),(u+8,4),(u+10,7)],fill='#525636',width=2)
-            ink.line([(u+3,3),(u+1,6)],fill='#778248')
-    elif biome=='data':
-        for u in range(0,80,20):
-            ink.line([(u,3),(u+9,3),(u+12,6),(u+17,6)],fill='#345667')
-            ink.point((u+17,6),fill='#73b5ab')
+    bounds = (col*quays.width//2+5,row*quays.height//3+4,
+              (col+1)*quays.width//2-5,(row+1)*quays.height//3-4)
+    store(biome+'-installation',installation(quays,bounds,(64,28),colors),196,i*46)
+
+
+def detail_tile(colors, mask, variant):
+    shadow, cladding, edge, light, conduit = colors
+    tile = Image.new('RGBA',(16,16),shadow)
+    draw = ImageDraw.Draw(tile)
+    draw.rectangle((0,0,15,12),fill=cladding)
+    for x,y in ((1,4),(5,5),(10,9),(3,10),(12,3),(8,7)):
+        draw.point(((x+2*variant)%16,y),fill=edge if (x+y)%3 == 0 else shadow)
+    draw.line((0,12,15,12),fill=edge)
+    for side, line in enumerate(((0,0,15,1),(14,0,15,15),(0,14,15,15),(0,0,1,15))):
+        if mask & (1<<side):
+            draw.rectangle(line,fill=edge)
+    if mask & 4:
+        draw.line((0,8,15,8),fill=edge)
+        draw.line((0,9,15,9),fill=shadow)
+        draw.line((0,11,15,11),fill=conduit)
+        if variant:
+            draw.rectangle((5,10,10,12),fill=shadow,outline=edge)
+            draw.point([(6,11),(9,11)],fill=light)
+    elif variant:
+        draw.line((2,6,9,6),fill=shadow)
+        draw.line((3,7,8,7),fill=edge)
+    if mask in (2,8):
+        tile = tile.transpose(Image.Transpose.FLIP_TOP_BOTTOM) if variant else tile
+        draw = ImageDraw.Draw(tile)
+        x = 14 if mask == 2 else 1
+        draw.line((x,0,x,15),fill=edge)
+        draw.line((x+(1 if mask == 8 else -1),0,x+(1 if mask == 8 else -1),15),fill=shadow)
+
+    return tile
+
+
+tiles = Image.new('RGBA',(26*32,len(BIOMES)*2*32))
+for i,(biome,colors) in enumerate(BIOMES.items()):
+    for variant in range(2):
+        for mask in range(16):
+            tile = detail_tile(colors,mask,variant)
+            tiles.paste(tile.resize((32,32),Image.Resampling.NEAREST),(mask*32,(i*2+variant)*32))
+    shadow,cladding,edge,light,conduit = colors
+    for direction in range(2):
+        for kind in range(5):
+            tile = Image.new('RGBA',(16,16),shadow)
+            draw = ImageDraw.Draw(tile)
+            draw.rectangle((0,1,15,14),fill=cladding if kind in (3,4) else shadow)
+            draw.line((0,6,15,6),fill=cladding)
+            draw.line((0,14,15,14),fill=cladding)
+            for x,y in ((3,2),(4,9),(12,7),(9,13)):
+                draw.point((x,y),fill=edge)
+            if kind in (0,1,3):
+                draw.line((0,3,15,3),fill=conduit)
+                draw.line((0,5,15,5),fill=cladding)
+                if kind in (1,3):
+                    draw.line((5,3,10,3),fill=light)
+            if kind == 2:
+                draw.line((2,11,14,11),fill=cladding)
+                draw.point([(2,2),(13,12)],fill=edge)
+            if kind in (3,4):
+                draw.rectangle((6,0,9,15),fill=edge)
+                draw.line((7,0,7,15),fill=shadow)
+                draw.point((9,8),fill=light)
+            if direction:
+                tile = tile.transpose(Image.Transpose.ROTATE_90)
+            tiles.paste(tile.resize((32,32),Image.Resampling.NEAREST),((kind+5*direction+16)*32,i*2*32))
+tiles.save(ROOT/'erebus-tiles.png',optimize=True)
+
+
+def arena(biome, colors):
+    _, cladding, edge, _, conduit = colors
+    art = Image.new('RGBA',(208,144))
+    draw = ImageDraw.Draw(art)
+    if biome == 'metro':
+        for inset in (0,4):
+            draw.rectangle((24+inset,24+inset,183-inset,119-inset),outline=edge,width=1)
+        for x in (24,183):
+            for y in (40,68,96):
+                draw.rectangle((x-8,y,x+8,y+7),fill=cladding,outline=edge)
+        for x in range(71,138,10):
+            draw.line((x,121,x+4,127), fill=conduit,width=2)
+    elif biome == 'slums':
+        for x in (37,127):
+            draw.rectangle((x,22,x+43,117),outline=edge)
+            for y in range(26,116,8):
+                draw.line((x+1,y,x+42,y),fill=cladding)
+        for y in (40,100):
+            draw.line((97,y,111,y),fill=conduit,width=2)
+            draw.line((104,y-7,104,y+7),fill=conduit,width=2)
+    elif biome == 'iron':
+        for y in (32,112):
+            draw.line([(12,y),(60,y),(79,72),(129,72),(147,y),(194,y)],fill=cladding,width=5)
+            draw.line([(12,y),(60,y),(79,72),(129,72),(147,y),(194,y)],fill=conduit,width=1)
+            for x in (25,167):
+                draw.rectangle((x,y-8,x+15,y+8),outline=edge,fill=cladding,width=2)
+        draw.rectangle((85,53,123,91), outline=edge, width=2)
+    elif biome == 'rot':
+        for x,y in ((26,25),(183,32),(30,115),(168,118)):
+            draw.line([(x,y),(x*.8+23,y*.8+13),(78 if x<104 else 132,64),(105,73)],fill=cladding,width=4)
+            draw.line([(x,y),(x*.8+23,y*.8+13),(78 if x<104 else 132,64),(105,73)],fill=conduit,width=1)
+            draw.arc((x-12,y-12,x+12,y+12),20,305,fill=edge,width=2)
+        draw.arc((67,47,143,98),10,325,fill=edge,width=2)
+    elif biome == 'data':
+        for y in (38,54,90,106):
+            for x in (18,130):
+                draw.line([(x,y),(x+18,y),(x+26,y+5),(x+59,y+5)],fill=conduit,width=2)
+                for pin in range(x+29,x+58,7):
+                    draw.line((pin,y+3,pin,y+7),fill=edge)
+        draw.rectangle((87,33,121,112),outline=edge)
+        draw.line((104,33,104,112),fill=cladding)
     else:
-        for u in range(1,80,17):ink.line([(u,1),(u+4,2),(u+8,5)],fill='#655672')
-    x+=82
-    sheet.paste(walk,(x,y))
-    frames[biome+'-threshold']={'frame':dict(x=x,y=y,w=80,h=8)}
-sheet.save(root/'erebus-bays.png',optimize=True)
-(root/'erebus-bays.json').write_text(json.dumps({'frames':frames},separators=(',',':'))+'\n')
+        for i in (0,8,27):
+            for start in (12,102,192,282):
+                draw.arc((22+i,8+i,186-i,136-i),start,start+62,fill=edge,width=2)
+        for x,y in ((23,72),(185,72),(104,10),(104,133)):
+            draw.line((x,y,104,72), fill=conduit,width=1)
+    return art
+
+
+for i,(biome,colors) in enumerate(BIOMES.items()):
+    store(biome+'-arena',arena(biome,colors),i%2*212,278+i//2*146)
+
+sheet.save(ROOT / 'erebus-bays.png', optimize=True)
+(ROOT / 'erebus-bays.json').write_text(json.dumps({'frames': frames}, separators=(',', ':'))+'\n')

@@ -1,3 +1,5 @@
+import { dressErebusTiles, EREBUS_GID, EREBUS_TILES } from './erebus-walls';
+import { slumNight } from './slum-night';
 import type { LivingRoom } from './living-room';
 import { zeroPlans } from './data/zero-rooms';
 import { dataPlans } from './data/necropolis-rooms';
@@ -170,6 +172,10 @@ export class Scenery {
         }
       }
     }
+    if (metroPilot) {
+      const preserved = metro.biome === 'slums' ? metro.rooms.filter(slumNight) : [];
+      dressErebusTiles(metro, data, preserved);
+    }
     const pixels = metroPilot ? TILE * 2 : TILE;
     const map = scene.make.tilemap({ data, tileWidth: pixels, tileHeight: pixels });
     const texture = metroPilot ? 'metro-pilot-tiles' : metro.biome === 'zero' ? 'zero-tiles' : metro.biome === 'data' ? 'data-tiles' : metro.biome === 'rot' ? 'rot-tiles' : metro.biome === 'iron' ? 'iron-tiles' : metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
@@ -181,6 +187,7 @@ export class Scenery {
     const sets = [set];
     if (stationSet) sets.push(stationSet);
     if (authoredSet) sets.push(authoredSet);
+    if (metroPilot) sets.push(map.addTilesetImage(EREBUS_TILES, EREBUS_TILES, pixels, pixels, 0, 0, EREBUS_GID)!);
     this.layer = map.createLayer(0, sets, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
     // A tile of overscan covers camera shake and rounding on the Zero level.
     if (metro.biome === 'zero') this.layer.setCullPadding(1, 1);

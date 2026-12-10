@@ -1,3 +1,5 @@
+import { installErebusEquipment, paintErebusArena } from './erebus-walls';
+import { slumNight } from './slum-night';
 import Phaser from 'phaser';
 import fixtures from '../art/architecture/fixtures.png';
 import frames from '../art/architecture/fixtures.json';
@@ -86,6 +88,13 @@ export function architectureTile(world: Metro, x: number, y: number, tile: Tile,
     if (world.biome === 'metro' && zone === 2 && (room.architecture?.family === 'depot' ||
         room.architecture?.family === 'platform') && dy < 0) return Tile.TrackX + 11 * Number(x % 4 === 0);
     if (world.biome === 'zero' && (exposed || solid(edge(-1, 0)) && solid(edge(1, 0)))) zone = 3;
+  }
+  if (plan && room && !(world.biome === 'slums' && slumNight(room))) {
+    // Let long grates and stripes meet maintenance panels in short sections.
+    const across = Math.abs(dx) < Math.abs(dy) ? y : x;
+    const seam = (across + (world.seed & 7)) & 7;
+    if (zone === 2 && seam >= 4) zone = seam === 4 ? 4 : 1;
+    else if (zone === 3 && seam >= 3) zone = seam === 3 ? 1 : 0;
   }
   const pattern = (Math.imul(x, 0x119de1f3) ^ Math.imul(y, 0x3f57) ^ (x * y * 31)) >>> 5 & 7;
   return ARCHITECTURE_GID + 40 * bands[world.biome] + 8 * zone + pattern;
@@ -201,10 +210,6 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
     }
   }
 
-  if (world.biome === 'zero' && room.kind === 'boss') {
-    cell('zero-mandala', 0, 0, 1.15).setAlpha(.8);
-  }
-
   if (!plan && world.biome === 'slums') {
     for (const side of [-1, 1]) {
       const x = side * Math.min(7, rx - 1);
@@ -212,8 +217,15 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
       if (!solid(at(x, 0))) cell('station-wet', x - side * .65, y, 1.08).setTint(family.colors[side > 0 ? 1 : 0]);
     }
   }
+  if (room.kind === 'boss') items.push(paintErebusArena(scene, world, room));
+
   if (plan) {
-    for (const mass of plan.mass) furnishMass(mass, world.biome, cell);
+    const preserveStreet = world.biome === 'slums' && slumNight(room);
+    for (const mass of plan.mass) {
+      const equipment = preserveStreet ? undefined : installErebusEquipment(scene, world, room, mass);
+      if (equipment) items.push(equipment);
+      else furnishMass(mass, world.biome, cell);
+    }
   } else for (const [index, fixture] of layout.fixtures.entries()) {
     if (!scene.textures.get(atlas).has(fixture.frame)) continue;
     const x = fixture.x + (fixture.width - 1) / 2;
