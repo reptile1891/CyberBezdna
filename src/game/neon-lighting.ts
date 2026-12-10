@@ -1,3 +1,4 @@
+import { mountErebusWalls } from './erebus-walls';
 import Phaser from 'phaser';
 import { neonFixtures, neonPalettes, neonPilot } from './data/neon';
 import type { MetroProp } from './metro-pilot-decor';
@@ -40,9 +41,8 @@ export class NeonLighting {
 
   mount(room: Room, items: MetroProp[], board: Sprite, label: SignId) {
     const plan = room.architecture?.blueprint;
-    if (this.world.biome === 'slums') {
-      const theme = slumNight(room);
-      if (!theme) return false;
+    const theme = this.world.biome === 'slums' && slumNight(room);
+    if (theme) {
       const key = `night-frontage:${this.world.seed}:${room.id}`;
       const night = buildNight(this.scene, key, this.world, room, theme, items, board);
       const sources: Spill[] = [];
@@ -52,6 +52,13 @@ export class NeonLighting {
         if (item.type === 'Image' && String(item.frame.name) === 'station-wet') this.reflect(item as Sprite, sources);
       }
       this.rooms.set(room.id, { sources, night: theme, fixtures: night.fixtures, fault: night.fault });
+      return true;
+    }
+    const bays = mountErebusWalls(this.scene, this.world, room, items);
+    if (bays.lamps.length) {
+      const sources: Spill[] = [];
+      for (const lamp of bays.lamps) this.connect(room, lamp, lamp.hue, lamp.reach, sources);
+      this.rooms.set(room.id, { sources, fixtures: bays.fixtures });
       return true;
     }
     if (!room.station && (!plan || !neonPilot.has(plan))) return false;

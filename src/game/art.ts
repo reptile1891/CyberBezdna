@@ -1,3 +1,4 @@
+import { loadErebusWalls } from './erebus-walls';
 import livingEffects from '../art/metro/living-effects.png';
 import livingEffectFrames from '../art/metro/living-effects.json';
 import Phaser from 'phaser';
@@ -60,6 +61,7 @@ export function preloadArt(scene: Phaser.Scene) {
   loadMetroPilot(scene);
   preloadArchitecture(scene);
   loadSlumNight(scene);
+  loadErebusWalls(scene);
   loadActorColors(scene);
   scene.load.image('iron-tiles', ironTiles);
   scene.load.atlas('iron-actors', ironActors, ironActorFrames);

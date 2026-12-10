@@ -137,7 +137,7 @@ export class Scenery {
   private lightMode = false;
 
   constructor(scene: Phaser.Scene, private readonly metro: Metro, facilities: readonly Facility[], language: GameLanguage, metroPilot = false, trainRoom?: number) {
-    if (metroPilot && (metro.biome === 'metro' || metro.biome === 'slums')) this.neon = new NeonLighting(scene, metro, language);
+    if (metroPilot) this.neon = new NeonLighting(scene, metro, language);
     const authored = metroPilot && metro.rooms.some(room => room.architecture);
     const data = metro.tiles.map((row, y) => row.map((tile, x) => {
       const displayed = displayTile(metro, tile, x, y);
@@ -221,9 +221,7 @@ export class Scenery {
         const board = scene.add.image(origin.x + signX, origin.y + signY,
           signTexture(scene, depot ? 'sign-depot' : sign, metro.biome, style.hue, language, 2)).setDepth(3).setScale(.5).setVisible(false);
         items.push(board);
-        this.signs.set(room.id, board);
-        this.decor.set(room.id, items);
-        this.lights.set(room.id, lights);
+        this.furnish(room, items, lights, board, sign);
         continue;
       }
       const cycles: DecorMotion[] = [];
