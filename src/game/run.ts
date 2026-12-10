@@ -166,6 +166,7 @@ export class Run extends Phaser.Scene implements RunView {
   private lesson?: EntryGuide;
   private lessonAim = 0;
   private sawAutomaticReload = false;
+  private sawHostileRay = false;
   private touchCamera = false;
   private ended = false;
   private metroPilot = false;
@@ -259,6 +260,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.bossDown = false;
     this.lesson = undefined;
     this.sawAutomaticReload = false;
+    this.sawHostileRay = false;
     this.ended = false;
   }
 
@@ -381,7 +383,10 @@ export class Run extends Phaser.Scene implements RunView {
       muzzle: (point, angle, heavy) => this.fx.muzzle(point, angle, 'flash-cone', 0xffae80, heavy ? 0.9 : 0.52, heavy ? 5 : 2),
       sound: (sound, rate, at) => audio.at(sound, at, rate),
       beam: (a, b, tint) => this.fx.beam(a, b, tint, 0.20, 3, true),
-      hostileRay: (a, b, width) => this.fx.hostileRay(a, b, width)
+      hostileRay: (a, b, width) => {
+        if (!this.sawHostileRay && canSee(this.metro, this.player, a)) this.sawHostileRay = true;
+        this.fx.hostileRay(a, b, width);
+      }
     }, this.metroPilot, this.condition === 'hunt' || this.expedition.plan.contract?.id === 'elite');
     this.combat = new Combat({
       targets: () => this.force.active,
@@ -846,7 +851,7 @@ export class Run extends Phaser.Scene implements RunView {
       const site = this.eventIn(item.room?.id);
       return site && item.room?.cleared ? eventDefinition(site).title : 'Событие после зачистки';
     }
-    if (!item.room?.cleared) return 'Контейнер заблокирован';
+    if (!item.room?.cleared) return item.kind === 'med' ? 'Аптечка заблокирована' : 'Контейнер заблокирован';
     if (item.kind === 'cache' && item.weapon) return 'Подобрать «' + weapons[item.weapon].name + '»';
     if (item.kind === 'med') return this.hp === this.maxHp ? 'Аптечка · HP полное' :
       'Аптечка · +' + this.combat.healing(28) + ' HP';
@@ -1408,7 +1413,8 @@ export class Run extends Phaser.Scene implements RunView {
       clinic: 'clinic', event: 'event', gate: 'secret', evac: 'evac'
     };
     const candidates = [
-      this.sawAutomaticReload && 'autoReload', depthTip(this.metro.biome), kind && nearby[kind], this.exitReady && this.room.kind === 'boss' && 'evac',
+      this.sawHostileRay && 'rayWarning', this.hurtAt !== -Infinity && 'retreat', this.sawAutomaticReload && 'autoReload',
+      this.security?.level && 'threatControl', depthTip(this.metro.biome), kind && nearby[kind], this.exitReady && this.room.kind === 'boss' && 'evac',
       this.combat.augments.size > 0 && 'load', (this.pouch.medkit > 0 || this.pouch.jammer > 0) && 'supplies',
       (this.security?.score ?? 0) > 0 && 'threat'
     ].filter((tip): tip is TipId => !!tip);
@@ -1861,7 +1867,10 @@ export class Run extends Phaser.Scene implements RunView {
         ready: !!item.room?.cleared && !offline,
         detail: 'Лечение ' + supplies.heal.cost + ' кр. · Снижение угрозы ' + supplies.jam.cost + ' кр.' };
     }
-    if (label) return { label, ready: true, detail: '' };
+    if (label) {
+      const lockedSupplies = !item?.room?.cleared && (item?.kind === 'med' || item?.kind === 'cache' || item?.kind === 'tech');
+      return { label, ready: true, detail: lockedSupplies ? 'Откроется после зачистки сектора.' : '' };
+    }
     if (terminal && DISTANCE(this.player, terminal.point) < (terminal.kind === 'anomalies' ? 24 : 23)) {
       const duration = this.room.kind === 'boss' &&
         (terminal.kind === 'network' || terminal.kind === 'anomalies') ? terminalDurations[terminal.kind] : 0;

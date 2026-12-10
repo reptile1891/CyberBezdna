@@ -1,8 +1,11 @@
 import { endings, finalChoices, finalConversation, finalFacts } from '../game/data/finales';
 import type { EndingId } from '../game/data/finales';
+import { crew, crewForSpeaker } from '../game/data/shelter-story';
+import type { CrewId } from '../game/data/shelter-story';
 
 type FinaleOptions = {
   art: string;
+  portraits: Record<CrewId, string>;
   show: (markup: string) => HTMLElement;
   close: () => void;
   confirm: (id: EndingId) => void;
@@ -29,7 +32,7 @@ export class FinaleScene {
     const modal = this.options.show(`
       <div class="core-dialogue">
         <header><span class="dialog-kicker">−06 · РУЧНОЙ КОНТУР</span><h2>Последняя связь</h2></header>
-        <figure class="core-portrait"><img src="${this.options.art}" alt="Контур цифровой личности среди помех"></figure>
+        <figure class="core-portrait" hidden><img alt=""><figcaption hidden></figcaption></figure>
         <div class="core-transcript" aria-live="polite"><small></small><p></p></div>
         <div class="dialog-actions core-actions">
           <button type="button" class="btn quiet" data-core-close>Вернуться к шлюзу</button>
@@ -40,6 +43,8 @@ export class FinaleScene {
     const words = modal.querySelector<HTMLElement>('.core-transcript p')!;
     const speaker = modal.querySelector<HTMLElement>('.core-transcript small')!;
     const portrait = modal.querySelector<HTMLElement>('.core-portrait')!;
+    const image = portrait.querySelector('img')!;
+    const role = portrait.querySelector('figcaption')!;
     const next = modal.querySelector<HTMLButtonElement>('[data-core-next]')!;
 
     const show = () => {
@@ -47,7 +52,19 @@ export class FinaleScene {
       const memory = voice === 'Лида' && text.startsWith('Я помню, как держала');
       speaker.textContent = voice;
       words.textContent = text;
-      portrait.classList.toggle('is-signal', voice === 'Лида' || voice === 'Отклик');
+      const person = crewForSpeaker(voice);
+      const signal = voice === 'Лида' || voice === 'Отклик';
+      portrait.hidden = !person && !signal;
+      portrait.classList.toggle('is-signal', signal);
+      if (person) {
+        image.src = this.options.portraits[person];
+        image.alt = crew[person].name;
+        role.textContent = crew[person].role;
+      } else if (signal) {
+        image.src = this.options.art;
+        image.alt = 'Сигнал из ядра Эребуса';
+      }
+      role.hidden = !person;
       next.textContent = this.index + 1 === finalConversation.length ? 'Открыть панель' : 'Далее';
       next.disabled = memory;
       modal.scrollTop = 0;

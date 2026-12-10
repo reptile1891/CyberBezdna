@@ -8,6 +8,7 @@ export const crew = {
 } as const;
 export type CrewId = keyof typeof crew;
 export const isCrewId = (id: string | undefined): id is CrewId => !!id && Object.hasOwn(crew, id);
+export const crewForSpeaker = (name: string) => (Object.keys(crew) as CrewId[]).find(id => crew[id].name === name);
 
 export const briefing: readonly StoryLine[] = [
   ['Кира', 'Риф, слышишь? Я держу связь из убежища. Здесь мы чиним снаряжение и принимаем тех, кто возвращается снизу. Я сама ходила этим маршрутом. Если связь оборвётся, возвращайся к входу.'],

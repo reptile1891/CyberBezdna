@@ -12,7 +12,7 @@ import kiraPortrait from '../art/story/portraits/kira.webp';
 import menuArt from '/art/metro.webp?url';
 import veraPortrait from '../art/story/portraits/vera.webp';
 import markPortrait from '../art/story/portraits/mark.webp';
-import { briefing, crew, firstRecovery, isCrewId, recoveryTalk, shelterTalk } from '../game/data/shelter-story';
+import { briefing, crew, crewForSpeaker, firstRecovery, isCrewId, recoveryTalk, shelterTalk } from '../game/data/shelter-story';
 import type { CrewId } from '../game/data/shelter-story';
 import { StoryRadio } from './story-radio';
 import { showOpening } from './opening';
@@ -144,6 +144,7 @@ export class View {
   private bindingsChanged = () => {};
   private cancelComparison?: () => void;
   private focusBeforePanel?: HTMLElement;
+  private readonly modalPresses = new Map<number, Element>();
 
   constructor(private readonly root: HTMLElement) {
     const seed = new URLSearchParams(location.search).get('seed');
@@ -250,6 +251,26 @@ export class View {
     this.menu = root.querySelector('#menu')!;
     this.hud = root.querySelector('#hud')!;
     this.modal = root.querySelector('.modal')!;
+    const activationTarget = (target: EventTarget | null) => target instanceof Element
+      ? target.closest('button, a, summary') ?? target.closest('label') ?? target.closest('select') ?? target : undefined;
+    root.addEventListener('pointerdown', event => {
+      this.modalPresses.delete(event.pointerId);
+      const target = activationTarget(event.target);
+      if (target && this.modal.contains(target)) this.modalPresses.set(event.pointerId, target);
+    }, true);
+    root.addEventListener('pointercancel', event => this.modalPresses.delete(event.pointerId), true);
+    this.modal.addEventListener('click', event => {
+      // Touch release can open a panel before Chromium dispatches that contact's click.
+      // Only a gesture started on this panel's current controls may activate them.
+      const pointer = event instanceof PointerEvent ? event : undefined;
+      if (!event.detail && !pointer?.pointerType) return; // Keyboard and assistive activation.
+      const target = activationTarget(event.target);
+      const started = pointer && pointer.pointerId > 0 ? this.modalPresses.get(pointer.pointerId) :
+        [...this.modalPresses.values()].find(element => element === target);
+      if (started && started === target) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
     this.reloadControl = root.querySelector('[data-touch-command="reload"]')!;
     this.mini = root.querySelector('.hud-nav canvas')!;
     this.fields = Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-field]')]
@@ -869,12 +890,9 @@ export class View {
     const words = this.modal.querySelector<HTMLElement>('.story-turn p')!;
     const next = this.modal.querySelector<HTMLButtonElement>('[data-line-next]')!;
     let index = 0;
-    let subject = portrait;
     const show = () => {
       const [voice, text] = lines[index];
-      const known = (Object.keys(crew) as CrewId[]).find(id => crew[id].name === voice);
-      subject = known ?? subject;
-      const shown = known ?? (portrait && voice === 'Риф' ? subject : undefined);
+      const shown = crewForSpeaker(voice);
       face.hidden = !shown;
       if (shown && image.alt !== crew[shown].name) {
         image.alt = crew[shown].name;
@@ -929,7 +947,8 @@ export class View {
     this.openingAudio(true);
     this.finaleScene = new FinaleScene({
       art: coreArt,
-      show: markup => { this.open('finale', markup); return this.modal; },
+      portraits,
+      show: markup => { this.open('finale', markup, false); return this.modal; },
       close: () => {
         this.finaleScene = undefined;
         this.openingAudio(false, true);
@@ -950,21 +969,37 @@ export class View {
     });
   }
 
+  private returnReward(run: RunView, outcome: RunOutcome) {
+    const { plan, bosses, relays } = run.expedition;
+    const returned = outcome === 'victory' || outcome === 'evacuation';
+    const complete = returned && relays === 2 && bosses.includes(run.metro.biome);
+    const status = this.contractProgress(run);
+    const contracted = !!status?.ready && returned && (plan.mode === 'campaign' || complete);
+    const modified = complete && !!plan.condition;
+    const contract = contracted && status ? contractBonus(status.offer) : 0;
+    const condition = modified && plan.condition ? conditions[plan.condition].bonus : 0;
+    const secured = returned ? run.cores + contract + condition : 0;
+    return { complete, status, contracted, modified, contract, condition, secured };
+  }
+
+  private evacuationReward(run: RunView) {
+    const { contract, condition, secured } = this.returnReward(run, 'evacuation');
+    return `<ul class="dispatch-receipt" aria-label="Ядра к сохранению">
+      <li><strong>Найдено ядер</strong><span>${run.cores}</span></li>
+      <li><strong>Премия за контракт</strong><span>+${contract}</span></li>
+      ${run.expedition.plan.condition ? `<li><strong>Премия за особое условие</strong><span>+${condition}</span></li>` : ''}
+      <li><strong>Итого ядер к сохранению</strong><span>${secured}</span></li>
+    </ul>`;
+  }
+
   private record(outcome: RunOutcome, finale?: EndingId) {
     const run = this.run;
     if (!run) return;
     const { value, saved } = updateStats(this.stats, latest => {
       if (latest.activeRun?.id !== run.expeditionId ||
           (latest.activeRun.biome ?? 'metro') !== run.metro.biome || latest.activeRun.elapsed > run.elapsed) return;
-      const { plan, bosses, relays } = run.expedition;
-      const returned = outcome === 'victory' || outcome === 'evacuation';
-      const complete = returned && relays === 2 && bosses.includes(run.metro.biome);
-      const status = this.contractProgress(run);
-      const contracted = !!status?.ready && returned && (plan.mode === 'campaign' || complete);
-      const modified = complete && !!plan.condition;
-      const contract = contracted && status ? contractBonus(status.offer) : 0;
-      const condition = modified && plan.condition ? conditions[plan.condition].bonus : 0;
-      const secured = returned ? run.cores + contract + condition : 0;
+      const { plan } = run.expedition;
+      const { complete, status, contracted, modified, contract, condition, secured } = this.returnReward(run, outcome);
       latest.cores += secured;
       latest.kills += run.kills;
       if (outcome === 'victory') {
@@ -1007,6 +1042,7 @@ export class View {
     this.open('evacuation', `<div class="dialog-kicker">ШЛЮЗ ОТКРЫТ</div><h2>Маршрут экспедиции</h2>${this.tipsMarkup('evac')}
       ${line ? `<p class="story-airlock-line"><b>${line[0]}</b> · ${line[1]}</p>` : ''}
       <p>Эвакуация вернёт тебя живым в убежище вместе с ядрами. Если спустишься в «${next}», сохранишь и всё снаряжение этой экспедиции.</p>
+      ${this.evacuationReward(this.run)}
       <div class="dialog-actions"><button class="btn primary" data-descend>Спуститься глубже</button>
       <button class="btn" data-evacuate>Эвакуироваться</button>
       ${storyBeats[report].scene ? '<button class="btn quiet" type="button" data-read-report>Перечитать разговор</button>' : ''}${button('Остаться', 'close', 'quiet')}</div>`);
@@ -1026,7 +1062,8 @@ export class View {
     this.open('evacuation', `
       <div class="dialog-kicker">ВХОДНОЙ ШЛЮЗ</div>
       <h2>Завершить экспедицию?</h2>${this.tipsMarkup('evac')}
-      <p>Ты вернёшься живым через входной шлюз. Полевой комплект сдаётся при выходе. Ядер к сохранению — <strong>${this.run.cores}</strong>.</p>
+      <p>Ты вернёшься живым через входной шлюз. Полевой комплект сдаётся при выходе.</p>
+      ${this.evacuationReward(this.run)}
       <div class="dialog-actions">
         <button class="btn primary" data-evacuate>Эвакуироваться${arrow}</button>
         ${button('Продолжить забег', 'close', 'quiet')}
@@ -1212,6 +1249,7 @@ export class View {
         <h2>Сервисный терминал</h2>
         <div class="shelter-balance">КРЕДИТЫ <strong>${credits}</strong></div>
       </div>
+      ${threat > 0 ? this.tipsMarkup('threatControl') : ''}
       ${receipt ? '<p role="status">' + receipt + '</p>' : ''}
       <div class="service-list">
         ${services.map(id => {
@@ -1390,11 +1428,9 @@ export class View {
       this.showShelter();
     } else if (panel === 'expeditions') {
       if (!this.stats.career.boardSeed) updateStats(this.stats, () => {});
-      const scroll = this.panel === panel ? this.modal.scrollTop : 0;
       const offers = this.offers();
       this.draft.contract = offers.find(offer => offer.id === this.draft.contract?.id);
       this.open(panel, boardMarkup(this.stats, this.draft, offers, portraits.kira).replace('</h2>', '</h2>' + this.tipsMarkup('contracts')));
-      this.modal.scrollTop = scroll;
     } else if (panel === 'statistics') {
       this.open(panel, careerMarkup(this.stats, timeString));
     } else if (panel === 'archive') {
@@ -1468,7 +1504,8 @@ export class View {
         ...(Object.keys(biomes) as (keyof typeof biomes)[]).filter(biome =>
           this.stats.story.discovered.includes(biome + '.arrival' as StoryId)).map(depthTip)]);
       const terminalKey = { iron: 'industry', rot: 'colony', data: 'network', zero: 'anomalies' } as const;
-      const entries = [...new Set([current, ...this.stats.tipsSeen, ...knownDepths])].map(id => {
+      const fieldTips: TipId[] = ['rayWarning', 'retreat', 'threatControl', 'loot'];
+      const entries = [...new Set([current, ...fieldTips, ...this.stats.tipsSeen, ...knownDepths])].map(id => {
         const biome = id.slice(6) as keyof typeof terminalKey;
         const terminal = id.startsWith('depth-') && terminalKey[biome];
         return '<article><h3>' + tips[id][0] + '</h3><p>' + tips[id][1] + '</p>' +
@@ -1498,7 +1535,7 @@ export class View {
         <div class="dialog-actions">${button('Отмена', 'close', 'quiet')}${button('Заменить прогресс', 'save-import', 'primary')}</div>`);
     } else if (panel === 'controls') {
       this.open(panel, `<h2>${text.controls}</h2><p>Левая кнопка мыши стреляет. Колёсико переключает оружие. На смартфоне левый стик двигает дайвера, правый прицеливается и стреляет.</p>
-        <p>Янтарный пунктир показывает, куда целится противник. Сплошной красный луч означает выстрел.</p>
+        <p>${tips.rayWarning[1]}</p>
         <div class="dialog-actions">${button('Клавиатура и мышь', 'keys')}${button('Сенсорные стики и кнопки', 'pad')}
         ${button('Повторить обучение', 'guide')}${close}</div>`);
     } else if (panel === 'map' && this.run) {
@@ -1590,11 +1627,12 @@ export class View {
     }
   }
 
-  private open(panel: Panel, markup: string) {
+  private open(panel: Panel, markup: string, preserveScroll = this.panel === panel) {
     if (this.modal.parentElement!.hidden && document.activeElement instanceof HTMLElement) {
       this.focusBeforePanel = document.activeElement;
     }
-    const scroll = this.panel === panel ? this.modal.scrollTop : 0;
+    const scroll = preserveScroll ? this.modal.scrollTop : 0;
+    this.modalPresses.clear();
     this.waitingKey = undefined;
     this.panel = panel;
     this.clearTip();
@@ -1603,14 +1641,15 @@ export class View {
     this.hud.inert = true;
     this.modal.dataset.panel = panel;
     this.modal.innerHTML = markup;
-    this.modal.scrollTop = scroll;
     this.modal.querySelector('h2')!.id = 'dialog-title';
     this.modal.parentElement!.hidden = false;
     this.root.classList.add('panel-open');
     this.modal.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    this.modal.scrollTop = scroll;
   }
 
   private hidePanel() {
+    this.modalPresses.clear();
     this.waitingKey = undefined;
     this.cancelComparison = undefined;
     this.panel = undefined;
