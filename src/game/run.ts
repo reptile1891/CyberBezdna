@@ -30,6 +30,7 @@ import { shotArt } from './combat-art';
 import type { Controls } from './controls';
 import { bossExposed, EnemyForce } from './enemies';
 import type { Enemy } from './enemies';
+import { facingOctant } from './enemy-art';
 import { Effects } from './fx';
 import { blocked, canSee, move } from './motion';
 import { Scenery } from './scenery';
@@ -392,7 +393,7 @@ export class Run extends Phaser.Scene implements RunView {
         if (!this.sawHostileRay && canSee(this.metro, this.player, a)) this.sawHostileRay = true;
         this.fx.hostileRay(a, b, width);
       }
-    }, this.metroPilot, this.condition === 'hunt' || this.expedition.plan.contract?.id === 'elite');
+    }, this.condition === 'hunt' || this.expedition.plan.contract?.id === 'elite');
     this.combat = new Combat({
       targets: () => this.force.active,
       damage: (target, amount, source, knock) => this.damage(target, amount, source, knock),
@@ -1639,8 +1640,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.pilotShadow.setPosition(Math.round(x), Math.round(y + (this.metroPilot ? 8 : 5)));
     this.pilot.setPosition(Math.round(x), Math.round(y));
     if (this.metroPilot) {
-      const travel = this.pilotDirection(this.walkAngle);
-      const facing = this.pilotDirection(this.aim);
+      const travel = facingOctant(this.walkAngle);
+      const facing = facingOctant(this.aim);
       animate(this.pilotLegs, `diver-legs-${travel}-${legClip}`, legs, !dashing, true);
       animate(this.pilot, `diver-body-${facing}-${body}`, bodyPhase, body === 'idle' || body === 'run', true);
       this.pilotLegs.setPosition(this.pilot.x, this.pilot.y);
@@ -1658,8 +1659,6 @@ export class Run extends Phaser.Scene implements RunView {
     this.pilotLegs.setAlpha(this.elapsed < this.protectedUntil ? 0.82 : 1);
     this.pilot.setAlpha(this.pilotLegs.alpha);
   }
-
-  private pilotDirection(angle: number) { return (Math.round(angle / (Math.PI / 4)) + 8) % 8; }
 
   private weaponAtlas(gun: WeaponId) {
     return this.metroPilot && this.textures.get('metro-pilot-props').has(gun) ? 'metro-pilot-props' : 'gear';
@@ -1804,7 +1803,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.pilotEcho.setVisible(!!lure);
     if (lure) {
       this.pilotEcho.setPosition(Math.round(lure.x), Math.round(lure.y));
-      if (this.metroPilot) animate(this.pilotEcho, 'diver-body-' + this.pilotDirection(this.aim) + '-idle', this.elapsed, true, true);
+      if (this.metroPilot) animate(this.pilotEcho, 'diver-body-' + facingOctant(this.aim) + '-idle', this.elapsed, true, true);
       else this.pilotEcho.setRotation(this.aim);
     }
     this.shoot(dt);
