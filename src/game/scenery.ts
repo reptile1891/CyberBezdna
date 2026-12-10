@@ -137,7 +137,7 @@ export class Scenery {
   private lightMode = false;
 
   constructor(scene: Phaser.Scene, private readonly metro: Metro, facilities: readonly Facility[], language: GameLanguage, metroPilot = false, trainRoom?: number) {
-    if (metroPilot) this.neon = new NeonLighting(scene, metro, language);
+    if (metroPilot && (metro.biome === 'metro' || metro.biome === 'slums')) this.neon = new NeonLighting(scene, metro, language);
     const authored = metroPilot && metro.rooms.some(room => room.architecture);
     const data = metro.tiles.map((row, y) => row.map((tile, x) => {
       const displayed = displayTile(metro, tile, x, y);
@@ -184,11 +184,7 @@ export class Scenery {
     this.layer = map.createLayer(0, sets, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
     // A tile of overscan covers camera shake and rounding on the Zero level.
     if (metro.biome === 'zero') this.layer.setCullPadding(1, 1);
-    const darkAbyss = authored && metro.biome === 'zero';
-    this.layer.forEachTile(tile => {
-      tile.alpha = 0.18;
-      if (darkAbyss && metro.tiles[tile.y]?.[tile.x] === Tile.Void) tile.tint = 0x665a78;
-    });
+    this.layer.forEachTile(tile => { tile.alpha = 0.18; });
     const horizontal = metro.gate[0]?.y === metro.gate[1]?.y;
     this.shutters = metro.gate.map(tile => {
       const { x, y } = center(tile);
@@ -360,6 +356,8 @@ export class Scenery {
   restoreTiles(known: number[]) {
     for (const index of known) this.revealTile(index % MAP_W, Math.floor(index / MAP_W));
   }
+
+  tintAt(position: Point) { return this.neon?.tintAt(position) ?? 0xffffff; }
 
   quality(light: boolean) {
     if (light === this.lightMode) return;

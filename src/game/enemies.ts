@@ -143,6 +143,7 @@ export class EnemyForce {
     lure: () => Point | undefined;
     rivalHit: (target: Target, amount: number) => void;
     infected: (enemyId: number) => boolean;
+    light?: (point: Point) => number;
     beam: (a: Point, b: Point, tint: number) => void;
     hostileRay: (a: Point, b: Point, width: number) => void;
     ring: (a: Point, tint: number, radius: number) => void;
@@ -1226,7 +1227,8 @@ export class EnemyForce {
     const angle = fixed ? 0 : Phaser.Math.Angle.RotateTo(enemy.sprite.rotation, heading, dt * (moving ? 15 : 24));
     enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0)).setRotation(angle);
     if (enemy.flashUntil - time > 0.056) enemy.sprite.setTint(0xffabac);
-    else enemy.sprite.setTint(this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff : this.hooks.infected(enemy.id) ? 0xaaffbc : 0xffffff);
+    else enemy.sprite.setTint(this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff :
+      this.hooks.infected(enemy.id) ? 0xaaffbc : this.hooks.light?.(enemy) ?? 0xffffff);
   }
 
   private temporary(kind: EnemyId, room: Room) {

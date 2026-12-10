@@ -370,6 +370,7 @@ export class Run extends Phaser.Scene implements RunView {
       lure: () => this.combat.lure,
       rivalHit: (target, amount) => this.damage(target, amount, 'rival'),
       infected: enemyId => this.weaponEffects.hasInfection(enemyId),
+      light: this.metro.biome === 'slums' && this.metroPilot ? point => this.scenery.tintAt(point) : undefined,
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
       muzzle: (point, angle, heavy) => this.fx.muzzle(point, angle, 'flash-cone', 0xffae80, heavy ? 0.9 : 0.52, heavy ? 5 : 2),
       sound: (sound, rate, at) => audio.at(sound, at, rate),
@@ -775,6 +776,7 @@ export class Run extends Phaser.Scene implements RunView {
         (!item.room || item.room.discovered);
       const enabled = item.kind === 'exit' ? this.exitReady : !item.room || item.room.cleared;
       item.sprite.setVisible(visible).setAlpha(enabled && (isOpening || item.kind !== 'event' || !item.used) ? 1 : 0.42);
+      if (visible && this.metro.biome === 'slums') item.sprite.setTint(this.scenery.tintAt(item));
     }
   }
 
@@ -1579,8 +1581,9 @@ export class Run extends Phaser.Scene implements RunView {
         .setRotation(direction);
       this.pilot.setRotation(this.aim);
     }
-    if (hurt < 0.055) this.pilot.setTint(0xffbdcb);
-    else this.pilot.clearTint();
+    const light = this.scenery.tintAt(this.player);
+    this.pilot.setTint(hurt < 0.055 ? 0xffbdcb : light);
+    this.pilotLegs.setTint(light);
     this.pilotLegs.setAlpha(this.elapsed < this.protectedUntil ? 0.82 : 1);
     this.pilot.setAlpha(this.pilotLegs.alpha);
   }

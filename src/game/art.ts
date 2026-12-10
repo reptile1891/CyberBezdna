@@ -2,6 +2,7 @@ import livingEffects from '../art/metro/living-effects.png';
 import livingEffectFrames from '../art/metro/living-effects.json';
 import Phaser from 'phaser';
 import { loadActorColors } from './architecture-actors';
+import { loadSlumNight } from './slum-night';
 import { ARCHITECTURE_TILES, preloadArchitecture } from './architecture-art';
 import { filterMetroPilot, loadMetroPilot } from './metro-pilot-art';
 import tiles from '../art/metro/tiles.png';
@@ -58,6 +59,7 @@ import dataMotionFrames from '../art/data/motion.json';
 export function preloadArt(scene: Phaser.Scene) {
   loadMetroPilot(scene);
   preloadArchitecture(scene);
+  loadSlumNight(scene);
   loadActorColors(scene);
   scene.load.image('iron-tiles', ironTiles);
   scene.load.atlas('iron-actors', ironActors, ironActorFrames);
