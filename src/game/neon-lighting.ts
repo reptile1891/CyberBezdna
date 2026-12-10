@@ -7,7 +7,7 @@ import { signTexture } from './signs';
 import { solid, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { GameLanguage, SignId } from '../ui/sign-text';
-import { buildNight, slumNight, washReceiver } from './slum-night';
+import { buildNight, slumNight } from './slum-night';
 import type { SlumTheme } from './slum-night';
 
 type Sprite = Phaser.GameObjects.Image;
@@ -45,18 +45,12 @@ export class NeonLighting {
       const key = `night-frontage:${this.world.seed}:${room.id}`;
       const night = buildNight(this.scene, key, this.world, room, theme, items, board);
       const sources: Spill[] = [];
-      this.textures.add(key);
+      for (const texture of night.textures) this.textures.add(texture);
       for (const lamp of night.lamps) this.connect(room, lamp.foot, lamp.hue, lamp.reach, sources);
-      for (const [index, item] of night.receivers.entries()) {
-        const w = item.displayWidth, h = item.displayHeight;
-        const bounds = { x: item.x - item.originX * w, y: item.y - item.originY * h, w, h };
-        this.repaint(item, `night-${room.id}-${index}`, (ctx, width, height) =>
-          washReceiver(ctx, width, height, bounds, night.lamps));
-      }
       for (const item of items) {
         if (item.type === 'Image' && String(item.frame.name) === 'station-wet') this.reflect(item as Sprite, sources);
       }
-      this.rooms.set(room.id, { sources, night: theme, fault: theme === 'bar-wall' ? board : undefined });
+      this.rooms.set(room.id, { sources, night: theme, fault: night.fault });
       return true;
     }
     if (!room.station && (!plan || !neonPilot.has(plan))) return false;
