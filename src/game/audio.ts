@@ -59,6 +59,7 @@ interface Loop {
   envelope: GainNode;
   started: number;
   fade: number;
+  stopsAt?: number;
 }
 
 interface Layer {
@@ -74,6 +75,7 @@ export class Audio {
   private mix = { ...DEFAULT_MIX };
   private hidden = document.hidden;
   private ducked = false;
+  private cinematic = false;
   private origin?: number;
   private scoreSuite?: string;
   private listener?: Point;
@@ -145,6 +147,18 @@ export class Audio {
     this.applyMix(.12);
   }
 
+  setCinematic(active: boolean) {
+    if (active === this.cinematic) return;
+    this.cinematic = active;
+    if (active) {
+      this.stopLayer(this.music);
+      this.stopLayer(this.ambience);
+      this.accentVoice?.stop();
+      this.accentVoice?.disconnect();
+      this.accentVoice = undefined;
+    } else this.sync();
+  }
+
   hearFrom(point?: Point) { this.listener = point; }
 
   scene(music?: Music, ambience: Ambience | undefined = music === 'menu' ? 'title-station' : undefined, sheltered = false) {
@@ -175,8 +189,13 @@ export class Audio {
   }
 
   score(sound: Extract<Sound, `score-${string}`>) {
-    if (this.accentVoice) this.accentVoice.stop();
-    this.accentVoice = this.cue(sound, 1, 'music');
+    if (this.cinematic) return;
+    const accent = this.cue(sound, 1, 'music');
+    if (!accent) return;
+    this.accentVoice?.stop();
+    this.accentVoice?.disconnect();
+    this.accentVoice = accent;
+    this.stopLayer(this.music);
   }
 
   private cue(sound: Sound, rate: number, bus: Bus, volume = 1, pan = 0) {
@@ -223,8 +242,11 @@ export class Audio {
       voice.disconnect();
       gain?.disconnect();
       stereo?.disconnect();
-      if (this.accentVoice === voice) this.accentVoice = undefined;
       this.voices.delete(voice);
+      if (this.accentVoice === voice) {
+        this.accentVoice = undefined;
+        this.sync();
+      }
     };
     voice.start(now, offset, duration);
     return voice;
@@ -274,9 +296,17 @@ export class Audio {
   }
 
   private sync() {
-    if (this.hidden || this.context?.state !== 'running') return;
-    this.syncLayer(this.music, 'music');
+    if (this.cinematic || this.hidden || this.context?.state !== 'running') return;
+    if (!this.accentVoice) this.syncLayer(this.music, 'music');
     this.syncLayer(this.ambience, 'ambience');
+  }
+
+  private stopLayer(layer: Layer) {
+    for (const loop of [layer.current, layer.fading]) {
+      loop?.source.stop();
+      loop?.source.disconnect();
+    }
+    layer.current = layer.fading = undefined;
   }
 
   private syncLayer(layer: Layer, bus: 'music' | 'ambience') {
@@ -286,11 +316,15 @@ export class Audio {
       this.crossfade(layer, bus);
       return;
     }
+    if (bus === 'music' && layer.current && musicSuite(layer.current.track) !== musicSuite(track)) {
+      this.crossfade(layer, bus);
+    }
     if (layer.pending === track) return;
     layer.pending = track;
     void this.load(track, bus).then(buffer => {
       if (layer.pending === track) layer.pending = undefined;
-      if (buffer && layer.wanted === track && layer.current?.track !== track && !this.hidden && this.context?.state === 'running') {
+      if (buffer && layer.wanted === track && layer.current?.track !== track && !this.cinematic && !this.hidden &&
+          (bus !== 'music' || !this.accentVoice) && this.context?.state === 'running') {
         this.crossfade(layer, bus, track, buffer);
       }
     });
@@ -299,38 +333,49 @@ export class Audio {
   private crossfade(layer: Layer, bus: 'music' | 'ambience', track?: Track, buffer?: AudioBuffer) {
     const ctx = this.context!;
     const now = ctx.currentTime;
-    const fade = bus === 'music' ? 1.65 : 1.13;
+    const music = bus === 'music';
+    const fade = music ? .28 : 1.13;
     const outgoing = layer.current;
     layer.current = undefined;
-    if (outgoing) {
+    if (outgoing && outgoing.started > now) {
+      // The next loop was queued behind a fade. Its replacement can use the same gap.
+      outgoing.source.stop(now);
+    } else if (outgoing) {
       layer.fading?.source.stop(now);
       layer.fading = outgoing;
+      outgoing.stopsAt = now + (music ? .18 : fade);
       const gain = outgoing.envelope.gain;
       gain.cancelScheduledValues(now);
       gain.setValueAtTime(Math.min(1, (now - outgoing.started) / outgoing.fade), now);
-      gain.linearRampToValueAtTime(0, now + fade);
-      outgoing.source.stop(now + fade);
+      gain.linearRampToValueAtTime(0, outgoing.stopsAt);
+      outgoing.source.stop(outgoing.stopsAt);
     }
     if (!track || !buffer) return;
+    const start = music ? Math.max(now, layer.fading?.stopsAt ?? now) : now;
     const source = ctx.createBufferSource();
     const envelope = ctx.createGain();
     source.buffer = buffer;
     source.loop = true;
     source.connect(envelope).connect(this.buses![bus]);
-    const incoming: Loop = { track, source, envelope, started: now, fade };
+    const incoming: Loop = { track, source, envelope, started: start, fade };
     layer.current = incoming;
-    envelope.gain.setValueAtTime(0, now);
-    envelope.gain.linearRampToValueAtTime(1, now + fade);
+    envelope.gain.setValueAtTime(0, start);
+    envelope.gain.linearRampToValueAtTime(1, start + fade);
     source.onended = () => {
       envelope.disconnect();
       source.disconnect();
       if (layer.fading === incoming) layer.fading = undefined;
     };
-    if (bus === 'music') {
-      const suite = track.includes('-') ? track.slice(0, track.indexOf('-')) : track === 'menu' ? 'menu' : 'metro';
-      if (suite !== this.scoreSuite) { this.origin = now; this.scoreSuite = suite; }
+    if (music) {
+      const suite = musicSuite(track);
+      if (suite !== this.scoreSuite) { this.origin = start; this.scoreSuite = suite; }
     }
-    const offset = bus === 'music' ? (now - this.origin!) % buffer.duration : 0;
-    source.start(now, offset);
+    const offset = music ? (start - this.origin!) % buffer.duration : 0;
+    source.start(start, offset);
   }
+}
+
+function musicSuite(track: Track) {
+  const separator = track.indexOf('-');
+  return separator !== -1 ? track.slice(0, separator) : track === 'menu' ? 'menu' : 'metro';
 }

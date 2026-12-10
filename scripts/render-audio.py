@@ -521,9 +521,12 @@ DIM = (0, 3, 6, 14)
 MENU = Suite('menu', 132, ((40, MINOR), (36, MAJOR), (43, MAJOR), (38, SUS),
                            (40, MINOR), (36, MAJOR), (35, SUS), (38, MAJOR)),
              (0, 1, 2, 3), (.5, 1.5, 2.5, 3.25, 3.75), 'analog')
-METRO = Suite('', 124, ((40, MINOR), (40, MINOR), (36, MAJOR), (38, SUS),
+INTRO = Suite('', 124, ((40, MINOR), (40, MINOR), (36, MAJOR), (38, SUS),
                         (40, MINOR), (43, MAJOR), (36, MAJOR), (35, SUS)),
               (0, 1.5, 2, 3.25), (.5, 1.25, 2.5, 3, 3.75), 'analog')
+METRO = Suite('metro', 136, ((43, MINOR), (43, MINOR), (39, INDUSTRIAL), (41, SUS),
+                           (43, MINOR), (38, DIM), (39, MAJOR), (42, INDUSTRIAL)),
+              (0, .75, 1.75, 2.5, 3.5), (0, .5, 1.25, 1.75, 2.75, 3.25, 3.75), 'metal', .028)
 SLUM = Suite('slum', 128, ((39, MINOR), (35, MAJOR), (42, MAJOR), (37, SUS),
                           (39, MINOR), (35, MAJOR), (42, MAJOR), (41, MINOR)),
              (0, 1, 2, 3), (.5, 1.5, 2.25, 2.75, 3.5), 'acid', .043)
@@ -545,6 +548,8 @@ ANSWER = ((.5, 2), (1.25, 1), (2, 0), (2.75, 3), (3.5, 1))
 MOTIFS = {
     'menu': (((.0, 0), (.75, 1), (1.5, 2), (2.5, 3), (3.25, 2)),
              ((.25, 1), (1, 0), (1.75, 2), (2.75, 3), (3.5, 2))),
+    'metro': (((0, 0), (.5, 0), (1.25, 3), (2, 2), (2.75, 1), (3.5, 0)),
+              ((.25, 0), (.75, 2), (1.5, 3), (2.25, 1), (3, 2), (3.5, 0))),
     'slum': (((.25, 0), (.75, 2), (1.5, 1), (2.25, 3), (2.75, 2), (3.5, 1)),
              ((.5, 0), (1.25, 2), (1.75, 3), (3, 1), (3.75, 0))),
     'iron': (((.0, 0), (.75, 0), (1.5, 2), (2.5, 1), (3.25, 2)),
@@ -609,6 +614,7 @@ def arrange(suite, mode, bars=24):
     pump[-int(.02 * RATE):] *= np.linspace(1, 0, int(.02 * RATE))
     is_menu, explore, boss = mode == 'menu', mode == 'explore', mode == 'boss'
     quiet, driving = mode == 'film', not mode in ('film', 'explore')
+    metro_explore = suite is METRO and explore
 
     for bar in range(bars):
         phrase, measure = divmod(bar, 8)
@@ -622,17 +628,21 @@ def arrange(suite, mode, bars=24):
             kicks = (0, 1.5)
         elif quiet:
             kicks = (0,) if measure % 2 == 0 else ()
+        elif metro_explore:
+            kicks = (0, 1.75, 2.5) if measure % 2 == 0 else (0, 1.5, 2.75, 3.5)
         elif suite.timbre == 'metal':
             kicks = (0, 2.5)
         else:
             kicks = (0, 2) if measure % 2 == 0 else (0, 2.75)
         for step in kicks:
-            place(drums, at + step * beat, kick, .51 if boss else .46 if drive else .11 if quiet else .25)
+            level = .51 if boss else .46 if drive else .36 if metro_explore else .11 if quiet else .25
+            place(drums, at + step * beat, kick, level)
             place(pumping, at + step * beat, pump, .63 if drive else .39)
 
-        snares = (1, 3) if drive and suite is not ROT else (2,) if drive else (3,) if explore else ()
+        snares = (1, 3) if metro_explore or drive and suite is not ROT else (2,) if drive else (3,) if explore else ()
         for step in snares:
-            place(drums, at + step * beat, clap if drive else rim, .22 if drive else .073, -.16, ((beat * .75, .21),))
+            place(drums, at + step * beat, clap if drive or metro_explore else rim,
+                  .22 if drive else .15 if metro_explore else .073, -.16, ((beat * .75, .21),))
         if not quiet:
             for i, step in enumerate((.5, 1.5, 2.5, 3.5) if drive else (.5, 2.5, 3.75)):
                 sample = open_hat if drive and (step in (.5, 2.5) or phrase == 2) else hat
@@ -643,15 +653,17 @@ def arrange(suite, mode, bars=24):
                 place(drums, at + (step + suite.swing) * beat, rim if i % 2 else hat, .087, (-1)**i * .57)
 
         pattern = suite.bassline if drive else (0, 1.5, 2.5, 3.5) if not quiet else (0, 2.5)
+        if metro_explore:
+            pattern = (0, .75, 1.5, 2.25, 3.25)
         if boss and measure % 4 == 2:
             pattern = (0, .75, 1.25, 2, 2.5, 3.25, 3.75)
         for i, step in enumerate(pattern):
             offset = 12 if drive and (i == 2 and measure % 2 or i == len(pattern) - 1 and measure in (3, 7)) else 0
             if boss and measure == 7 and step >= 3:
                 offset = chord[1]
-            length = min(.52 if drive else .84, 4 - step) * beat
-            voice = synth(root + offset, length, suite.timbre, .74 if boss else .53 if drive else .23)
-            place(low, at + step * beat, voice, .35 if drive else .11 if quiet else .20)
+            length = min(.52 if drive or metro_explore else .84, 4 - step) * beat
+            voice = synth(root + offset, length, suite.timbre, .74 if boss else .53 if drive or metro_explore else .23)
+            place(low, at + step * beat, voice, .35 if drive else .29 if metro_explore else .11 if quiet else .20)
 
         for i, interval in enumerate(chord):
             note = root + 12 + interval
@@ -663,18 +675,20 @@ def arrange(suite, mode, bars=24):
 
         # A wider recurring hook opens up on later passes through the phrase.
         motif = MOTIFS.get(suite.name, (VERSE, ANSWER))[measure % 2]
-        if quiet or explore:
+        if metro_explore:
+            motif = motif[::2] if measure % 2 else motif[:-1]
+        elif quiet or explore:
             motif = motif[1::2] if measure % 4 != 0 else motif[::2]
         if breakbeat:
             motif = motif[:3]
         for i, (step, degree) in enumerate(motif):
             note = root + 24 + chord[degree] - (12 if degree == 3 else 0)
-            length = beat * (.31 if drive else .65)
+            length = beat * (.31 if drive or metro_explore else .65)
             brightness = .88 if is_menu or boss else .56 if drive else .33
             lead = synth(note, length, suite.timbre if quiet or explore or phrase % 2 == 0 else 'analog', brightness)
             pan = (-1)**(measure + i) * (.25 if is_menu else .50)
             place(music, at + (step + (suite.swing if step % .5 else 0)) * beat,
-                  lead, .19 if is_menu else .16 if boss else .137 if drive else .085, pan,
+                  lead, .19 if is_menu else .16 if boss else .137 if drive or metro_explore else .085, pan,
                   ((beat * .75, .35), (beat * 1.5, .17), (beat * 2.25, .085)))
         if driving and measure in (0, 4):
             chord_length = beat * (1.8 if is_menu else 1.18)
@@ -737,7 +751,7 @@ def render_music(suites):
             if suite is MENU:
                 render_title_theme()
                 continue
-            path = '-'.join(part for part in ('music', suite.name, mode) if part)
+            path = f'music-{mode}' if suite is METRO else f'music-{suite.name}-{mode}'
             encode(path, master(arrange(suite, mode)), '96k')
 
 
@@ -746,7 +760,7 @@ def render_intro():
     title_at, end = 46, 55
     score = np.zeros((round(end * RATE), 2))
     title_start = title_at * RATE
-    opening = arrange(replace(METRO, bpm=112), 'film')[:title_start]
+    opening = arrange(replace(INTRO, bpm=112), 'film')[:title_start]
     t = clock(title_at)
     perspective = np.interp(t, [0, 2, 9.0, 18, 29, 34, 37, 41, 44.6, title_at],
                             [0, .9, .93, .61, .8, .91, .27, .39, .53, 0])
@@ -805,6 +819,8 @@ if __name__ == '__main__':
             render_music((MENU, METRO, ROT, DATA, ZERO))
         if 'districts' in selection:
             render_music((SLUM, IRON))
+        if 'metro' in selection and 'original' not in selection:
+            render_music((METRO,))
     if not selection or 'intro' in selection:
         render_intro()
     if not selection or 'epilogues' in selection:

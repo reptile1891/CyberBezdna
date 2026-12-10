@@ -1736,7 +1736,8 @@ export class Run extends Phaser.Scene implements RunView {
     const ambience: Ambience = safe && inside ? 'safe' : biome === 'zero' ? 'zero-air' : biome === 'data' ? 'data-air' :
       biome === 'rot' ? 'rot-air' : biome === 'iron' ? 'foundry' : biome === 'slums' ? 'slum-air' :
       !inside || technical ? 'tunnel' : boss || combat ? 'danger' : 'platform';
-    this.options.audio.scene(biomeScore[biome][boss ? 2 : combat ? 1 : 0], ambience, safe && inside);
+    const sheltered = safe && inside && (biome !== 'metro' || this.room.kind !== 'entry');
+    this.options.audio.scene(biomeScore[biome][boss ? 2 : combat ? 1 : 0], ambience, sheltered);
   }
 
   private fitCamera() {

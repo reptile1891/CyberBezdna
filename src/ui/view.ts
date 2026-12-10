@@ -124,7 +124,7 @@ export class View {
   private pendingLaunch?: ExpeditionPlan;
   private leave = () => {};
   private safeSeed?: number;
-  private openingAudio = (_active: boolean, _liveRun?: boolean) => {};
+  private openingAudio = (_active: boolean, _resume?: boolean) => {};
   private finaleScene?: FinaleScene;
   private requestingGuide = false;
   private replayGuide = false;
@@ -247,7 +247,7 @@ export class View {
   }
 
   bind(launch: (seed?: number, checkpoint?: RunCheckpoint, plan?: ExpeditionPlan) => void, leave: () => void, command: (command: Command) => void,
-    setMix: (settings: Mix) => void, openingAudio: (active: boolean, liveRun?: boolean) => void,
+    setMix: (settings: Mix) => void, openingAudio: (active: boolean, resume?: boolean) => void,
     bindingsChanged: () => void, fullscreen: () => Promise<boolean>) {
     this.bindingsChanged = bindingsChanged;
     window.addEventListener('keydown', event => {
@@ -635,7 +635,7 @@ export class View {
   private playOpening(startCampaign: boolean) {
     this.openingAudio(true);
     showOpening(this.root, this.settings, startCampaign, seen => {
-      this.openingAudio(false);
+      this.openingAudio(false, !(seen && startCampaign));
       if (!seen) return;
       this.storyFlag('intro');
       this.discoverStory('signal');
@@ -909,11 +909,12 @@ export class View {
       show: markup => { this.open('finale', markup, false); return this.modal; },
       close: () => {
         this.finaleScene = undefined;
-        this.openingAudio(false, true);
+        this.openingAudio(false);
         this.hidePanel();
       },
       confirm: id => {
         this.finaleScene = undefined;
+        this.openingAudio(false, false);
         confirm(id);
       }
     });

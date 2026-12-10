@@ -59,9 +59,9 @@ view.bind((seed, checkpoint, plan) => {
   mobile.useMetroPilot(false);
   audio.setPaused(false);
   audio.scene('menu');
-}, command, settings => audio.setMix(settings), (active, liveRun) => {
-  if (active) audio.scene();
-  else if (!liveRun) audio.scene('menu');
+}, command, settings => audio.setMix(settings), (active, resume = true) => {
+  if (!active && !resume) audio.scene();
+  audio.setCinematic(active);
 }, () => controls.applyBindings(), fullscreen);
 
 app.addEventListener('pointerdown', event => { if (event.isTrusted && event.pointerType === 'mouse') audio.unlock(); });
