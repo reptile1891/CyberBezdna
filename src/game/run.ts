@@ -5,7 +5,10 @@ import type { Ambience, Music } from './audio';
 import Phaser from 'phaser';
 import { campaign, depths, expeditionBossReward, contractEnemy, contractSupply, diveKits, expeditionProgress, rareWeapons } from './expedition';
 import type { ExpeditionPlan, ExpeditionProgress } from './expedition';
-import { EntryGuide } from './entry-guide';
+import { EntryGuide, lessonLength } from './entry-guide';
+import type { LessonAction } from './entry-guide';
+import { depthTip, terminalDurations, terminalGuide } from './mechanics-guide';
+import type { TipId } from './mechanics-guide';
 import type { EndingId } from './data/finales';
 import type { Moment } from './data/story';
 import type { Audio, Sound } from './audio';
@@ -552,10 +555,10 @@ export class Run extends Phaser.Scene implements RunView {
     if (!this.options.checkpoint && !this.dive) {
       if (this.metro.biome === 'metro') {
         this.options.view.discoverStory('signal');
-        this.options.view.prepareGuide();
       }
       this.story('arrival');
     }
+    if (!this.dive && this.metro.biome === 'metro') this.options.view.prepareGuide();
     if (this.options.carry) this.options.view.saveActive();
     this.syncAudio();
     this.options.view.notice(this.options.checkpoint ? 'Экспедиция продолжена' : this.options.carry ?
@@ -805,16 +808,27 @@ export class Run extends Phaser.Scene implements RunView {
         .setAlpha(near ? 1 : item.sprite.alpha > .5 ? .93 : .57)
         .setScale(this.metroPilot ? (near ? .96 : .76) : (near ? 1.16 : 1));
     }
-    const terminal = this.anomalies?.terminalPosition() ?? this.network?.terminalPosition() ?? this.colony?.terminalPosition() ?? this.industry?.terminalPosition();
-    this.terminalMarker.setVisible(!!terminal && DISTANCE(this.player, terminal) < 145);
-    if (terminal && this.terminalMarker.visible) this.terminalMarker.setPosition(terminal.x, terminal.y - 23);
+    const terminal = this.environmentTerminal;
+    this.terminalMarker.setVisible(!!terminal && DISTANCE(this.player, terminal.point) < 145);
+    if (terminal && this.terminalMarker.visible) this.terminalMarker
+      .setPosition(terminal.point.x, terminal.point.y - 23).setAlpha(terminal.ready ? 1 : .55);
+  }
+
+  private get environmentTerminal() {
+    const systems = [
+      ['anomalies', this.anomalies], ['network', this.network], ['colony', this.colony], ['industry', this.industry]
+    ] as const;
+    for (const [kind, system] of systems) {
+      const point = system?.terminalPosition(true);
+      if (!system || !point) continue;
+      return {
+        kind, point, guide: terminalGuide[kind], ready: !!system.terminalPosition(),
+        remaining: 'terminalRemaining' in system ? Math.ceil(system.terminalRemaining) : 0
+      };
+    }
   }
 
   private interactionLabel() {
-    if (!this.nearby && this.anomalies?.near(this.player)) return 'Стабилизировать пространство';
-    if (!this.nearby && this.network?.near(this.player)) return 'Перехватить управление';
-    if (!this.nearby && this.colony?.near(this.player)) return 'Включить очистку сектора';
-    if (!this.nearby && this.industry?.near(this.player)) return 'Отключить оборудование';
     const item = this.nearby;
     if (!item) return '';
     if (item.kind === 'exit') return this.exitReady ? (biomes[this.metro.biome].next ? 'Выбрать маршрут' : 'Открыть ручное управление') : 'Выход заблокирован';
@@ -837,29 +851,19 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private interact() {
-    if (!this.nearby && this.anomalies?.near(this.player)) {
-      this.anomalies.stabilize();
-      this.options.view.notice(this.room.kind === 'boss' ? 'Арена стабилизирована на 9 с' : 'Сектор стабилизирован');
+    if (!this.nearby) {
+      const terminal = this.environmentTerminal;
+      if (!terminal?.ready) return;
+      if (terminal.kind === 'anomalies' && this.anomalies?.near(this.player)) this.anomalies.stabilize();
+      else if (terminal.kind === 'network' && this.network?.near(this.player)) {
+        this.network.capture();
+        if (this.combat.onCapture()) this.abilityAt = Math.max(this.elapsed, this.abilityAt - 1.4);
+      } else if (terminal.kind === 'colony' && this.colony?.near(this.player)) this.colony.clean();
+      else if (terminal.kind === 'industry' && this.industry?.near(this.player)) this.industry.stop();
+      else return;
+      this.options.view.notice(terminal.guide.done, 4300);
       this.options.view.saveActive();
-      return;
-    }
-    if (!this.nearby && this.network?.near(this.player)) {
-      this.network.capture();
-      if (this.combat.onCapture()) this.abilityAt = Math.max(this.elapsed, this.abilityAt - 1.4);
-      this.options.view.notice(this.room.kind === 'boss' ? 'Перехват арены · 10 секунд' : 'Защита сектора перехвачена');
-      this.options.view.saveActive();
-      return;
-    }
-    if (!this.nearby && this.colony?.near(this.player)) {
-      this.colony.clean();
-      this.options.view.notice('Карантин включён · Очаги очищены');
-      this.options.view.saveActive();
-      return;
-    }
-    if (!this.nearby && this.industry?.near(this.player)) {
-      this.industry.stop();
-      this.options.view.notice('Оборудование сектора отключено');
-      this.options.view.saveActive();
+      this.syncHud();
       return;
     }
     const loot = this.nearby;
@@ -873,6 +877,7 @@ export class Run extends Phaser.Scene implements RunView {
     } else if (loot.kind === 'evac') {
       audio.play('terminal');
       this.options.view.confirmEvacuation(() => this.finish('evacuation'));
+      if (this.options.view.panel === 'evacuation') this.lessonAction('interact');
     } else if (loot.kind === 'exit') {
       if (this.exitReady) {
         if (this.dive) { this.finish('victory'); return; }
@@ -910,6 +915,7 @@ export class Run extends Phaser.Scene implements RunView {
       }
       audio.play('terminal');
       this.options.view.serviceTerminal(() => this.serviceStatus(), service => this.buyService(service));
+      if (this.options.view.panel === 'service') this.lessonAction('interact');
     } else if (loot.kind === 'merchant' || loot.kind === 'clinic') {
       audio.play('terminal', loot.kind === 'clinic' ? 0.9 : 1.17);
       const site = this.facilities.find(candidate => candidate.kind === loot.kind && candidate.roomId === loot.room?.id);
@@ -926,7 +932,8 @@ export class Run extends Phaser.Scene implements RunView {
       this.security?.add(this.condition === 'alarm' ? 29 : 9);
       this.fx.ring(loot, 0x46ff91, 38);
       this.options.view.updateMap();
-      this.options.view.notice(this.exitReady ? 'Выход открыт · Ядро данных +1' : 'Реле активировано · Ядро данных +1');
+      this.options.view.notice(this.exitReady ? 'Выход открыт. Получено ядро и 20 кредитов.' :
+        'Реле работает. Получено ядро и 20 кредитов. Угроза возросла.');
       audio.at('relay-online', loot, 1 + .11 * this.expedition.relays);
     } else if (loot.kind === 'core') {
       this.cores++;
@@ -1061,19 +1068,24 @@ export class Run extends Phaser.Scene implements RunView {
   private buyService(service: SupplyService) {
     const { cost, amount } = supplies[service];
     if (this.credits < cost || this.ended) return;
+    let receipt: string;
     if (service === 'heal') {
       if (this.hp >= this.maxHp) return;
+      const before = this.hp;
       this.heal(amount);
+      receipt = 'Восстановлено ' + (this.hp - before) + ' HP. Потрачено ' + cost + ' кр.';
       this.fx.ring(this.player, 0x46ff91, 24);
     } else {
       if (!this.security || this.security.score < 1) return;
       this.security.reduce(amount);
+      receipt = 'Угроза снижена до ' + Math.floor(this.security.score) + '%. Потрачено ' + cost + ' кр.';
       this.fx.ring(this.player, 0x69a5ff, 32);
     }
     this.credits -= cost;
     this.options.audio.play('terminal');
     this.syncHud();
     this.options.view.saveActive();
+    return receipt;
   }
 
   private marketStock(roomId: number, rotation: number, previous?: WeaponId) {
@@ -1345,23 +1357,59 @@ export class Run extends Phaser.Scene implements RunView {
     this.cameras.main.shake(duration, amount * (0.65 + this.fx.strength * 0.35), amount >= 0.005);
   }
 
-  private trainAtEntry(dt: number, interacting: boolean) {
-    if (this.dive) return;
+  private get insideEntry() {
+    return this.room === this.metro.entry && inRoom(this.room, this.player.x, this.player.y);
+  }
+
+  lessonAction(action: LessonAction) {
+    if (this.insideEntry) this.lesson?.record(action);
+  }
+
+  private trainAtEntry() {
     const { view, controls } = this.options;
-    const inside = this.room === this.metro.entry && inRoom(this.room, this.player.x, this.player.y);
-    if (!this.lesson && inside && view.takeGuide()) {
+    const inside = this.insideEntry;
+    const request = inside ? view.takeGuide() : undefined;
+    if (request) {
       this.lessonAim = this.aim;
-      this.lesson = new EntryGuide(view.settings.keys, text => view.guide(text), () => {
-        view.storyFlag('tutorial');
-        this.lesson = undefined;
+      this.lesson = new EntryGuide(request.step, (text, goal) => view.guide(text, goal), index => {
+        if (!request.replay) view.saveLessonStep(index);
+        if (index >= lessonLength) {
+          view.storyFlag('tutorial');
+          view.guide('');
+          this.lesson = undefined;
+        }
       });
     }
     if (view.guideSkipped) { this.lesson = undefined; return; }
-    if (!this.lesson) return;
-    this.lesson.update(dt, controls.touch, inside, [
-      this.walking, Math.abs(this.aim - this.lessonAim) > .25 || this.firedAt >= 0,
-      this.firedAt >= 0, this.elapsed < this.dashEnd, interacting && !!this.nearby
-    ], view.settings.keys);
+    this.lesson?.update(inside, controls.touch, view.settings.keys, this.combat.abilityRadius, !!this.security);
+    if (!inside || !this.lesson) return;
+    if (this.lesson.step === 'aim' && Math.abs(Phaser.Math.Angle.Wrap(this.aim - this.lessonAim)) > .2) {
+      this.lessonAction('aim');
+    }
+    if (this.walking && this.lesson.step === 'move') {
+      this.lessonAim = this.aim;
+      this.lessonAction('move');
+    }
+  }
+
+  private contextGuide() {
+    const { view } = this.options;
+    if (!view.settings.hints || this.lesson && this.insideEntry || this.elapsed < this.battleUntil ||
+        this.elapsed - this.hurtAt < 1.4 || (this.room.kind === 'boss' && !this.bossDown) || !this.quiet() || this.security?.warningIn(this.room.id)) {
+      view.clearTip();
+      return;
+    }
+    const kind = this.nearby?.kind;
+    const nearby: Partial<Record<Loot['kind'], TipId>> = {
+      cache: 'loot', tech: 'implants', med: 'loot', merchant: 'merchant',
+      clinic: 'clinic', event: 'event', gate: 'secret', evac: 'evac'
+    };
+    const candidates = [
+      depthTip(this.metro.biome), kind && nearby[kind], this.exitReady && this.room.kind === 'boss' && 'evac',
+      this.combat.augments.size > 0 && 'load', (this.pouch.medkit > 0 || this.pouch.jammer > 0) && 'supplies',
+      (this.security?.score ?? 0) > 0 && 'threat'
+    ].filter((tip): tip is TipId => !!tip);
+    view.contextTip(candidates);
   }
 
   private story(moment: Moment, radio = true) {
@@ -1503,6 +1551,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.dashTrailAt = this.elapsed;
       this.stepDistance = 0;
       this.combat.startDash(this.player, direction);
+      this.lessonAction('dash');
       this.fx.ring(this.player, 0x00e5ff, 22, 0.18);
       this.options.audio.play('dash');
       controls.feedback(18);
@@ -1600,12 +1649,18 @@ export class Run extends Phaser.Scene implements RunView {
     if (controls.take('slot1')) this.activeSlot = 0;
     if (controls.take('slot2')) this.activeSlot = 1;
     if (controls.take('swap')) this.activeSlot = 1 - this.activeSlot;
-    if (this.activeSlot !== previousSlot) audio.play('swap-weapon', this.activeSlot ? .91 : 1);
+    if (this.activeSlot !== previousSlot) {
+      this.lessonAction('swap');
+      audio.play('swap-weapon', this.activeSlot ? .91 : 1);
+    }
     for (const gun of this.guns) this.combat.tickGun(gun, dt);
     const gun = this.guns[this.activeSlot];
     const art = shotArt[gun.id];
     const feel = weaponFeel[gun.id];
-    if ((controls.take('reload') || gun.rounds === 0) && this.combat.reload(gun)) {
+    const manualReload = controls.take('reload');
+    if ((manualReload || gun.rounds === 0) && this.combat.reload(gun)) {
+      if (gun.rounds > 0 && manualReload) this.lessonAction('reload');
+      else if (!manualReload) this.lessonAction('auto');
       audio.play(reloadCue[feel.reload], feel.report);
     }
     const firing = controls.touch ? Math.hypot(controls.right.x, controls.right.y) > 0.27 : controls.mouseDown;
@@ -1618,6 +1673,7 @@ export class Run extends Phaser.Scene implements RunView {
         this.expedition.shots[gun.id] = (this.expedition.shots[gun.id] ?? 0) + 1;
         this.firedWeapon = gun.id;
         this.firedAt = this.elapsed;
+        this.lessonAction('fire');
         this.fx.shot(origin, this.aim, gun.id, this.expedition.shots[gun.id] ?? 0);
         const shots = this.expedition.shots[gun.id] ?? 0;
         audio.play(`gun-${gun.id}`, feel.report * (1 + (shots % 3 - 1) * .026));
@@ -1646,6 +1702,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.abilityDuration = this.combat.ability(this.player) * (this.condition === 'blackout' ? 1.40 : 1);
       this.abilityAt = this.elapsed + this.abilityDuration;
       controls.feedback(25);
+      this.lessonAction('emp');
     }
   }
 
@@ -1697,7 +1754,7 @@ export class Run extends Phaser.Scene implements RunView {
       .setAlpha(0.7 + Math.sin(this.elapsed * 5) * 0.13);
     const interacting = this.options.controls.take('interact');
     if (interacting) this.interact();
-    this.trainAtEntry(dt, interacting);
+    this.trainAtEntry();
     if (this.paused || this.ended) return;
     if (this.options.controls.take('medkit')) this.useConsumable('medkit');
     if (this.options.controls.take('jammer')) this.useConsumable('jammer');
@@ -1754,6 +1811,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.elapsed >= this.nextHud) {
       this.nextHud = this.elapsed + 0.067;
       this.syncHud();
+      if (!this.ended) this.contextGuide();
     }
     if (!this.ended) {
       if (!this.dive) {
@@ -1774,6 +1832,36 @@ export class Run extends Phaser.Scene implements RunView {
       .lineBetween(x, y - 5, x, y - 2).lineBetween(x, y + 2, x, y + 5);
   }
 
+  private interactionPrompt() {
+    const terminal = this.environmentTerminal;
+    const label = this.interactionLabel();
+    const item = this.nearby;
+    if (item?.kind === 'relay') {
+      return { label, ready: !!item.room?.cleared,
+        detail: item.room?.cleared ? 'Бесплатно. Даёт ядро, 20 кредитов и часть доступа к выходу. Поднимет угрозу.' :
+          'Зачисти сектор, чтобы включить реле.' };
+    }
+    if (item?.kind === 'service') {
+      const offline = this.condition === 'blackout' && item.room !== this.metro.entry && this.elapsed % 20 < 10;
+      return { label: offline ? 'Сервис обесточен · ' + Math.ceil(10 - this.elapsed % 20) + ' с' : label,
+        ready: !!item.room?.cleared && !offline,
+        detail: 'Лечение ' + supplies.heal.cost + ' кр. · Снижение угрозы ' + supplies.jam.cost + ' кр.' };
+    }
+    if (label) return { label, ready: true, detail: '' };
+    if (terminal && DISTANCE(this.player, terminal.point) < (terminal.kind === 'anomalies' ? 24 : 23)) {
+      const duration = this.room.kind === 'boss' &&
+        (terminal.kind === 'network' || terminal.kind === 'anomalies') ? terminalDurations[terminal.kind] : 0;
+      const title = terminal.guide.name + ' · ';
+      return { label: title + (terminal.ready ? terminal.guide.action : terminal.guide.state),
+        ready: terminal.ready,
+        detail: terminal.ready ? terminal.guide.detail + (duration ? ' На ' + duration + ' с. ' : ' До конца экспедиции в этом секторе. ') +
+          'Бесплатно.' : terminal.remaining ? 'Осталось ' + terminal.remaining + ' с.' : 'Уже использован в этой экспедиции.' };
+    }
+    const relay = this.loot.find(loot => loot.kind === 'relay' && loot.used && loot.room === this.room &&
+      DISTANCE(this.player, loot) <= 31 && canSee(this.metro, this.player, loot));
+    return { label: relay ? 'Реле доступа · в сети' : '', ready: false, detail: '' };
+  }
+
   private syncHud() {
     this.drawInteractionMarkers();
     const gun = this.guns[this.activeSlot];
@@ -1786,6 +1874,8 @@ export class Run extends Phaser.Scene implements RunView {
       this.diagnostic = Math.round(this.game.loop.actualFps) + ' FPS  ·  Враги ' + this.force.liveCount +
         '  ·  Снаряды ' + this.projectiles.count + '  ·  Частицы ' + this.fx.count;
     }
+    const interaction = this.interactionPrompt();
+    const terminal = this.environmentTerminal;
     this.options.view.update({
       hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch }, weapon: gun.id, ammo: gun.rounds, magazine: this.combat.magazine(gun.id), reload: !!gun.reloadAt,
       reloadPhase: gun.reloadAt ? ready(this.elapsed, gun.reloadAt, this.combat.reloadDuration(gun.id)) : 0,
@@ -1794,7 +1884,9 @@ export class Run extends Phaser.Scene implements RunView {
         this.elapsed < this.dashEnd ? 'Фаза рывка' : ''].filter(Boolean).join(' · '),
       dash: ready(this.elapsed, this.dashAt, this.dashDuration), ability: ready(this.elapsed, this.abilityAt, this.abilityDuration),
       cyber: this.combat.profile, armor: this.combat.armor, heat: Math.floor(this.combat.heat),
-      credits: this.credits, cores: this.cores, room: this.room.name, interaction: this.interactionLabel(),
+      credits: this.credits, cores: this.cores, room: this.room.name, interaction: interaction.label,
+      interactionDetail: interaction.detail, interactionReady: interaction.ready,
+      terminalTimer: terminal?.remaining ? terminal.guide.state + ' · ' + terminal.remaining + ' с' : '',
       boss: boss ? Math.round(boss.hp * 100 / enemies[boss.kind].hp) : -1,
       bossPhase: boss && boss.kind !== 'warden' ? boss.phase + 1 : 0,
       bossAttack: boss?.state === 'windup' ? (boss.kind === 'zeroCore' ? ['Луч ядра', 'Развёртка залпа', 'Сдвиг пространства', 'Аварийный сброс'] : boss.kind === 'chorus' ? ['Луч ХОРА', 'Залп проекций', 'Слияние процессов'] : boss.kind === 'matriarch' ? ['Удар щупальцами', 'Выброс кислоты', boss.attackPhase ? 'Выводок и залп' : 'Органический залп'] : boss.kind === 'architect' ? ['Лазерный рез', 'Удар манипуляторов', boss.attackPhase === 1 ? 'Печать дронов' : 'Аварийный сброс'] : boss.kind === 'butcher' ? ['Кинжальный рывок', 'Хирургический разрез', 'Шов разрыва'] : ['Веерный залп', 'Лазер', 'Вызов дронов'])[boss.attack] : boss && bossExposed(boss, this.elapsed) ? 'Открыт для контратаки · Урон +22%' : '',

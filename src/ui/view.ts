@@ -1,3 +1,7 @@
+import { lessonLength } from '../game/entry-guide';
+import type { LessonAction } from '../game/entry-guide';
+import { depthTip, terminalGuide, tips } from '../game/mechanics-guide';
+import type { TipId } from '../game/mechanics-guide';
 import { implantSynergies, weaponComparison, weaponInfo } from './gear-info';
 import { boardOffers, campaign, conditions, contractBonus, contractStatus, contractTitle, depthOf, isCondition } from '../game/expedition';
 import type { ExpeditionPlan, ExpeditionProgress } from '../game/expedition';
@@ -52,12 +56,13 @@ import { gearIcon, gearStyle } from './gear-art';
 export interface Hud {
   hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean; reloadPhase: number; effects: string;
   dash: number; ability: number; cyber: CyberProfile; armor: number; heat: number; credits: number; cores: number; room: string; progress: string;
-  objective: string; interaction: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
+  objective: string; interaction: string; interactionDetail: string; interactionReady: boolean; terminalTimer: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
+  lessonAction: (action: LessonAction) => void;
   expeditionId: string;
   expedition: ExpeditionProgress;
   seed: number;
@@ -123,6 +128,10 @@ export class View {
   private openingAudio = (_active: boolean, _liveRun?: boolean) => {};
   private finaleScene?: FinaleScene;
   private requestingGuide = false;
+  private replayGuide = false;
+  private tipUntil = 0;
+  private nextTip = 0;
+  private readonly reloadControl: HTMLButtonElement;
   private dismissingGuide = false;
   private dialogueEnd?: (read: boolean) => void;
   private dialogueRequired = false;
@@ -221,13 +230,15 @@ export class View {
           </div>
         </div>
         <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
-        <div class="interact-prompt" data-field="interaction-block" hidden><kbd data-key="interact"></kbd><span data-field="interaction"></span></div>
+        <div class="interact-prompt" data-field="interaction-block" hidden><kbd data-key="interact"></kbd><span data-field="interaction"></span><small data-field="interaction-detail" hidden></small></div>
+        <div class="terminal-timer" data-field="terminal-timer" hidden></div>
         <div class="notification" data-field="notice" hidden role="status"></div>
         <aside class="story-radio" data-field="radio" hidden aria-label="Радиопереговоры" aria-live="polite"><b></b><span></span></aside>
         <button type="button" class="btn quiet story-recap" data-field="scene-offer" data-action="story-recap" hidden>Открыть запись</button>
         <aside class="story-guide" data-field="guide" hidden aria-label="Обучение">
-          <span data-field="guide-text" role="status"></span>${button('Пропустить', 'guide-skip', 'quiet')}
+          <span data-field="guide-text" role="status"></span><button class="btn quiet" data-action="guide-done" hidden>Готово</button>${button('Пропустить', 'guide-skip', 'quiet')}
         </aside>
+        <aside class="mechanic-tip" data-field="mechanic-tip" role="status" hidden></aside>
         <pre class="debug" data-field="debug" hidden></pre>
         ${livePad(this.settings.touch)}
       </section>
@@ -237,6 +248,7 @@ export class View {
     this.menu = root.querySelector('#menu')!;
     this.hud = root.querySelector('#hud')!;
     this.modal = root.querySelector('.modal')!;
+    this.reloadControl = root.querySelector('[data-touch-command="reload"]')!;
     this.mini = root.querySelector('.hud-nav canvas')!;
     this.fields = Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-field]')]
       .map(node => [node.dataset.field!, node]));
@@ -325,16 +337,20 @@ export class View {
           this.refreshProfile();
           this.show('statistics');
           break;
-        case 'guide': {
-          this.requestingGuide = true;
+        case 'guide':
+          this.replayGuide = this.requestingGuide = true;
           this.dismissingGuide = false;
           this.hidePanel();
-          if (this.run) this.notice('Подсказки включатся во входном секторе.');
+          if (this.run) this.notice('Повторное обучение запустится во входном секторе.');
+          else if (this.stats.activeRun) this.launch(undefined, this.stats.activeRun);
+          else this.startNew();
           break;
-        }
+        case 'guidebook': this.show('guidebook'); break;
+        case 'guide-done': this.run?.lessonAction('goal'); break;
         case 'guide-skip':
+          this.requestingGuide = false;
           this.dismissingGuide = true;
-          this.storyFlag('tutorial');
+          this.saveLessonStep(-1);
           this.guide('');
           break;
         case 'replace':
@@ -472,7 +488,7 @@ export class View {
         this.settings[name] = Number(input.value) / 100;
         input.parentElement!.querySelector('output')!.textContent = input.value + '%';
         setMix(this.settings);
-      } else if ((name === 'shake' || name === 'flashes' || name === 'vibration' || name === 'debug') && input instanceof HTMLInputElement) {
+      } else if ((name === 'shake' || name === 'flashes' || name === 'vibration' || name === 'hints' || name === 'debug') && input instanceof HTMLInputElement) {
         this.settings[name] = input.checked;
       } else if (name === 'uiScale' || name === 'textSize') {
         this.settings[name] = bounded(Number(input.value), name === 'uiScale' ? 85 : 90, name === 'uiScale' ? 125 : 130, 100);
@@ -659,22 +675,60 @@ export class View {
   }
 
   prepareGuide() {
-    if (this.stats.runs === 1 && this.stats.story.flags.includes('intro') && !this.stats.story.flags.includes('tutorial')) {
-      this.requestingGuide = true;
-    }
+    if (this.stats.story.flags.includes('intro') && !this.stats.story.flags.includes('tutorial') &&
+        this.stats.lessonStep >= 0 && this.stats.lessonStep < lessonLength) this.requestingGuide = true;
   }
 
   takeGuide() {
-    if (!this.requestingGuide) return false;
+    if (!this.requestingGuide) return;
     this.requestingGuide = this.dismissingGuide = false;
-    return true;
+    const replay = this.replayGuide;
+    this.replayGuide = false;
+    return { replay, step: replay ? 0 : Math.max(0, this.stats.lessonStep) };
   }
 
   get guideSkipped() { return this.dismissingGuide; }
 
-  guide(instruction: string) {
+  saveLessonStep(step: number) {
+    if (this.stats.lessonStep === step) return;
+    updateStats(this.stats, latest => { latest.lessonStep = step; });
+  }
+
+  guide(instruction: string, goal = false) {
     this.fields.guide.hidden = !instruction;
     if (instruction !== this.fields['guide-text'].textContent) this.fields['guide-text'].textContent = instruction;
+    this.fields.guide.querySelector<HTMLButtonElement>('[data-action="guide-done"]')!.hidden = !goal;
+  }
+
+  private rememberTips(ids: TipId[]) {
+    updateStats(this.stats, latest => {
+      latest.tipsSeen = [...new Set([...latest.tipsSeen, ...ids])];
+    });
+  }
+
+  private tipsMarkup(...ids: TipId[]) {
+    const unseen = this.settings.hints ? ids.filter(id => !this.stats.tipsSeen.includes(id)) : [];
+    if (!unseen.length) return '';
+    this.rememberTips(unseen);
+    return '<aside class="mechanic-notes">' + unseen.map(id => '<p>' + tips[id][1] + '</p>').join('') + '</aside>';
+  }
+
+  contextTip(ids: TipId[]) {
+    const now = performance.now();
+    if (this.tipUntil && this.tipUntil <= now) this.clearTip();
+    if (now < this.nextTip || this.panel || !this.fields.radio.hidden || !this.fields.notice.hidden) return;
+    const id = ids.find(candidate => !this.stats.tipsSeen.includes(candidate));
+    if (!id) return;
+    this.fields['mechanic-tip'].textContent = tips[id][1];
+    this.fields['mechanic-tip'].hidden = false;
+    this.tipUntil = now + 7400;
+    this.nextTip = now + 14000;
+    this.rememberTips([id]);
+  }
+
+  clearTip() {
+    this.fields['mechanic-tip'].hidden = true;
+    this.tipUntil = 0;
   }
 
   private refreshProfile() {
@@ -704,6 +758,8 @@ export class View {
     this.fields['boss-title'].textContent = biome.boss === 'warden' ? 'СМОТРИТЕЛЬ' : '';
     this.result = false;
     this.guide('');
+    this.clearTip();
+    this.nextTip = 0;
     this.radio.clear();
     this.offerRecap();
     this.lastHUD = undefined;
@@ -946,7 +1002,7 @@ export class View {
       return;
     }
     const line = exchange && storyBeats[exchange].radio;
-    this.open('evacuation', `<div class="dialog-kicker">ШЛЮЗ ОТКРЫТ</div><h2>Маршрут экспедиции</h2>
+    this.open('evacuation', `<div class="dialog-kicker">ШЛЮЗ ОТКРЫТ</div><h2>Маршрут экспедиции</h2>${this.tipsMarkup('evac')}
       ${line ? `<p class="story-airlock-line"><b>${line[0]}</b> · ${line[1]}</p>` : ''}
       <p>Эвакуация вернёт тебя живым в убежище вместе с ядрами. Если спустишься в «${next}», сохранишь и всё снаряжение этой экспедиции.</p>
       <div class="dialog-actions"><button class="btn primary" data-descend>Спуститься глубже</button>
@@ -967,7 +1023,7 @@ export class View {
     if (!this.run || this.panel) return;
     this.open('evacuation', `
       <div class="dialog-kicker">ВХОДНОЙ ШЛЮЗ</div>
-      <h2>Завершить экспедицию?</h2>
+      <h2>Завершить экспедицию?</h2>${this.tipsMarkup('evac')}
       <p>Ты вернёшься живым через входной шлюз. Полевой комплект сдаётся при выходе. Ядер к сохранению — <strong>${this.run.cores}</strong>.</p>
       <div class="dialog-actions">
         <button class="btn primary" data-evacuate>Эвакуироваться${arrow}</button>
@@ -1090,7 +1146,10 @@ export class View {
       this.fields['weapon-art'].setAttribute('style', gearStyle(hud.weapon));
     }
     if (old?.ammo !== hud.ammo || old.magazine !== hud.magazine) set('ammo', hud.ammo + ' / ' + hud.magazine);
-    if (old?.reload !== hud.reload || old?.reloadPhase !== hud.reloadPhase) {
+    if (old?.reload !== hud.reload || old?.reloadPhase !== hud.reloadPhase || old?.ammo !== hud.ammo) {
+      this.reloadControl.style.setProperty('--reloading', hud.reload ? hud.reloadPhase + '%' : '0%');
+      this.reloadControl.toggleAttribute('data-reloading', hud.reload);
+      this.reloadControl.setAttribute('aria-label', hud.reload ? 'Перезарядка идёт' : 'Перезарядить');
       set('reload', hud.reload ? 'Перезарядка · ' + hud.reloadPhase + '%' : hud.ammo === 0 ? 'Пусто' : '');
     }
     set('dash-state', hud.dash === 100 ? 'Готов' : hud.dash + '%');
@@ -1109,11 +1168,16 @@ export class View {
     if (old?.ability !== hud.ability) this.fields.ability.style.width = hud.ability + '%';
     if (old?.credits !== hud.credits) set('credits', String(hud.credits).padStart(3, '0'));
     if (old?.cores !== hud.cores) set('cores', String(hud.cores).padStart(2, '0'));
-    if (old?.interaction !== hud.interaction) {
+    if (old?.interaction !== hud.interaction || old?.interactionReady !== hud.interactionReady) {
       this.fields['interaction-block'].hidden = !hud.interaction;
       set('interaction', hud.interaction);
-      this.root.querySelector<HTMLElement>('[data-touch-command="interact"]')!.hidden = !hud.interaction;
+      this.fields['interaction-block'].querySelector('kbd')!.hidden = !hud.interactionReady;
+      this.root.querySelector<HTMLElement>('[data-touch-command="interact"]')!.hidden = !hud.interactionReady;
     }
+    set('interaction-detail', hud.interactionDetail);
+    this.fields['interaction-detail'].hidden = !hud.interactionDetail;
+    set('terminal-timer', hud.terminalTimer);
+    this.fields['terminal-timer'].hidden = !hud.terminalTimer;
     if (old?.boss !== hud.boss) {
       this.fields.boss.hidden = hud.boss < 0;
       this.fields.bossbar.style.width = Math.max(0, hud.boss) + '%';
@@ -1135,7 +1199,7 @@ export class View {
     this.lastHUD = hud;
   }
 
-  serviceTerminal(status: () => ServiceStatus, buy: (service: SupplyService) => void) {
+  serviceTerminal(status: () => ServiceStatus, buy: (service: SupplyService) => string | undefined, receipt?: string) {
     if (!this.run || (this.panel && this.panel !== 'service')) return;
     const { credits, hp, maxHp, healAmount, threat } = status();
     const available = { heal: hp < maxHp, jam: threat > 0 };
@@ -1145,6 +1209,7 @@ export class View {
         <h2>Сервисный терминал</h2>
         <div class="shelter-balance">КРЕДИТЫ <strong>${credits}</strong></div>
       </div>
+      ${receipt ? '<p role="status">' + receipt + '</p>' : ''}
       <div class="service-list">
         ${services.map(id => {
           const service = supplies[id];
@@ -1160,15 +1225,14 @@ export class View {
     for (const id of services) {
       this.modal.querySelector('[data-service="' + id + '"]')!.addEventListener('click', () => {
         if (this.panel !== 'service') return;
-        buy(id);
-        this.serviceTerminal(status, buy);
+        this.serviceTerminal(status, buy, buy(id));
       }, { once: true });
     }
   }
 
   merchant(status: () => MerchantStatus, transact: (action: number | 'restock', slot?: number) => void) {
     if (!this.run || (this.panel && this.panel !== 'merchant')) return;
-    this.open('merchant', merchantMarkup(status()));
+    this.open('merchant', merchantMarkup(status()).replace('</h2>', '</h2>' + this.tipsMarkup('merchant')));
     for (const offer of this.modal.querySelectorAll<HTMLButtonElement>('[data-offer]')) {
       offer.addEventListener('click', () => {
         if (this.panel !== 'merchant') return;
@@ -1214,7 +1278,7 @@ export class View {
 
   clinic(status: () => ClinicStatus, install: (implant: ClinicImplantId) => void, calibrate: () => void) {
     if (!this.run || (this.panel && this.panel !== 'clinic')) return;
-    this.open('clinic', clinicMarkup(status()));
+    this.open('clinic', clinicMarkup(status()).replace('</h2>', '</h2>' + this.tipsMarkup('clinic', 'calibration')));
     this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-treatment]')) {
       option.addEventListener('click', () => {
@@ -1234,7 +1298,7 @@ export class View {
     if (!this.run || this.panel) return;
     const run = this.run;
     this.open('expedition-event', `
-      <h2>${definition.title}</h2><p>${definition.prompt}</p>
+      <h2>${definition.title}</h2>${this.tipsMarkup('event')}<p>${definition.prompt}</p>
       <div class="event-options">${definition.choices.map((choice, index) => {
         const implant = choice.outcomes[0]?.rewards.find(reward => reward.kind === 'implant');
         const guaranteedImplant = implant && choice.outcomes.every(outcome =>
@@ -1257,7 +1321,7 @@ export class View {
     const run = this.run;
     if (!run || !options.length) return;
     this.open('implants', `
-      <div class="dialog-kicker">ТЕХНОЛОГИЯ ОБНАРУЖЕНА</div><h2>Выбери имплант</h2>
+      <div class="dialog-kicker">ТЕХНОЛОГИЯ ОБНАРУЖЕНА</div><h2>Выбери имплант</h2>${this.tipsMarkup('implants', 'load')}
       ${cyberSummary(run.cyber)}
       <div class="implant-grid" aria-label="Доступные импланты">${options.map(id => {
         const item = implants[id];
@@ -1326,7 +1390,7 @@ export class View {
       const scroll = this.panel === panel ? this.modal.scrollTop : 0;
       const offers = this.offers();
       this.draft.contract = offers.find(offer => offer.id === this.draft.contract?.id);
-      this.open(panel, boardMarkup(this.stats, this.draft, offers, portraits.kira));
+      this.open(panel, boardMarkup(this.stats, this.draft, offers, portraits.kira).replace('</h2>', '</h2>' + this.tipsMarkup('contracts')));
       this.modal.scrollTop = scroll;
     } else if (panel === 'statistics') {
       this.open(panel, careerMarkup(this.stats, timeString));
@@ -1394,7 +1458,27 @@ export class View {
           ${progress ? `<li><strong>${progress.title}</strong><span>${progress.ready ? 'Готов к сдаче' : progress.text}</span></li>` : ''}
           ${condition ? `<li><strong>${conditions[condition].name}</strong><span>+${conditions[condition].bonus} ядра при завершении</span></li>` : ''}
         </ul>` : ''}<div class="dialog-actions stack">
-        ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button(text.menu, 'menu', 'quiet')}</div>`);
+        ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button('Справочник дайвера', 'guidebook')}${button(text.menu, 'menu', 'quiet')}</div>`);
+    } else if (panel === 'guidebook' && this.run) {
+      const current = depthTip(this.run.metro.biome);
+      const knownDepths = new Set([current, ...this.stats.history.map(entry => depthTip(entry.biome ?? 'metro')),
+        ...(Object.keys(biomes) as (keyof typeof biomes)[]).filter(biome =>
+          this.stats.story.discovered.includes(biome + '.arrival' as StoryId)).map(depthTip)]);
+      const terminalKey = { iron: 'industry', rot: 'colony', data: 'network', zero: 'anomalies' } as const;
+      const entries = [...new Set([current, ...this.stats.tipsSeen, ...knownDepths])].map(id => {
+        const biome = id.slice(6) as keyof typeof terminalKey;
+        const terminal = id.startsWith('depth-') && terminalKey[biome];
+        return '<article><h3>' + tips[id][0] + '</h3><p>' + tips[id][1] + '</p>' +
+          (terminal ? '<p><b>' + terminalGuide[terminal].name + '.</b> ' + terminalGuide[terminal].detail + '</p>' : '') + '</article>';
+      }).join('');
+      this.open(panel, `<h2>Справочник дайвера</h2><div class="record-list">
+        <article><h3>Оружие и способности</h3><p>Пустой магазин перезаряжается сам. Между боями можно перезарядить неполный.
+        Рывок позволяет избежать большинства попаданий. ЭМИ поражает цели поблизости.</p></article>
+        <article><h3>Карта и ресурсы</h3><p>■ Зачищено · □ Угроза · ◇ Реле · ↧ Эвакуация · ↥ Босс и шлюз.
+        Т Сервис · △ Торговец · + Клиника · ○ Событие. Кредиты тратятся в экспедиции. Ядра сохраняются при живом возвращении.</p></article>
+        <article><h3>Реле и сервис</h3><p>Реле выдаёт ядро и открывает часть доступа к выходу.
+        Сервис за кредиты лечит и снижает угрозу. Его меню можно открыть бесплатно.</p></article>
+        ${entries}</div><div class="dialog-actions">${close}</div>`);
     } else if (panel === 'settings') {
       this.open(panel, preferenceMarkup(this.settings, this.preferenceTab, this.backupStatus));
     } else if (panel === 'keys') {
@@ -1436,6 +1520,7 @@ export class View {
           `<li><button type="button" class="btn quiet" data-room-pin="${room.id}"><b>${room.id.toString().padStart(2, '0')}</b> ${room.name}</button></li>`).join('')}</ul></details>
         <div class="map-footer">${close}<small class="seed">SEED ${run.seed}</small></div>`);
       linkMap(this.modal, run, () => this.updateMap());
+      run.lessonAction('map');
     } else if (panel === 'inventory' && this.run) {
       this.open(panel, `<h2>Снаряжение</h2>${cyberSummary(this.run.cyber)}
         <div class="gear-list">${this.run.gunIds.map((id, i) => {
@@ -1469,6 +1554,7 @@ export class View {
   }
 
   private close() {
+    if (this.panel === 'guidebook') { this.show('pause'); return; }
     if (this.panel === 'weapon-compare' && this.cancelComparison) {
       const back = this.cancelComparison;
       this.cancelComparison = undefined;
@@ -1507,6 +1593,7 @@ export class View {
     const scroll = this.panel === panel ? this.modal.scrollTop : 0;
     this.waitingKey = undefined;
     this.panel = panel;
+    this.clearTip();
     this.run?.setPaused(true);
     this.menu.inert = true;
     this.hud.inert = true;

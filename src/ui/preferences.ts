@@ -36,6 +36,7 @@ export function preferenceMarkup(s: Settings, tab: PreferenceTab, status: string
     case 'ui':
       content = range('uiScale', 'Масштаб интерфейса', s.uiScale, 85, 125) +
         range('textSize', 'Размер текста', s.textSize, 90, 130) +
+        check('hints', 'Контекстные подсказки', s.hints) +
         '<p class="panel-note">Настройки действуют сразу. Размеры сенсорных кнопок задаются отдельно.</p>';
       break;
     case 'files':

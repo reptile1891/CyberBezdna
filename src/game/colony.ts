@@ -105,9 +105,9 @@ export class Colony {
     this.field.clear();
   }
 
-  terminalPosition() {
+  terminalPosition(includeUsed = false) {
     const id = this.room?.id ?? -1;
-    return this.off.has(id) ? undefined : this.terminals.get(id);
+    return !includeUsed && this.off.has(id) ? undefined : this.terminals.get(id);
   }
 
   near(player: Point) {

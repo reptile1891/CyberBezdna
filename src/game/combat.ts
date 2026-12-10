@@ -982,6 +982,8 @@ export class Combat {
     }
   }
 
+  get abilityRadius() { return this.has('reactor') ? 120 : this.has('overdrive') ? 105 : 72; }
+
   ability(origin: Point) {
     const cooldown = this.abilityCooldown;
     const mods = this.cyber.modifiers;
@@ -993,7 +995,7 @@ export class Combat {
     }
     const experimental = this.has('reactor');
     const boosted = this.has('overdrive');
-    const radius = experimental ? 120 : boosted ? 105 : 72;
+    const radius = this.abilityRadius;
     this.hooks.burst(origin, radius, 0x00e5ff, 'emp');
     if (this.techOnline && (this.has('returnPacket') || this.has('repeal'))) this.hooks.redirectShots(origin, radius);
     this.area(origin, radius, (experimental ? 84 : boosted ? 58 : 36) + mods.abilityDamage + (black ? 34 : 0), 'ability');

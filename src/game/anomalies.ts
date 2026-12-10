@@ -1,3 +1,4 @@
+import { terminalDurations } from './mechanics-guide';
 import type Phaser from 'phaser';
 import { animate } from './animation';
 import type { Sound } from './audio';
@@ -105,9 +106,11 @@ export class Anomalies {
     this.changed = true;
   }
 
-  terminalPosition() {
+  get terminalRemaining() { return this.room?.kind === 'boss' ? Math.max(0, this.arenaUntil - this.time) : 0; }
+
+  terminalPosition(includeUsed = false) {
     const room = this.room;
-    if (!room || this.stabilized.has(room.id) || room.kind === 'boss' && this.time < this.arenaUntil) return;
+    if (!room || !includeUsed && (this.stabilized.has(room.id) || this.terminalRemaining > 0)) return;
     return this.terminals.get(room.id);
   }
 
@@ -118,7 +121,7 @@ export class Anomalies {
 
   stabilize() {
     if (!this.room || !this.terminalPosition()) return;
-    if (this.room.kind === 'boss') this.arenaUntil = this.time + 9;
+    if (this.room.kind === 'boss') this.arenaUntil = this.time + terminalDurations.anomalies;
     else this.stabilized.add(this.room.id);
     for (const zone of this.active) {
       this.switch(zone, false);

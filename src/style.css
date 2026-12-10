@@ -963,3 +963,28 @@ figcaption b strong { color: var(--cyan); font-family: var(--mono); }
 }
 .chapter-objective strong { color: #c8eff3; }
 .core-context p { margin-block: 5px 9px; }
+
+[data-touch-command="reload"] i {
+  position: absolute;
+  width: 60%;
+  bottom: 17%;
+  height: 3px;
+  pointer-events: none;
+  border-radius: 2px;
+}
+[data-touch-command="reload"][data-reloading] i {
+  background: linear-gradient(90deg, #72edff var(--reloading, 0%), #3e586c 0);
+}
+[data-touch-command="reload"][data-reloading] { color: #b6faff; border-color: #6ae3fa; }
+.interact-prompt small { display: block; margin-top: 3px; color: #d3dee9; font-size: .94em; line-height: 1.3; }
+.interact-prompt small[hidden] { display: none; }
+.interact-prompt, .notification { pointer-events: none; }
+.terminal-timer, .mechanic-tip {
+  position: absolute; left: 50%; transform: translateX(-50%); top: max(42px, calc(env(safe-area-inset-top) + 35px));
+  max-width: min(45vw, 430px); padding: 5px 8px; background: #101927ef;
+  color: #e6edf7; border-left: 2px solid #6ccdda; font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1.3; pointer-events: none;
+}
+.terminal-timer { top: max(58px, calc(env(safe-area-inset-top) + 51px)); white-space: nowrap; color: #c9fcf6; }
+.mechanic-notes { padding: .3rem .6rem; border-left: 2px solid #6ccdda; background: #101e2b; }
+.mechanic-notes p { margin: .25rem 0; }

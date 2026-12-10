@@ -1,3 +1,6 @@
+import { lessonLength } from '../game/entry-guide';
+import { isTip } from '../game/mechanics-guide';
+import type { TipId } from '../game/mechanics-guide';
 import { bounded, defaultKeys, defaultTouch, readKeys, readTouch } from '../game/input-settings';
 import type { KeyBindings, TouchOptions } from '../game/input-settings';
 import { emptyCareer, readCareer } from './career';
@@ -17,7 +20,7 @@ import { isUnlockableStarter, starterCosts } from '../game/catalog';
 import type { Starter, UnlockableStarter } from '../game/catalog';
 
 export interface Settings extends Mix {
-  shake: boolean; flashes: boolean; vibration: boolean; effects: EffectsLevel;
+  hints: boolean; shake: boolean; flashes: boolean; vibration: boolean; effects: EffectsLevel;
   quality: 'full' | 'light'; art: 'authored' | 'classic'; debug: boolean;
   uiScale: number; textSize: number; keys: KeyBindings; touch: TouchOptions;
 }
@@ -36,18 +39,20 @@ export interface Stats {
   story: StoryState;
   endings: EndingId[];
   nextLine: boolean;
+  tipsSeen: TipId[];
+  lessonStep: number;
   career: Career;
 }
 
 export const HISTORY_LIMIT = 20;
 
 const settings: Settings = {
-  ...DEFAULT_MIX, shake: true, flashes: true, vibration: false, effects: 'balanced',
+  ...DEFAULT_MIX, hints: true, shake: true, flashes: true, vibration: false, effects: 'balanced',
   quality: 'full', art: 'authored', debug: false, uiScale: 100, textSize: 100, keys: defaultKeys(), touch: defaultTouch()
 };
 const initialStats: Stats = {
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
-  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, career: emptyCareer
+  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, tipsSeen: [], lessonStep: 0, career: emptyCareer
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -167,6 +172,8 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
   }
   if (!Number.isFinite(saved.best) || saved.best < 0) saved.best = 0;
   return { ...saved, cores, starter, unlockedStarters, history, records, endings,
+    lessonStep: Math.floor(bounded(saved.lessonStep, -1, lessonLength, 0)),
+    tipsSeen: Array.isArray(saved.tipsSeen) ? [...new Set(saved.tipsSeen.filter(isTip))] : [],
     career: readCareer(saved.career, history), story: readStory(saved.story), activeRun: readCheckpoint(saved.activeRun) };
 }
 

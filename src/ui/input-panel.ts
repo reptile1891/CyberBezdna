@@ -2,8 +2,8 @@ import { actionLabels, inputActions, keyName, padParts, touchRanges } from '../g
 import type { PadPart, TouchOptions } from '../game/input-settings';
 import type { Settings } from './storage';
 
-const padLabels: Record<PadPart, string> = { left: 'Движение', right: 'Прицел и огонь', dash: 'Рывок', ability: 'ЭМИ', interact: 'Действие', swap: 'Оружие' };
-const symbols: Record<Exclude<PadPart, 'left' | 'right'>, string> = { dash: '↯', ability: '◉', interact: '↵', swap: '⇄' };
+const padLabels: Record<PadPart, string> = { left: 'Движение', right: 'Прицел и огонь', dash: 'Рывок', ability: 'ЭМИ', interact: 'Действие', swap: 'Оружие', reload: 'Перезарядить' };
+const symbols: Record<Exclude<PadPart, 'left' | 'right'>, string> = { dash: '↯', ability: '◉', interact: '↵', swap: '⇄', reload: '↻' };
 const layoutStyle = (x: number, y: number) => `--px:${x * 100}%;--py:${y * 100}%`;
 export const padStyle = (settings: TouchOptions) =>
   `--pad-stick:${settings.stick / 100};--pad-button:${settings.button / 100};--pad-opacity:${settings.opacity / 100}`;
@@ -15,10 +15,10 @@ export function livePad(settings: TouchOptions) {
       return `<div class="stick-zone" data-zone="${id}" style="${layoutStyle(x,y)}"><div class="floating-capture"></div>
         <div class="stick pad-stick" data-stick="${id}" aria-label="${padLabels[id]}"><i></i></div></div>`;
     }).join('')}
-    ${(['dash', 'ability', 'swap', 'interact'] as const).map(id => {
+    ${(['dash', 'ability', 'swap', 'interact', 'reload'] as const).map(id => {
       const {x,y} = settings.layout[id];
       return `<button type="button" class="pad-command" data-touch-command="${id}" aria-label="${padLabels[id]}"
-        ${id === 'interact' ? 'hidden' : ''} style="${layoutStyle(x,y)}">${symbols[id]}</button>`;
+        ${id === 'interact' ? 'hidden' : ''} style="${layoutStyle(x,y)}">${symbols[id]}${id === 'reload' ? '<i aria-hidden="true"></i>' : ''}</button>`;
     }).join('')}
   </div>`;
 }

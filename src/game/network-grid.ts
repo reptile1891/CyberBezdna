@@ -1,3 +1,4 @@
+import { terminalDurations } from './mechanics-guide';
 import type Phaser from 'phaser';
 import { animate } from './animation';
 import type { Sound } from './audio';
@@ -94,9 +95,11 @@ export class NetworkGrid {
     this.marks.clear();
   }
 
-  terminalPosition() {
+  get terminalRemaining() { return this.room?.kind === 'boss' ? Math.max(0, this.arenaUntil - this.time) : 0; }
+
+  terminalPosition(includeUsed = false) {
     const room = this.room;
-    if (!room || this.captured.has(room.id) || room.kind === 'boss' && this.time < this.arenaUntil) return;
+    if (!room || !includeUsed && (this.captured.has(room.id) || this.terminalRemaining > 0)) return;
     return this.consoles.get(room.id);
   }
 
@@ -108,7 +111,7 @@ export class NetworkGrid {
   capture() {
     const room = this.room;
     if (!room || !this.terminalPosition()) return;
-    if (room.kind === 'boss') this.arenaUntil = this.time + 10;
+    if (room.kind === 'boss') this.arenaUntil = this.time + terminalDurations.network;
     else this.captured.add(room.id);
     for (const node of this.active) {
       if (node.kind === 'barrier') this.barrier(node, false);

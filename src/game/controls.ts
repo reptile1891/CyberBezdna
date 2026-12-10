@@ -125,7 +125,7 @@ export class Controls {
     }
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-touch-command], [data-command]')) {
       const command = (button.dataset.touchCommand ?? button.dataset.command) as Command;
-      const hold = command === 'dash' || command === 'ability';
+      const hold = command === 'dash' || command === 'ability' || command === 'reload';
       button.addEventListener('pointerdown', event => {
         if (button.disabled || !this.gameplay || !touchPointer(event.pointerType)) return;
         event.preventDefault();

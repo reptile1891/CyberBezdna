@@ -38,7 +38,7 @@ export function readKeys(value: unknown): KeyBindings {
   return entries.every(Boolean) ? Object.fromEntries(entries as [InputAction, string[]][]) as KeyBindings : defaultKeys();
 }
 
-export const padParts = ['left', 'right', 'dash', 'ability', 'interact', 'swap'] as const;
+export const padParts = ['left', 'right', 'dash', 'ability', 'interact', 'swap', 'reload'] as const;
 export type PadPart = typeof padParts[number];
 export type PadLayout = Record<PadPart, { x: number; y: number }>;
 export interface TouchOptions {
@@ -47,7 +47,7 @@ export interface TouchOptions {
 }
 export const defaultLayout = (): PadLayout => ({
   left: { x: .093, y: .835 }, right: { x: .907, y: .835 }, dash: { x: .815, y: .66 },
-  ability: { x: .754, y: .82 }, interact: { x: .692, y: .77 }, swap: { x: .829, y: .48 }
+  ability: { x: .754, y: .82 }, interact: { x: .692, y: .77 }, swap: { x: .829, y: .48 }, reload: { x: .245, y: .79 }
 });
 export const defaultTouch = (): TouchOptions => ({
   stick: 100, button: 100, opacity: 76, sensitivity: 100, deadzone: 17, floating: false, assist: true, layout: defaultLayout()
@@ -72,6 +72,15 @@ export function readTouch(input: unknown): TouchOptions {
       x: bounded(point.x, 0, 1, defaults.layout[part].x),
       y: bounded(point.y, 0, 1, defaults.layout[part].y)
     };
+  }
+  if (!value.layout?.reload) {
+    // Older layouts may already use the default reload position for another button.
+    const occupied = padParts.filter(part => part !== 'reload').map(part => defaults.layout[part]);
+    const choices = [defaults.layout.reload, { x: .23, y: .55 }, { x: .39, y: .83 }, { x: .42, y: .54 }];
+    const clearance = (point: PadLayout['reload']) =>
+      Math.min(...occupied.map(other => Math.hypot((point.x-other.x)*1.8,point.y-other.y)));
+    defaults.layout.reload = choices.find(point => clearance(point) >= .185) ??
+      choices.reduce((best, point) => clearance(point) > clearance(best) ? point : best);
   }
   return defaults;
 }
