@@ -12,6 +12,7 @@ import { randomFrom } from './world';
 import type { Metro } from './world';
 
 export const EVENTS_PER_DIVE = 8;
+export const DUPLICATE_EVENT_IMPLANT_CREDITS = 25;
 
 export interface ExpeditionEvent {
   id: EventId;

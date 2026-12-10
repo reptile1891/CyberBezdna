@@ -41,7 +41,7 @@ import { WeaponEffects } from './weapon-effects';
 import { Security } from './security';
 import { copyFacilities, makeStock, planFacilities, prepareFacilityRoom, restockPrice, retainsRoute } from './facilities';
 import type { Clinic, Facility, Merchant, MerchantOffer } from './facilities';
-import { copyEvents, eventDefinition, EventFlow, planEvents } from './expedition-events';
+import { copyEvents, DUPLICATE_EVENT_IMPLANT_CREDITS, eventDefinition, EventFlow, planEvents } from './expedition-events';
 import type { ExpeditionEvent } from './expedition-events';
 import type { EventCost, EventOutcome, EventReward, EventSprite } from './data/events';
 import { CALIBRATION_COST } from './cybernetics';
@@ -913,7 +913,7 @@ export class Run extends Phaser.Scene implements RunView {
         audio.play(definition.sprite === 'crate' ? 'crate' : 'terminal');
         if (definition.instant) this.exploration.choose(site, 0);
         else this.options.view.expeditionEvent(definition, cost => this.canPayEvent(cost),
-          choice => this.exploration.choose(site, choice));
+          choice => this.exploration.choose(site, choice), amount => this.combat.healing(amount), !!this.security);
       }
       return;
     } else if (loot.kind === 'service') {
@@ -1039,13 +1039,19 @@ export class Run extends Phaser.Scene implements RunView {
       case 'damage': this.hurt(reward.amount, true); break;
       case 'threat': this.security?.add(reward.amount); break;
       case 'heal': this.heal(reward.amount); break;
-      case 'weapon': this.takeWeapon(reward.id); break;
+      case 'weapon': {
+        const equipped = this.guns.some(gun => gun.id === reward.id);
+        this.takeWeapon(reward.id);
+        if (equipped) return `Магазин оружия «${weapons[reward.id].name}» пополнен.`;
+        break;
+      }
       case 'implant':
-        if (this.combat.has(reward.id)) this.credits += 25;
-        else {
-          this.combat.add(reward.id);
-          this.options.audio.play('implant');
+        if (this.combat.has(reward.id)) {
+          this.credits += DUPLICATE_EVENT_IMPLANT_CREDITS;
+          return `Имплант «${implants[reward.id].name}» уже в сборке. Получено ${DUPLICATE_EVENT_IMPLANT_CREDITS} кр.`;
         }
+        this.combat.add(reward.id);
+        this.options.audio.play('implant');
         break;
       case 'consumable': this.pouch[reward.id]++; break;
     }
@@ -1053,7 +1059,8 @@ export class Run extends Phaser.Scene implements RunView {
 
   private finishEvent(site: ExpeditionEvent, outcome: EventOutcome) {
     this.expedition.events++;
-    for (const reward of outcome.rewards) this.eventReward(reward);
+    let receipt = outcome.notice;
+    for (const reward of outcome.rewards) receipt = this.eventReward(reward) ?? receipt;
     if (this.ended) return;
     const prop = this.loot.find(item => item.kind === 'event' && item.room?.id === site.roomId);
     if (prop) startOpening(prop, this.elapsed);
@@ -1061,7 +1068,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.syncHud();
     this.options.view.updateMap();
     this.options.view.saveActive(site.record);
-    this.options.view.notice(site.id === 'unknown-signal' ? records[site.record].text : outcome.notice, 3700);
+    this.options.view.notice(site.id === 'unknown-signal' ? records[site.record].text : receipt, 3700);
     this.options.audio.play(site.id === 'unknown-signal' ? 'terminal' : 'pickup');
   }
 
@@ -1866,6 +1873,10 @@ export class Run extends Phaser.Scene implements RunView {
       return { label: offline ? 'Сервис обесточен · ' + Math.ceil(10 - this.elapsed % 20) + ' с' : label,
         ready: !!item.room?.cleared && !offline,
         detail: 'Лечение ' + supplies.heal.cost + ' кр. · Снижение угрозы ' + supplies.jam.cost + ' кр.' };
+    }
+    if (item?.kind === 'event' && item.room?.cleared) {
+      const event = this.eventIn(item.room.id);
+      if (event && eventDefinition(event).instant) return { label, ready: true, detail: 'Передача сохранится в архиве убежища. Бесплатно.' };
     }
     if (label) {
       const lockedSupplies = !item?.room?.cleared && (item?.kind === 'med' || item?.kind === 'cache' || item?.kind === 'tech');

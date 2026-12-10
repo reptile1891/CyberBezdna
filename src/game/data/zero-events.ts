@@ -18,35 +18,35 @@ export const zeroRecords = {
 } as const;
 
 export const zeroEvents = {
-  'zero-protocol': {title:'Забытый протокол',sprite:'terminal',prompt:'Консоль собирает смену по списку 2159 года. В графе передачи поста нет ни одной подписи. Кто-то оставил в ящике журнал и ключ ручного вызова.',records:['zero-clock','zero-instruction'],choices:[
-    {label:'Закрыть журнал смены',outcomes:[{notice:'Консоль приняла закрытие смены. Тревога снизилась.',rewards:[{kind:'threat',amount:-25}]}]},
+  'zero-protocol': {title:'Забытый протокол',sprite:'terminal',prompt:'Консоль собирает смену по списку 2159 года. В графе передачи поста ни одной подписи. В ящике — журнал и ключ ручного вызова.',records:['zero-clock','zero-instruction'],choices:[
+    {label:'Закрыть смену по журналу',outcomes:[{notice:'Консоль приняла закрытие смены. Тревога снизилась.',rewards:[{kind:'threat',amount:-25}]}]},
     {label:'Вызвать дежурные машины',outcomes:[{notice:'После встречи с дежурными машинами уцелело запечатанное ядро.',foes:['zeroGuard','fragment'],rewards:[{kind:'cores',amount:1}]}]}
   ]},
-  'zero-past': {title:'Отражение прошлого',sprite:'suit',prompt:'На записи ты идёшь по знакомой платформе. Куртка та же, но у колеи ты останавливаешься и отвечаешь кому-то по рации. Приёмник ещё хранит вторую дорожку.',records:['zero-glass','zero-memory'],choices:[
+  'zero-past': {title:'Отражение прошлого',sprite:'suit',prompt:'На записи ты идёшь по знакомой платформе. У колеи останавливаешься и отвечаешь по рации. Приёмник сохранил ещё одну дорожку.',records:['zero-glass','zero-memory'],choices:[
     {label:'Сохранить кадр с платформы',outcomes:[{notice:'Кадр отправлен в архив. В кассете нашлась аптечка.',rewards:[{kind:'consumable',id:'medkit'}]}]},
-    {label:'Досмотреть вторую дорожку',outcomes:[{notice:'После столкновения вторая дорожка осталась в «Парадоксе».',foes:['reflection'],rewards:[{kind:'weapon',id:'paradoxGun'}]}]}
+    {label:'Запустить вторую дорожку',outcomes:[{notice:'После столкновения вторая дорожка осталась в «Парадоксе».',foes:['reflection'],rewards:[{kind:'weapon',id:'paradoxGun'}]}]}
   ]},
-  'zero-unstable': {title:'Нестабильная реальность',sprite:'beacon',prompt:'Реле поддерживает часть галереи. Когда оно гаснет, концы кабеля оказываются на разных сторонах. Можно подать питание или отсоединить линию.',records:['zero-tape','zero-wall'],choices:[
-    {label:'Выровнять питание за 24 кр.',cost:{credits:24},outcomes:[{notice:'Реле стабильно. Из гнезда извлечено «Заземление разлома».',rewards:[{kind:'implant',id:'grounding'}]}]},
-    {label:'Отсоединить кабель',outcomes:[{notice:'После отключения и схватки из буфера выведено 64 кредита.',foes:['riftmaker'],rewards:[{kind:'credits',amount:64}]}]}
+  'zero-unstable': {title:'Нестабильная реальность',sprite:'beacon',prompt:'Пока реле работает, кабель тянется вдоль галереи. Когда реле гаснет, концы кабеля оказываются по разные стороны прохода.',records:['zero-tape','zero-wall'],choices:[
+    {label:'Оплатить стабилизацию реле',cost:{credits:24},outcomes:[{notice:'Реле стабильно. Из гнезда извлечено «Заземление разлома».',rewards:[{kind:'implant',id:'grounding'}]}]},
+    {label:'Отсоединить кабель от реле',outcomes:[{notice:'После отключения и схватки из буфера выведено 64 кредита.',foes:['riftmaker'],rewards:[{kind:'credits',amount:64}]}]}
   ]},
-  'zero-archive': {title:'Архив без имени',sprite:'crate',prompt:'Под пломбой карточки без имён. На одной отпечаток пальца и номер места в хранилище. Сканер обещает открыть ячейку, если считать индекс.',records:['zero-index'],choices:[
-    {label:'Считать номер ячейки',outcomes:[{notice:'Ячейка открыта. Получено ядро, карточка сохранена.',rewards:[{kind:'cores',amount:1}]}]}
+  'zero-archive': {title:'Архив без имени',sprite:'crate',prompt:'Под пломбой карточки без имён. На одной — отпечаток пальца и номер места в хранилище. Сканер всё ещё читает индексы.',records:['zero-index'],choices:[
+    {label:'Открыть ячейку по номеру',outcomes:[{notice:'Ячейка открыта. Получено ядро, карточка сохранена.',rewards:[{kind:'cores',amount:1}]}]}
   ]},
-  'zero-experiment': {title:'Последний эксперимент',sprite:'robot',prompt:'У пустого кресла идёт обратный отсчёт. На кабеле висит ключ аварийной остановки. Дежурный оставил его на видном месте, но так и не вернулся.',records:['zero-log','zero-sensor'],choices:[
-    {label:'Остановить отсчёт аварийным ключом',outcomes:[{notice:'Стенд погас. На пульте осталась глушилка.',rewards:[{kind:'consumable',id:'jammer'}]}]},
-    {label:'Дождаться импульса',outcomes:[{notice:'Пакет испытаний загружен. После схватки получен «Хронос».',foes:['chronograph','singularity'],rewards:[{kind:'weapon',id:'chronos'}]}]}
+  'zero-experiment': {title:'Последний эксперимент',sprite:'robot',prompt:'У пустого кресла идёт обратный отсчёт. Дежурный оставил ключ аварийной остановки прямо на кабеле и так за ним и не вернулся.',records:['zero-log','zero-sensor'],choices:[
+    {label:'Остановить опыт аварийным ключом',outcomes:[{notice:'Стенд погас. На пульте осталась глушилка.',rewards:[{kind:'consumable',id:'jammer'}]}]},
+    {label:'Дождаться импульса установки',outcomes:[{notice:'Пакет испытаний загружен. После схватки получен «Хронос».',foes:['chronograph','singularity'],rewards:[{kind:'weapon',id:'chronos'}]}]}
   ]},
-  'zero-observer': {title:'Неизвестный наблюдатель',sprite:'terminal',prompt:'Камера отворачивается, когда на неё наводишь оружие. Из динамика просят минуту покоя: наблюдатель пытается дочитать письмо, пока стойка ещё под током.',records:['zero-quiet'],choices:[
+  'zero-observer': {title:'Неизвестный наблюдатель',sprite:'terminal',prompt:'Камера отворачивается, когда на неё наводишь оружие. Из динамика просят минуту покоя: наблюдатель хочет дочитать письмо, пока стойка под током.',records:['zero-quiet'],choices:[
     {label:'Дать наблюдателю дочитать',outcomes:[{notice:'Наблюдатель снял метку охраны и включил медицинский блок.',rewards:[{kind:'heal',amount:28},{kind:'threat',amount:-22}]}]},
     {label:'Снять накопитель камеры',outcomes:[{notice:'При снятии сработала охрана. За накопитель получено 72 кредита.',foes:['executor'],rewards:[{kind:'credits',amount:72}]}]}
   ]},
-  'zero-forbidden': {title:'Запрещённая технология',sprite:'crate',prompt:'Один замок шкафа открыт, второй подключён к сигнализации. Внутри стенд технологии, которую комиссия велела опечатать ещё до испытания.',records:['zero-ban'],choices:[
-    {label:'Снять технологию со стенда за 42 кр.',cost:{credits:42},outcomes:[{notice:'После срабатывания охраны извлечено «Запрещённое ядро».',foes:['seraph'],rewards:[{kind:'implant',id:'blackCore'}]}]},
-    {label:'Снять питание со стенда',outcomes:[{notice:'Стенд погас. В блоке питания извлечено ядро данных.',rewards:[{kind:'cores',amount:1}]}]}
+  'zero-forbidden': {title:'Запрещённая технология',sprite:'crate',prompt:'Один замок открыт, второй подключён к сигнализации. Внутри стенд технологии, которую комиссия велела опечатать ещё до испытаний.',records:['zero-ban'],choices:[
+    {label:'Оплатить доступ и вскрыть стенд',cost:{credits:42},outcomes:[{notice:'После срабатывания охраны извлечено «Запрещённое ядро».',foes:['seraph'],rewards:[{kind:'implant',id:'blackCore'}]}]},
+    {label:'Обесточить стенд и вынуть блок',outcomes:[{notice:'Стенд погас. В блоке питания извлечено ядро данных.',rewards:[{kind:'cores',amount:1}]}]}
   ]},
-  'zero-source': {title:'Источник сигнала',sprite:'beacon',prompt:'Приёмник показывает аварийный пакет и обратную линию. Из архива просят оставить её работающей: пока она открыта, жители нижних блоков слышат голоса в убежище.',records:['zero-call','zero-answer'],choices:[
-    {label:'Передать копии и сохранить связь',outcomes:[{notice:'Оба пакета переданы в убежище. Линия осталась открыта.',rewards:[]}]},
+  'zero-source': {title:'Источник сигнала',sprite:'beacon',prompt:'Приёмник показывает аварийный пакет и обратную линию. Из архива просят оставить её работающей: по ней жители нижних блоков слышат голоса убежища.',records:['zero-call','zero-answer'],choices:[
+    {label:'Передать копии и оставить линию открытой',outcomes:[{notice:'Оба пакета переданы в убежище. Линия осталась открыта.',rewards:[]}]},
     {label:'Отключить обратный канал',outcomes:[{notice:'Обратная линия отключена. В буфере найдено ядро, тревога снизилась.',rewards:[{kind:'cores',amount:1},{kind:'threat',amount:-15}]}]}
   ]}
 } as const satisfies Record<string, EventDefinition>;

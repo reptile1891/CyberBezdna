@@ -36,3 +36,16 @@ export function loadPreview(before: CyberProfile, after: CyberProfile) {
     ${drops.length ? '<span>Потеряют усиление · ' + drops.map(id => implants[id].name).join(', ') + '</span>' : ''}
   </span>`;
 }
+
+export function compactLoadPreview(before: CyberProfile, after: CyberProfile) {
+  const load = before.load === after.load && before.capacity === after.capacity ? 'Нагрузка без изменений'
+    : 'Нагрузка ' + before.load + '/' + before.capacity + ' → ' + after.load + '/' + after.capacity;
+  const changes = [
+    before.tier !== after.tier && after.title,
+    before.abilityFactor !== after.abilityFactor && 'Время ЭМИ ' + percentDelta(after.abilityFactor),
+    before.dashFactor !== after.dashFactor && 'Время рывка ' + percentDelta(after.dashFactor),
+    before.healingFactor !== after.healingFactor && 'Лечение ' + Math.round(after.healingFactor * 100) + '%',
+    before.heatGain !== after.heatGain && 'Нагрев от ЭМИ ' + after.heatGain
+  ].filter(Boolean);
+  return `<span class="event-load" data-tier="${after.tier}">${[load, ...changes].join(' · ')}</span>`;
+}

@@ -44,6 +44,7 @@ import type { Metro, Point } from '../game/world';
 import type { RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
 import type { Facility } from '../game/facilities';
 import { clinicMarkup, merchantMarkup } from './facilities';
+import { eventOptions } from './event-options';
 import type { ClinicStatus, MerchantStatus } from './facilities';
 import type { ExpeditionEvent } from '../game/expedition-events';
 import type { EventCost, EventDefinition } from '../game/data/events';
@@ -1335,19 +1336,16 @@ export class View {
     }, { once: true });
   }
 
-  expeditionEvent(definition: EventDefinition, canPay: (cost?: EventCost) => boolean, choose: (index: number) => void) {
+  expeditionEvent(definition: EventDefinition, canPay: (cost?: EventCost) => boolean, choose: (index: number) => void,
+    healing: (amount: number) => number, hasSecurity: boolean) {
     if (!this.run || this.panel) return;
     const run = this.run;
     this.open('expedition-event', `
-      <h2>${definition.title}</h2>${this.tipsMarkup('event')}<p>${definition.prompt}</p>
-      <div class="event-options">${definition.choices.map((choice, index) => {
-        const implant = choice.outcomes[0]?.rewards.find(reward => reward.kind === 'implant');
-        const guaranteedImplant = implant && choice.outcomes.every(outcome =>
-          outcome.rewards.some(reward => reward.kind === 'implant' && reward.id === implant.id));
-        return `<button class="btn" data-event-choice="${index}" ${canPay(choice.cost) ? '' : 'disabled'}>
-          ${choice.label}${guaranteedImplant ? loadPreview(run.cyber, run.implantPreview(implant.id)) : ''}</button>`;
-      }).join('')}</div>
-      ${button('Уйти', 'close', 'quiet')}
+      <h2>${definition.title}</h2>
+      <p class="event-prompt">${definition.prompt}</p>
+      ${eventOptions(definition, { run, canPay, healing, hasSecurity })}
+      <div class="event-footer">${button('Уйти', 'close', 'quiet')}
+        ${definition.choices.length > 1 ? '<span>Можно выполнить одно действие.</span>' : ''}</div>
     `);
     for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-event-choice]')) {
       option.addEventListener('click', () => {
