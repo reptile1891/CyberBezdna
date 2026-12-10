@@ -1,5 +1,6 @@
 """Render NEON DIVE's original score, ambience and one-shot atlas. Requires NumPy and FFmpeg."""
 
+from dataclasses import dataclass, replace
 from pathlib import Path
 import json
 import subprocess
@@ -8,7 +9,6 @@ import numpy as np
 OUT = Path(__file__).resolve().parents[1] / "src/audio"
 RATE = 32000
 TAU = np.pi * 2
-BEAT = 60 / 112
 rng = np.random.default_rng(832186)
 
 
@@ -415,15 +415,6 @@ def pad(note, seconds, motion):
     return voice*weight*(.90+.10*np.sin(TAU*.71*t+motion))
 
 
-def bass(note, beats, rasp):
-    t=clock(beats*BEAT)
-    p=TAU*midi(note)*t
-    sweep_cut = np.exp(-t/.17)
-    harmonics = .63*np.sin(p) + .34*np.sin(2*p) + sweep_cut*(.3*np.sin(3*p)+.16*np.sin(4*p)+.089*np.sin(6*p))
-    cutoff=env(t,.007,BEAT*beats*.72) * np.minimum(1,(t[-1]-t)/.036)
-    return np.tanh(harmonics*(1+rasp)+.12*np.sin(p*.501))*cutoff
-
-
 def ambience(name):
     duration = 12.0
     t=clock(duration)
@@ -466,79 +457,7 @@ def ambience(name):
     return a
 
 
-def render_music():
-    # Common harmonic clock, with four complete arrangements taking over at the same phase.
-    chords=[(40,[52,55,59,66]),(36,[48,52,55,59]),(43,[55,58,62,69]),(38,[50,53,57,64]),
-            (40,[52,55,59,67]),(36,[48,52,55,62]),(35,[47,50,54,60]),(38,[50,53,57,64])]
-    motifs={0:[(.75,71),(2.5,67)],1:[(1.5,64),(3.25,67)],2:[(.5,70),(2.5,69)],
-            3:[(1.25,64)],4:[(.75,71),(2.5,74)],5:[(1.5,67),(3.25,64)],
-            6:[(.5,66),(2.5,62)],7:[(1.25,65),(3.0,64)]}
-    kick=combine((0,.77,tone(.30,115,41,.108)),(0,.35,tone(.11,246,74,.029,'drive')),
-        (0,.18,grain(.072,430,4600,.016)))
-    snare=combine((0,.56,grain(.25,840,6770,.077)),(.011,.22,tone(.20,276,121,.064,'metal')),
-        (.046,.18,grain(.23,310,3370,.081)))
-    hat=grain(.09,3700,13400,.028)
-    ride=grain(.22,3100,14300,.095,.006)
-    for state in ['menu','explore','combat','boss']:
-        mix=np.zeros((round(16*4*BEAT*RATE),2))
-        for bar in range(16):
-            root,notes=chords[bar//2]
-            at=bar*4*BEAT
-            if bar%2==0:
-                for voice,note in enumerate(notes):
-                    if state=='boss' and voice==2 and bar in [4,12,14]:
-                        note-=1
-                    span=(8.25+voice*.24) * BEAT
-                    place(mix,at-.39*BEAT+voice*.047,pad(note,span,voice),
-                        (.076 if state=='explore' else .069 if state=='menu' else .048), (voice-1.5)*.37,
-                        [(.8*BEAT,.18),(1.6*BEAT,.08)])
-            if state in ['menu','explore']:
-                low_pattern= [(0,0,1.82), (2.5,12,.91)] if state=='menu' else [(0,0,2.5)]
-            elif state=='boss':
-                low_pattern=[(0,0,.68),(.75,0,.44),(1.5,12,.41),(2,0,.61),(2.75,0,.34),(3.25,7,.64)]
-                if bar%4==3:
-                    low_pattern[-1]=(3.25,13,.64)
-            else:
-                low_pattern=[(0,0,.45),(.75,12,.45),(1.5,0,.77),(2.5,0,.45),(3.25,7,.48)]
-            for step,semitones,duration in low_pattern:
-                place(mix,at+step*BEAT,bass(root-12+semitones,duration,.65 if state=='boss' else .17),
-                      {'menu':.18,'explore':.10,'combat':.25,'boss':.28}[state])
-            if state in ['combat','boss']:
-                beats=([0,1.5,2.25,3.25] if bar%2==0 else [0,1.75,2.5,3.5]) if state=='boss' else [0,1.5,2,3.25]
-                for beat in beats:
-                    place(mix,at+beat*BEAT,kick,.47 if state=='boss' else .40)
-                for beat in [1,3]:
-                    place(mix,at+beat*BEAT,snare,.31,(-1+beat)*.075,[(.16,.21)])
-                for step in np.arange(.5,4,.5):
-                    place(mix,at+step*BEAT,ride if step==2.5 else hat,.079 if step%1 else .043,
-                          .34 if step%1 else -.25)
-                for beat in [.25,2.75]:
-                    seq= notes[1] + (12 if beat>2 else 0)
-                    place(mix,at+beat*BEAT,tone(.31,midi(seq),decay=.097,shape='fm'),.089,-.48,
-                          [(.75*BEAT,.31),(1.50*BEAT,.15)])
-            elif bar%2==0:
-                for beat in [0,2.75]:
-                    place(mix,at+beat*BEAT,kick,.09 if state=='explore' else .15)
-                if state=='menu':
-                    place(mix,at+3*BEAT,snare,.105,-.2,[(.22,.19)])
-            when = bar%2==0 if state in ['menu','explore','boss'] else bar%2==1
-            if when:
-                for beat,note in motifs[bar//2]:
-                    if state=='boss':
-                        note-=12
-                    if state=='explore' and beat>2:
-                        continue
-                    melody=tone(.91 if state in ['menu','explore'] else .50,midi(note),decay=.262,
-                                shape='fm' if state!='boss' else 'metal',attack=.015)
-                    place(mix,at+beat*BEAT,melody,{'menu':.15,'explore':.092,'combat':.12,'boss':.15}[state],
-                          -.30 if note%2 else .27,[(.75*BEAT,.36),(1.5*BEAT,.17),(2.25*BEAT,.084)])
-            if bar in [5,11,15]:
-                rise=grain(.92,470,3800,.52,.65)
-                place(mix,at+2*BEAT,rise,.083 if state=='boss' else .05,.27,[(.21,.17)])
-        encode('music-'+state,.79*np.tanh(mix * 1.65),'112k')
-
-
-def render_rot():
+def render_rot_ambience():
     loop = np.zeros((round(12 * RATE), 2))
     t = clock(12)
     loop += (.013*np.sin(TAU*57*t)*(1 + .55*np.cos(TAU*t/4)))[:,None]
@@ -549,36 +468,8 @@ def render_rot():
         place(loop, at+.31, tone(.55,838-52*i,254,.18,'fm',.011), .060, -side, [(.41,.19)])
     encode('amb-rot', .79*np.tanh(loop*1.6), '72k')
 
-    harmony = [(42,[54,57,60,64]), (38,[50,53,57,64]), (46,[58,61,65,68]), (41,[53,56,60,66]),
-               (42,[54,57,60,69]), (37,[49,52,55,61]), (44,[56,59,61,66]), (41,[53,56,59,65])]
-    heartbeat = combine((0,.77,tone(.31,75,37,.11,'drive')), (.19,.58,tone(.26,88,44,.083,'sine')))
-    breath = grain(.45,360,3600,.16,.035)
-    for mood in ['explore','combat','boss']:
-        score = np.zeros((round(16*4*BEAT*RATE),2))
-        intensity = {'explore':.65,'combat':.95,'boss':1.16}[mood]
-        for bar in range(16):
-            root,notes = harmony[bar//2]
-            at = bar*4*BEAT
-            if bar%2==0:
-                for voice,note in enumerate(notes):
-                    place(score,at-.33*BEAT+voice*.05,pad(note,(8.30+voice*.17)*BEAT,voice),
-                          .063*intensity, (voice-1.5)*.37,[(.75*BEAT,.25),(1.6*BEAT,.13)])
-            for q in ([0,2.5] if mood=='explore' else [0,1.5,2.5,3.35]):
-                place(score,at+q*BEAT,heartbeat,.25*intensity)
-                place(score,at+q*BEAT,bass(root-12+(12 if q>3 else 0),.55,.56 if mood=='boss' else .18),.17*intensity)
-            notes_to_play = [(1.25,notes[2]+12),(2.75,notes[1]+12)] if bar%2==0 else [(2.25,notes[0]+12)]
-            for q,note in notes_to_play:
-                place(score,at+q*BEAT,tone(.84,midi(note),decay=.285,shape='fm',attack=.035),
-                      .10*intensity,-.48 if bar%2 else .43,[(.75*BEAT,.32),(1.5*BEAT,.18)])
-            if mood!='explore':
-                for q in [1.01,2.05,3.03]:
-                    place(score,at+q*BEAT,breath,.11*intensity,.35 if q<2 else -.35)
-            if mood=='boss':
-                place(score,at+2*BEAT,tone(.65,midi(root+6),midi(root),.30,'metal',.039),.10,-.17)
-        encode('music-rot-'+mood,.82*np.tanh(score*1.6),'96k')
 
-
-def render_data():
+def render_data_ambience():
     t = clock(12)
     ambient = np.zeros((len(t), 2))
     carrier = .015*np.sin(TAU*62*t)*(1+.31*np.sin(TAU*t/4)) + .007*np.sin(TAU*124*t)
@@ -590,38 +481,8 @@ def render_data():
         place(ambient, at+.28, tone(.74,726-42*i,326,.22,'fm',.026), .067, -side, [(.41,.19)])
     encode('amb-data', .82*np.tanh(ambient*1.6), '72k')
 
-    chords = [(39,[51,54,58,65]),(43,[55,58,62,69]),(38,[50,54,57,65]),(41,[53,56,60,67]),
-              (39,[51,54,58,66]),(36,[48,52,55,62]),(38,[50,53,57,64]),(34,[46,50,53,61])]
-    pulse = combine((0,.83,tone(.27,101,43,.104,'drive')),(.016,.36,grain(.13,740,6710,.056)))
-    glitch = grain(.18,1760,7800,.048,.009)
-    for mood in ['explore','combat','boss']:
-        score = np.zeros((round(16*4*BEAT*RATE),2))
-        intensity = {'explore':.65,'combat':.95,'boss':1.16}[mood]
-        for bar in range(16):
-            root,notes = chords[bar//2]
-            at = bar*4*BEAT
-            if bar%2==0:
-                for voice,note in enumerate(notes):
-                    if mood=='boss' and voice==2: note+=1
-                    place(score,at-.25*BEAT+voice*.055,pad(note,(8.30+voice*.14)*BEAT,voice),
-                          .063*intensity, (voice-1.5)*.37,[(.75*BEAT,.25),(1.6*BEAT,.13)])
-            for q in ([0,2.75] if mood=='explore' else [0,.75,1.5,2.5,3.35]):
-                place(score,at+q*BEAT,pulse,.24*intensity)
-                place(score,at+q*BEAT,bass(root-12+(12 if q>3 else 0),.55,.56 if mood=='boss' else .18),.17*intensity)
-            notes_to_play = [(1.25,notes[2]+12),(2.75,notes[1]+12)] if bar%2==0 else [(2.25,notes[0]+12)]
-            for q,note in notes_to_play:
-                place(score,at+q*BEAT,tone(.74,midi(note),decay=.285,shape='fm',attack=.035),
-                      .10*intensity,-.48 if bar%2 else .43,[(.75*BEAT,.32),(1.5*BEAT,.18)])
-            if mood!='explore':
-                for q in [1.01,2.10,3.03,3.78]:
-                    place(score,at+q*BEAT,glitch,.12*intensity,.35 if q<2 else -.35)
-            if mood=='boss':
-                for q in [0,2]:
-                    place(score,at+q*BEAT,tone(.84,midi(root+6),midi(root),.34,'metal',.039),.10,(-1+q)*.25)
-        encode('music-data-'+mood,.82*np.tanh(score*1.6),'96k')
 
-
-def render_zero():
+def render_zero_ambience():
     t = clock(12)
     carrier = (.019*np.sin(TAU*48*t)+.010*np.sin(TAU*72.25*t)) * (1+.24*np.cos(TAU*t/4))
     ambient = np.column_stack((carrier+.009*noise(t,281,1400),carrier+.009*noise(t,347,1630)))
@@ -630,78 +491,259 @@ def render_zero():
         place(ambient,at,chime,.079,(-1)**i*.58,[(.52,.38),(.91,.18)])
     encode('amb-zero', .79*np.tanh(ambient*1.6), '72k')
 
-    chords = [(37,[49,56,60,64,68]),(33,[45,52,56,59,64]),(40,[52,56,59,63,67]),(35,[47,50,54,57,65]),
-              (37,[49,56,60,64,69]),(45,[45,52,56,60,64]),(34,[46,53,57,61,64]),(36,[48,51,55,59,66])]
-    kick = combine((0,.93,tone(.41,122,38,.148,'drive')),(.012,.29,grain(.23,210,6300,.062)))
-    dust = grain(.21,2430,8100,.046,.014)
-    for mood, power in [('explore',.64),('combat',.96),('boss',1.18)]:
-        score = np.zeros((round(16*4*BEAT*RATE),2))
-        for bar in range(16):
-            root,notes = chords[bar//2]
-            at = bar*4*BEAT
-            if bar%2==0:
-                for voice,note in enumerate(notes):
-                    transposed = note + (12 if mood=='boss' and voice in (1,4) else 0)
-                    place(score,at-0.18*BEAT+.063*voice,pad(transposed,(8.21+.18*voice)*BEAT,voice),
-                          .054*power, (voice-2)*.34,[(.75*BEAT,.24),(1.5*BEAT,.16)])
-            pattern = [0,2.75] if mood=='explore' else [0,.5,1.42,2,2.75,3.55] if mood=='boss' else [0,1.45,2,3.25]
-            for i, beat in enumerate(pattern):
-                place(score,at+beat*BEAT,kick,.20*power)
-                place(score,at+beat*BEAT,bass(root-12+int(i%3==2)*12,.44,.49 if mood=='boss' else .23),.19*power)
-            motif = [(0.75,notes[4]),(1.75,notes[3]),(2.5,notes[2]+12),(3.25,notes[3]+12)] if bar%2==0 else [(1.25,notes[1]+12),(3.0,notes[4]+12)]
-            if mood!='boss': motif=motif[::2]
-            for i,(beat,note) in enumerate(motif):
-                striking = tone(.85,midi(note),decay=.285,shape='fm' if mood=='boss' else 'metal',attack=.045)
-                place(score,at+beat*BEAT,striking,.097*power,(-1)**i*.47,[(.75*BEAT,.32),(1.5*BEAT,.16)])
-            if mood!='explore':
-                for beat in [.25,.78,1.76,2.23,3.02,3.64]: place(score,at+beat*BEAT,dust,.093*power,(-1)**bar*.36)
-            if mood=='boss':
-                bell=tone(1.8,midi(root+12),midi(root+12),.68,'metal',.09)
-                place(score,at+1.5*BEAT,bell,.148,(-1)**bar*.28,[(.5*BEAT,.26)])
-        encode('music-zero-'+mood,.82*np.tanh(score*1.6),'96k')
 
-
-def render_districts():
-    for name, beat, roots in [('slum', 60/103, [39,35,42,37]), ('iron', 60/126, [36,36,39,34])]:
-        industrial = name == 'iron'
-        kick = tone(.31, 99 if industrial else 127, 34, .095, 'drive')
-        percussion = combine((0,.59,grain(.31,760,6900,.071)),(.031,.60,tone(.28,418 if industrial else 256,121,.12,'metal')))
-        for state in ['explore', 'combat', 'boss']:
-            mix = np.zeros((round(16*4*beat*RATE),2))
-            intensity = ['explore','combat','boss'].index(state)
-            for bar in range(16):
-                at = bar*4*beat
-                root = roots[(bar//2)%len(roots)]
-                if bar%2 == 0:
-                    voicing = [12,19,25,30] if industrial else [12,15,22,26]
-                    for i, interval in enumerate(voicing):
-                        place(mix, at-.3*beat+i*.065, pad(root+interval,8.35*beat,i+int(industrial)),
-                              .047 if intensity < 2 else .035,(i-1.5)*.37,[(.42,.15)])
-                positions = [0,2.50] if not intensity else [0, .75, 1.50, 2.5, 3.25]
-                for i, subdivision in enumerate(positions):
-                    offset = (7 if industrial else 12) if i == 3 else 0
-                    place(mix,at+subdivision*beat,bass(root+offset,1.0 if not intensity else .52, industrial),
-                          .14+.035*intensity)
-                for k, interval in enumerate([26, 22, 19] if not industrial else [24, 30, 25]):
-                    if (bar+k)%3 or intensity == 2:
-                        motif = tone((.28+.07*k)*beat,midi(root+interval),midi(root+interval)*.995,.12,
-                                     'metal' if industrial else 'fm')
-                        place(mix,at+(k+.5)*beat,motif,.078 if intensity == 0 else .094,(k-1)*.52,[(.75*beat,.28)])
-                if intensity:
-                    rhythm = [0, 1, 2, 3.5] if industrial else [0, 1.50, 2.75]
-                    for subdivision in rhythm:
-                        place(mix,at+subdivision*beat,kick,.20 + .03*intensity)
-                    for subdivision in [1,3]:
-                        place(mix,at+subdivision*beat,percussion,.12+.03*intensity,-.21)
-                elif industrial:
-                    place(mix,at+2*beat,percussion,.061,.55,[(.32,.19)])
-            encode('music-'+name+'-'+state, np.tanh(mix * 2.2)*.82, '88k')
-
+def render_districts_ambience():
     mix = ambience('platform') * .64
     for at, side in [(1.4,-.64),(4.5,.51),(8.3,-.67),(10.2,.61)]:
         place(mix,at,grain(.86,190,5100,.31,.12),.073,side,[(.31,.27)])
         place(mix,at+.55,tone(.37,290,96,.17,'metal',.03),.078,-side)
     encode('amb-slums',mix,'64k')
+
+
+@dataclass(frozen=True)
+class Suite:
+    name: str
+    bpm: int
+    chords: tuple[tuple[int, tuple[int, ...]], ...]
+    kick: tuple[float, ...]
+    bassline: tuple[float, ...]
+    timbre: str
+    swing: float = 0
+
+
+MINOR = (0, 3, 7, 14)
+MAJOR = (0, 4, 7, 11)
+SUS = (0, 5, 7, 14)
+INDUSTRIAL = (0, 7, 13, 19)
+DIM = (0, 3, 6, 14)
+
+# Phrases stay in phase across exploration, combat and boss arrangements.
+MENU = Suite('menu', 132, ((40, MINOR), (36, MAJOR), (43, MAJOR), (38, SUS),
+                           (40, MINOR), (36, MAJOR), (35, SUS), (38, MAJOR)),
+             (0, 1, 2, 3), (.5, 1.5, 2.5, 3.25, 3.75), 'analog')
+METRO = Suite('', 124, ((40, MINOR), (40, MINOR), (36, MAJOR), (38, SUS),
+                        (40, MINOR), (43, MAJOR), (36, MAJOR), (35, SUS)),
+              (0, 1.5, 2, 3.25), (.5, 1.25, 2.5, 3, 3.75), 'analog')
+SLUM = Suite('slum', 128, ((39, MINOR), (35, MAJOR), (42, MAJOR), (37, SUS),
+                          (39, MINOR), (35, MAJOR), (42, MAJOR), (41, MINOR)),
+             (0, 1, 2, 3), (.5, 1.5, 2.25, 2.75, 3.5), 'acid', .043)
+IRON = Suite('iron', 138, ((36, INDUSTRIAL), (36, INDUSTRIAL), (39, MINOR), (34, SUS),
+                          (36, INDUSTRIAL), (37, INDUSTRIAL), (39, MINOR), (34, DIM)),
+             (0, 1, 2, 3, 3.75), (0, .75, 1.5, 2.25, 3.25, 3.75), 'metal')
+ROT = Suite('rot', 118, ((42, DIM), (38, MAJOR), (46, MINOR), (41, DIM),
+                        (42, MINOR), (37, SUS), (44, DIM), (41, MINOR)),
+            (0, 1.5, 3), (.5, .75, 1.75, 2.5, 3.25), 'acid', .027)
+DATA = Suite('data', 134, ((39, MINOR), (43, MINOR), (38, MAJOR), (41, MINOR),
+                          (39, MINOR), (36, MAJOR), (38, MINOR), (34, SUS)),
+             (0, 1.25, 2, 3), (.5, 1.5, 2.25, 2.75, 3.5, 3.75), 'fm')
+ZERO = Suite('zero', 142, ((37, MINOR), (33, MAJOR), (40, MAJOR), (35, DIM),
+                          (37, DIM), (33, MAJOR), (34, MINOR), (36, INDUSTRIAL)),
+             (0, .75, 1.5, 2.5, 3.5), (.25, 1.25, 2, 2.75, 3.25, 3.75), 'metal')
+
+VERSE = ((.25, 0), (1.0, 2), (1.75, 1), (2.5, 3), (3.25, 2), (3.75, 1))
+ANSWER = ((.5, 2), (1.25, 1), (2, 0), (2.75, 3), (3.5, 1))
+MOTIFS = {
+    'menu': (((.0, 0), (.75, 1), (1.5, 2), (2.5, 3), (3.25, 2)),
+             ((.25, 1), (1, 0), (1.75, 2), (2.75, 3), (3.5, 2))),
+    'slum': (((.25, 0), (.75, 2), (1.5, 1), (2.25, 3), (2.75, 2), (3.5, 1)),
+             ((.5, 0), (1.25, 2), (1.75, 3), (3, 1), (3.75, 0))),
+    'iron': (((.0, 0), (.75, 0), (1.5, 2), (2.5, 1), (3.25, 2)),
+             ((.0, 2), (.75, 1), (2, 2), (2.75, 0), (3.5, 1))),
+    'rot': (((.0, 1), (1.5, 3), (2.25, 2), (3.25, 1)),
+            ((.75, 3), (1.75, 2), (2.5, 0), (3.5, 1))),
+    'data': (((.25, 3), (.75, 2), (1.25, 1), (2.0, 2), (3.0, 3), (3.75, 0)),
+             ((.0, 2), (.5, 1), (1.75, 3), (2.5, 2), (3.0, 0), (3.25, 1))),
+    'zero': (((.0, 1), (.75, 3), (1.5, 2), (2.5, 1), (3.25, 0), (3.75, 2)),
+             ((.25, 1), (1.25, 2), (2, 3), (2.75, 2), (3.5, 0))),
+}
+
+
+def synth(note, seconds, timbre, brightness):
+    t = clock(seconds)
+    phase = TAU * midi(note) * t
+    filter_decay = (0.32 + brightness * np.exp(-t / .095))
+    if timbre == 'fm':
+        wave = np.sin(phase + filter_decay * 1.9 * np.sin(phase * 2.01)) + .23 * np.sin(phase * .5)
+    elif timbre == 'metal':
+        wave = .8 * np.sin(phase + filter_decay * 1.55 * np.sin(phase * 1.498)) + .26 * np.sin(phase * 3)
+    else:
+        partials = range(1, min(19, int(14500 / midi(note)) + 1))
+        wave = sum(np.sin(phase * h) * (1 if timbre == 'acid' or h % 2 else .3) /
+                   (h * (1 + (h / (2 + 8 * filter_decay)) ** 3)) for h in partials)
+        wave += .18 * np.sin(phase * .5) + .13 * np.sin(phase * 1.006)
+        if timbre == 'acid':
+            wave += (.10 + filter_decay * .23) * np.sin(phase * 5 + .55 * np.sin(phase))
+    envelope = env(t, .008, max(.055, seconds * .59)) * np.minimum(1, (t[-1] - t) / .025)
+    return np.tanh(wave * (1.14 + brightness * .45)) * envelope
+
+
+def drum_kit(timbre):
+    kick_time = clock(.36)
+    kick_pitch = 49 * kick_time + 2.58 * (1 - np.exp(-kick_time * 38))
+    kick = .94 * np.tanh(1.38 * np.sin(TAU * kick_pitch)) * env(kick_time, .002, .125)
+    kick += .10 * grain(.36, 1240, 6800, .013)
+    clap = combine((0, .34, grain(.11, 970, 7700, .022)),
+                   (.015, .35, grain(.13, 1160, 8100, .041)),
+                   (.030, .61, grain(.22, 1260, 8800, .085)),
+                   (.018, .28, tone(.22, 192, 138, .071, 'drive')))
+    rim = combine((0, .55, tone(.18, 445 if timbre == 'metal' else 780, 305, .061, 'metal')),
+                  (0, .45, grain(.18, 1910, 7150, .043)))
+    closed = grain(.10, 5300, 13500, .032)
+    open_hat = grain(.25, 4300, 14700, .091, .009)
+    return kick, clap, rim, closed, open_hat
+
+
+def master(mix):
+    return .86 * np.tanh(mix * 1.34)
+
+
+def arrange(suite, mode, bars=24):
+    beat = 60 / suite.bpm
+    music = np.zeros((round(bars * 4 * beat * RATE), 2))
+    low = np.zeros_like(music)
+    drums = np.zeros_like(music)
+    pumping = np.zeros_like(music)
+    kick, clap, rim, hat, open_hat = drum_kit(suite.timbre)
+    pump_t = clock(.31 * beat + .055)
+    pump = env(pump_t, .006, .087)
+    pump[-int(.02 * RATE):] *= np.linspace(1, 0, int(.02 * RATE))
+    is_menu, explore, boss = mode == 'menu', mode == 'explore', mode == 'boss'
+    quiet, driving = mode == 'film', not mode in ('film', 'explore')
+
+    for bar in range(bars):
+        phrase, measure = divmod(bar, 8)
+        root, chord = suite.chords[measure if phrase % 2 == 0 else measure // 2 * 2]
+        at = bar * 4 * beat
+        breakbeat = measure == 7 and phrase != 1 and not boss and not quiet
+        drive = driving and not breakbeat
+        if drive:
+            kicks = suite.kick
+        elif breakbeat:
+            kicks = (0, 1.5)
+        elif quiet:
+            kicks = (0,) if measure % 2 == 0 else ()
+        elif suite.timbre == 'metal':
+            kicks = (0, 2.5)
+        else:
+            kicks = (0, 2) if measure % 2 == 0 else (0, 2.75)
+        for step in kicks:
+            place(drums, at + step * beat, kick, .51 if boss else .46 if drive else .11 if quiet else .25)
+            place(pumping, at + step * beat, pump, .63 if drive else .39)
+
+        snares = (1, 3) if drive and suite is not ROT else (2,) if drive else (3,) if explore else ()
+        for step in snares:
+            place(drums, at + step * beat, clap if drive else rim, .22 if drive else .073, -.16, ((beat * .75, .21),))
+        if not quiet:
+            for i, step in enumerate((.5, 1.5, 2.5, 3.5) if drive else (.5, 2.5, 3.75)):
+                sample = open_hat if drive and (step in (.5, 2.5) or phrase == 2) else hat
+                place(drums, at + (step + suite.swing) * beat, sample, .093 if drive else .052, (-1)**i * .27)
+        if drive and (boss or suite.timbre in ('metal', 'fm') or measure in (3, 6)):
+            ornaments = (1.75, 2.75, 3.5, 3.75) if measure in (3, 7) else (.75, 2.75)
+            for i, step in enumerate(ornaments):
+                place(drums, at + (step + suite.swing) * beat, rim if i % 2 else hat, .087, (-1)**i * .57)
+
+        pattern = suite.bassline if drive else (0, 1.5, 2.5, 3.5) if not quiet else (0, 2.5)
+        if boss and measure % 4 == 2:
+            pattern = (0, .75, 1.25, 2, 2.5, 3.25, 3.75)
+        for i, step in enumerate(pattern):
+            offset = 12 if drive and (i == 2 and measure % 2 or i == len(pattern) - 1 and measure in (3, 7)) else 0
+            if boss and measure == 7 and step >= 3:
+                offset = chord[1]
+            length = min(.52 if drive else .84, 4 - step) * beat
+            voice = synth(root + offset, length, suite.timbre, .74 if boss else .53 if drive else .23)
+            place(low, at + step * beat, voice, .35 if drive else .11 if quiet else .20)
+
+        for i, interval in enumerate(chord):
+            note = root + 12 + interval
+            if i == 0:
+                note += 12
+            colour = pad(note, beat * (5.4 if quiet else 4.62), i + 1)
+            place(music, at - beat * .26, colour, .068 if quiet else .049 if drive else .056,
+                  (i - 1.5) * .44, ((beat * .75, .15),))
+
+        # A wider recurring hook opens up on later passes through the phrase.
+        motif = MOTIFS.get(suite.name, (VERSE, ANSWER))[measure % 2]
+        if quiet or explore:
+            motif = motif[1::2] if measure % 4 != 0 else motif[::2]
+        if breakbeat:
+            motif = motif[:3]
+        for i, (step, degree) in enumerate(motif):
+            note = root + 24 + chord[degree] - (12 if degree == 3 else 0)
+            length = beat * (.31 if drive else .65)
+            brightness = .88 if is_menu or boss else .56 if drive else .33
+            lead = synth(note, length, suite.timbre if quiet or explore or phrase % 2 == 0 else 'analog', brightness)
+            pan = (-1)**(measure + i) * (.25 if is_menu else .50)
+            place(music, at + (step + (suite.swing if step % .5 else 0)) * beat,
+                  lead, .19 if is_menu else .16 if boss else .137 if drive else .085, pan,
+                  ((beat * .75, .35), (beat * 1.5, .17), (beat * 2.25, .085)))
+        if driving and measure in (0, 4):
+            chord_length = beat * (1.8 if is_menu else 1.18)
+            for i, interval in enumerate(chord[1:]):
+                voice = synth(root + 24 + interval, chord_length, 'analog', .53)
+                place(music, at + (i * .025 + (.0 if measure == 0 else .5)) * beat, voice,
+                      .075 if boss or is_menu else .05, (i - 1) * .58, ((beat * .75, .29),))
+        if driving and not breakbeat and measure == 7:
+            place(drums, at + 3 * beat, grain(.37, 1500, 10600, .24, .12), .10, .36)
+        if breakbeat:
+            place(drums, at + 2 * beat, grain(1.99 * beat, 420, 8900, 1.2, .60)[::-1],
+                  .12, .29)
+
+    return drums + low * (1 - .40 * pumping) + music * (1 - pumping)
+
+
+def render_music(suites):
+    for suite in suites:
+        modes = ('menu',) if suite is MENU else ('explore', 'combat', 'boss')
+        for mode in modes:
+            if suite is MENU:
+                encode('music-menu', master(arrange(MENU, mode)), '96k')
+                continue
+            path = '-'.join(part for part in ('music', suite.name, mode) if part)
+            encode(path, master(arrange(suite, mode)), '96k')
+
+
+def render_intro():
+    # Matches the logo cut in src/ui/opening.ts, including manual seeks.
+    title_at, end = 46, 55
+    score = np.zeros((round(end * RATE), 2))
+    title_start = title_at * RATE
+    opening = arrange(replace(METRO, bpm=112), 'film')[:title_start]
+    t = clock(title_at)
+    perspective = np.interp(t, [0, 2, 9.0, 18, 29, 34, 37, 41, 44.6, title_at],
+                            [0, .9, .93, .61, .8, .91, .27, .39, .53, 0])
+    score[:title_start] = opening * perspective[:, None]
+    for start in (37.06, 41.5, 43.9):
+        interference = combine((0, .69, grain(.74, 560, 6350, .25, .04)),
+                               (.035, .29, tone(.61, 481, 132, .19, 'fm')))
+        place(score, start, interference, .088, .4, ((.29, .20),))
+    build = grain(1.45, 490, 8910, .53, .028)[::-1] * np.minimum(1, clock(1.45) / .1)
+    place(score, title_at - 1.45, build, .14)
+    title = arrange(MENU, 'menu', bars=8)[:len(score) - title_start].copy()
+    endfade(title, .68)
+    score[title_start:] += title
+    beat = 60 / MENU.bpm
+    for i, (offset, note) in enumerate(((0, 76), (.5, 79), (1.5, 83), (2, 90), (3.5, 83))):
+        voice = synth(note, beat * (1.2 if i in (0, 3) else .62), 'analog', .92)
+        place(score, title_at + offset * beat, voice, .16, (i % 3 - 1) * .38, ((beat * .75, .37),))
+    encode('story-intro', master(score), '96k')
+
+
+def render_epilogues():
+    cues = (
+        ('silence', 94, ((35, MINOR), (38, SUS), (40, MINOR), (35, MINOR)), 'analog', 7, 18, 34, 41),
+        ('open-line', 112, ((43, MINOR), (39, MAJOR), (41, SUS), (43, MINOR)), 'fm', 8, 21, 34, 41),
+        ('boundary', 102, ((40, MINOR), (38, SUS), (36, MAJOR), (40, MINOR)), 'acid', 19, 29, 41, 48),
+    )
+    for name, bpm, chords, timbre, first, cut, credits, end in cues:
+        suite = Suite(name, bpm, chords * 2, (0, 2.5), (.5, 1.75, 2.5, 3.5), timbre)
+        t = clock(end)
+        bed = arrange(suite, 'film')[:len(t)]
+        moving = arrange(suite, 'explore')[:len(t)]
+        lift = np.interp(t, [0, first - 1, first + 2.5, cut - 1, cut + 1, credits + 2, end],
+                         [0, .12, .67, .70, .83, .20, 0])
+        fade = np.interp(t, [0, 1.4, credits, end], [0, 1, .84, 0])
+        mix = (bed * (1 - lift[:, None]) + moving * lift[:, None]) * fade[:, None]
+        encode(f'epilogue-{name}', master(mix), '88k')
 
 
 if __name__ == '__main__':
@@ -710,11 +752,21 @@ if __name__ == '__main__':
     if not selection or 'effects' in selection:
         render_fx()
     if not selection or 'districts' in selection:
-        render_districts()
+        render_districts_ambience()
     if not selection or 'original' in selection:
         for zone in ['safe','tunnel','platform','danger','foundry']:
             encode('amb-'+zone,ambience(zone),'72k')
-        render_music()
-        render_rot()
-        render_data()
-        render_zero()
+        render_rot_ambience()
+        render_data_ambience()
+        render_zero_ambience()
+    if not selection or 'music' in selection:
+        render_music((MENU, METRO, SLUM, IRON, ROT, DATA, ZERO))
+    else:
+        if 'original' in selection:
+            render_music((MENU, METRO, ROT, DATA, ZERO))
+        if 'districts' in selection:
+            render_music((SLUM, IRON))
+    if not selection or 'intro' in selection:
+        render_intro()
+    if not selection or 'epilogues' in selection:
+        render_epilogues()
