@@ -10,18 +10,18 @@ interface Device {
   match: RegExp;
   shape: Shape;
   color: number;
-  sound: Sound;
+  sound?: Sound;
   period: number;
 }
 
 const devices = {
   metro: [
     { match: /vent|duct|fan|filter/, shape: 'motes', color: 0xb7d2c8, sound: 'metro-vent', period: 3.8 },
-    { match: /cable|transform|relay|tube-light|lamp/, shape: 'spark', color: 0x92e3ff, sound: 'metro-contact', period: 6.1 }
+    { match: /cable|transform|relay|tube-light|lamp/, shape: 'spark', color: 0x92e3ff, period: 6.1 }
   ],
   slums: [
     { match: /pipe|vent|duct|slum-heap|slum-radiator|slum-tenement/, shape: 'steam', color: 0xcfb6dc, sound: 'slum-steam', period: 3.2 },
-    { match: /slum-(shop|flat|stall|panel)|sign|tube-light/, shape: 'pulse', color: 0xeb8ac6, sound: 'slum-distant', period: 6.8 }
+    { match: /slum-(shop|flat|stall|panel)|sign|tube-light/, shape: 'pulse', color: 0xeb8ac6, period: 6.8 }
   ],
   iron: [
     { match: /forge|foundry|smelt|iron-(press|arm)|factory-(belt|press|arm|pad)|heater|mill-gears/, shape: 'spark', color: 0xffc28a, sound: 'iron-weld', period: 2.8 },
@@ -105,7 +105,7 @@ export class LivingRoom {
       emitter.next += emitter.period * (light ? 1.6 : 1);
       const visibleShape = light && emitter.shape === 'steam' ? 'motes' : emitter.shape;
       this.emit(emitter.point, visibleShape, emitter.color, emitter.bearing);
-      this.hear(emitter.sound, emitter.point, .96 + .06 * Math.sin(elapsed));
+      if (emitter.sound) this.hear(emitter.sound, emitter.point, .96 + .06 * Math.sin(elapsed));
     }
   }
 }

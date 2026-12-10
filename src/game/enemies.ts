@@ -148,7 +148,7 @@ export class EnemyForce {
     hostileRay: (a: Point, b: Point, width: number) => void;
     ring: (a: Point, tint: number, radius: number) => void;
     muzzle: (point: Point, angle: number, heavy: boolean) => void;
-    sound: (sound: Sound, rate: number, at: Point) => void;
+    sound: (sound: Sound, rate: number, at: Enemy) => void;
   }, private readonly metroPilot = false, private readonly elitePatrol = false) {
     this.encounters = metro.rooms.filter(room => room.kind === 'combat' && !room.safe).sort((a, b) => a.distance - b.distance);
     this.shadows = Array.from({ length: 22 }, () =>

@@ -517,7 +517,7 @@ SUS = (0, 5, 7, 14)
 INDUSTRIAL = (0, 7, 13, 19)
 DIM = (0, 3, 6, 14)
 
-# Phrases stay in phase across exploration, combat and boss arrangements.
+# Each biome has a field arrangement and a faster boss arrangement.
 MENU = Suite('menu', 132, ((40, MINOR), (36, MAJOR), (43, MAJOR), (38, SUS),
                            (40, MINOR), (36, MAJOR), (35, SUS), (38, MAJOR)),
              (0, 1, 2, 3), (.5, 1.5, 2.5, 3.25, 3.75), 'analog')
@@ -542,6 +542,7 @@ DATA = Suite('data', 134, ((39, MINOR), (43, MINOR), (38, MAJOR), (41, MINOR),
 ZERO = Suite('zero', 142, ((37, MINOR), (33, MAJOR), (40, MAJOR), (35, DIM),
                           (37, DIM), (33, MAJOR), (34, MINOR), (36, INDUSTRIAL)),
              (0, .75, 1.5, 2.5, 3.5), (.25, 1.25, 2, 2.75, 3.25, 3.75), 'metal')
+BIOME_SCORES = (METRO, SLUM, IRON, ROT, DATA, ZERO)
 
 VERSE = ((.25, 0), (1.0, 2), (1.75, 1), (2.5, 3), (3.25, 2), (3.75, 1))
 ANSWER = ((.5, 2), (1.25, 1), (2, 0), (2.75, 3), (3.5, 1))
@@ -639,7 +640,7 @@ def arrange(suite, mode, bars=24):
             place(drums, at + step * beat, kick, level)
             place(pumping, at + step * beat, pump, .63 if drive else .39)
 
-        snares = (1, 3) if metro_explore or drive and suite is not ROT else (2,) if drive else (3,) if explore else ()
+        snares = (1, 3) if metro_explore or drive and suite.name != ROT.name else (2,) if drive else (3,) if explore else ()
         for step in snares:
             place(drums, at + step * beat, clap if drive or metro_explore else rim,
                   .22 if drive else .15 if metro_explore else .073, -.16, ((beat * .75, .21),))
@@ -744,15 +745,15 @@ def render_title_ambience():
     encode('amb-title', bed, '64k')
 
 
-def render_music(suites):
+def render_music(suites, modes=('explore', 'boss')):
     for suite in suites:
-        modes = ('menu',) if suite is MENU else ('explore', 'combat', 'boss')
+        if suite is MENU:
+            render_title_theme()
+            continue
         for mode in modes:
-            if suite is MENU:
-                render_title_theme()
-                continue
             path = f'music-{mode}' if suite is METRO else f'music-{suite.name}-{mode}'
-            encode(path, master(arrange(suite, mode)), '96k')
+            arrangement = replace(suite, bpm=suite.bpm + 8) if mode == 'boss' else suite
+            encode(path, master(arrange(arrangement, mode)), '96k')
 
 
 def render_intro():
@@ -813,7 +814,7 @@ if __name__ == '__main__':
         render_data_ambience()
         render_zero_ambience()
     if not selection or 'music' in selection:
-        render_music((MENU, METRO, SLUM, IRON, ROT, DATA, ZERO))
+        render_music((MENU, *BIOME_SCORES))
     else:
         if 'original' in selection:
             render_music((MENU, METRO, ROT, DATA, ZERO))
@@ -821,6 +822,8 @@ if __name__ == '__main__':
             render_music((SLUM, IRON))
         if 'metro' in selection and 'original' not in selection:
             render_music((METRO,))
+        if 'bosses' in selection:
+            render_music(BIOME_SCORES, ('boss',))
     if not selection or 'intro' in selection:
         render_intro()
     if not selection or 'epilogues' in selection:

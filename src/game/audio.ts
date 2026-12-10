@@ -2,7 +2,6 @@ import cues from '../audio/cues.json';
 import effectsUrl from '../audio/effects.mp3';
 import menu from '../audio/music-menu.mp3';
 import explore from '../audio/music-explore.mp3';
-import combat from '../audio/music-combat.mp3';
 import boss from '../audio/music-boss.mp3';
 import safe from '../audio/amb-safe.mp3';
 import tunnel from '../audio/amb-tunnel.mp3';
@@ -11,26 +10,21 @@ import foundry from '../audio/amb-foundry.mp3';
 import danger from '../audio/amb-danger.mp3';
 
 import rotExplore from '../audio/music-rot-explore.mp3';
-import rotCombat from '../audio/music-rot-combat.mp3';
 import rotBoss from '../audio/music-rot-boss.mp3';
 import rotAir from '../audio/amb-rot.mp3';
 
 import dataExplore from '../audio/music-data-explore.mp3';
-import dataCombat from '../audio/music-data-combat.mp3';
 import dataBoss from '../audio/music-data-boss.mp3';
 import dataAir from '../audio/amb-data.mp3';
 
 import zeroExplore from '../audio/music-zero-explore.mp3';
-import zeroCombat from '../audio/music-zero-combat.mp3';
 import zeroBoss from '../audio/music-zero-boss.mp3';
 import zeroAir from '../audio/amb-zero.mp3';
 
 import slumExplore from '../audio/music-slum-explore.mp3';
-import slumCombat from '../audio/music-slum-combat.mp3';
 import slumBoss from '../audio/music-slum-boss.mp3';
 import slumAir from '../audio/amb-slums.mp3';
 import ironExplore from '../audio/music-iron-explore.mp3';
-import ironCombat from '../audio/music-iron-combat.mp3';
 import ironBoss from '../audio/music-iron-boss.mp3';
 import titleStation from '../audio/amb-title.mp3';
 import type { Point } from './world';
@@ -43,9 +37,9 @@ type Bus = 'music' | 'ambience' | 'sfx';
 
 export interface Mix { music: number; ambience: number; sfx: number }
 
-const musicTracks = { menu, explore, combat, boss,
-  'slum-explore': slumExplore, 'slum-combat': slumCombat, 'slum-boss': slumBoss,
-  'iron-explore': ironExplore, 'iron-combat': ironCombat, 'iron-boss': ironBoss, 'rot-explore': rotExplore, 'rot-combat': rotCombat, 'rot-boss': rotBoss, 'data-explore': dataExplore, 'data-combat': dataCombat, 'data-boss': dataBoss, 'zero-explore': zeroExplore, 'zero-combat': zeroCombat, 'zero-boss': zeroBoss };
+const musicTracks = { menu, explore, boss, 'slum-explore': slumExplore, 'slum-boss': slumBoss,
+  'iron-explore': ironExplore, 'iron-boss': ironBoss, 'rot-explore': rotExplore, 'rot-boss': rotBoss,
+  'data-explore': dataExplore, 'data-boss': dataBoss, 'zero-explore': zeroExplore, 'zero-boss': zeroBoss };
 const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'slum-air': slumAir, 'rot-air': rotAir, 'data-air': dataAir, 'zero-air': zeroAir, 'title-station': titleStation };
 export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60 };
 const VOICE_LIMIT = 12;
@@ -77,7 +71,7 @@ export class Audio {
   private ducked = false;
   private cinematic = false;
   private origin?: number;
-  private scoreSuite?: string;
+  private scoreTrack?: Track;
   private listener?: Point;
   private sheltered = false;
   private accentVoice?: AudioBufferSourceNode;
@@ -316,9 +310,7 @@ export class Audio {
       this.crossfade(layer, bus);
       return;
     }
-    if (bus === 'music' && layer.current && musicSuite(layer.current.track) !== musicSuite(track)) {
-      this.crossfade(layer, bus);
-    }
+    if (bus === 'music' && layer.current) this.crossfade(layer, bus);
     if (layer.pending === track) return;
     layer.pending = track;
     void this.load(track, bus).then(buffer => {
@@ -366,16 +358,11 @@ export class Audio {
       source.disconnect();
       if (layer.fading === incoming) layer.fading = undefined;
     };
-    if (music) {
-      const suite = musicSuite(track);
-      if (suite !== this.scoreSuite) { this.origin = start; this.scoreSuite = suite; }
+    if (music && track !== this.scoreTrack) {
+      this.scoreTrack = track;
+      this.origin = start;
     }
     const offset = music ? (start - this.origin!) % buffer.duration : 0;
     source.start(start, offset);
   }
-}
-
-function musicSuite(track: Track) {
-  const separator = track.indexOf('-');
-  return separator !== -1 ? track.slice(0, separator) : track === 'menu' ? 'menu' : 'metro';
 }
