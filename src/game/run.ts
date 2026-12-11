@@ -1528,13 +1528,22 @@ export class Run extends Phaser.Scene implements RunView {
     if (index >= 0) this.activeSlot = index;
   }
 
-  private aiming() {
+  private mouseTarget(): Point | undefined {
     const controls = this.options.controls;
     if (!controls.touch && controls.mouse.moved) {
       const cursor = this.options.mobile.toCanvas(controls.mouse);
-      const p = this.cameras.main.getWorldPoint(cursor.x, cursor.y);
-      return Math.atan2(p.y - this.player.y, p.x - this.player.x);
+      return this.cameras.main.getWorldPoint(cursor.x, cursor.y);
     }
+  }
+
+  private angleToTarget(point: Point) {
+    const dx = point.x - this.player.x;
+    const dy = point.y - this.player.y;
+    return dx || dy ? Math.atan2(dy, dx) : this.aim;
+  }
+
+  private stickAim() {
+    const controls = this.options.controls;
     const stick = controls.right;
     if (controls.touch && Math.hypot(stick.x, stick.y) > .12) {
       const angle = Math.atan2(stick.y, stick.x);
@@ -1659,7 +1668,7 @@ export class Run extends Phaser.Scene implements RunView {
     return this.metroPilot && this.textures.get('metro-pilot-props').has(gun) ? 'metro-pilot-props' : 'gear';
   }
 
-  private shoot(dt: number) {
+  private shoot(dt: number, mouseTarget?: Point) {
     const { controls, audio } = this.options;
     const previousSlot = this.activeSlot;
     if (controls.take('slot1')) this.activeSlot = 0;
@@ -1684,7 +1693,8 @@ export class Run extends Phaser.Scene implements RunView {
       const muzzle = { x: this.player.x + Math.cos(this.aim) * 14, y: this.player.y + Math.sin(this.aim) * 14 };
       const nose = this.force.active.some(target => target.hp > 0 &&
         DISTANCE(muzzle, target) < target.radius + 3 && DISTANCE(this.player, target) < target.radius + 16);
-      const origin = nose || blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
+      const insideBarrel = mouseTarget && DISTANCE(this.player, mouseTarget) < DISTANCE(this.player, muzzle);
+      const origin = insideBarrel || nose || blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
       if (this.combat.fire(gun, gun.id === 'mono' || gun.id === 'bone' ? this.player : origin, this.aim)) {
         this.expedition.shots[gun.id] = (this.expedition.shots[gun.id] ?? 0) + 1;
         this.firedWeapon = gun.id;
@@ -1772,8 +1782,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.fx.light = this.options.view.settings.quality === 'light';
     this.projectiles.showTrails = !this.fx.light && this.fx.level !== 'reduced';
     this.scenery.quality(this.fx.light);
-    this.aim = this.aiming();
+    const mouseTarget = this.mouseTarget();
+    this.aim = mouseTarget ? this.angleToTarget(mouseTarget) : this.stickAim();
     this.movePilot(dt);
+    if (mouseTarget) this.aim = this.angleToTarget(mouseTarget);
     this.enterRoom();
     this.force.prepare(this.player, this.elapsed);
     this.scenery.animateDecor(this.room, this.elapsed, this.fx.strength, this.living, this.fx.flashes);
@@ -1802,7 +1814,7 @@ export class Run extends Phaser.Scene implements RunView {
       if (this.metroPilot) animate(this.pilotEcho, 'diver-body-' + facingOctant(this.aim) + '-idle', this.elapsed, true, true);
       else this.pilotEcho.setRotation(this.aim);
     }
-    this.shoot(dt);
+    this.shoot(dt, mouseTarget);
     for (const [slot, sprite] of this.droneSprites.entries()) {
       const point = this.combat.dronePosition(slot, this.player);
       sprite.setVisible(!!point);
@@ -1860,6 +1872,9 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private drawReticle() {
+    const touch = this.options.controls.touch;
+    this.aimMark.setVisible(touch);
+    if (!touch) return;
     const x = this.player.x + Math.cos(this.aim) * 33;
     const y = this.player.y + Math.sin(this.aim) * 33;
     this.aimMark.clear().lineStyle(1, 0x9feef5, 0.83)

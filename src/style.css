@@ -35,6 +35,9 @@ button:disabled { cursor: progress; opacity: .46; }
 #app:fullscreen { width: 100%; height: 100%; }
 #game { touch-action: none; }
 #game canvas { position: absolute; display: block; image-rendering: pixelated; touch-action: none; }
+#app.in-run:not(.touch) #game canvas {
+  cursor: url('./ui/aim-cursor.svg') 12 12, crosshair;
+}
 #app:not(.in-run) #game { visibility: hidden; }
 #ui { pointer-events: none; }
 

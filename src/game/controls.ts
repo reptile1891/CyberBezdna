@@ -89,6 +89,11 @@ export class Controls {
         this.mouse.x = event.clientX;
         this.mouse.y = event.clientY;
         this.mouse.moved = true;
+        if (this.touch) {
+          this.reset();
+          this.touch = false;
+          this.updateMode();
+        }
         this.mouseDown = true;
       }
     }, true);
