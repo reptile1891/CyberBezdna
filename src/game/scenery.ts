@@ -1,3 +1,5 @@
+import { PassageSigns } from './wayfinding';
+import { SurveyRoute } from './survey-route';
 import { dressErebusTiles, EREBUS_GID, EREBUS_TILES } from './erebus-walls';
 import { slumNight } from './slum-night';
 import type { LivingRoom } from './living-room';
@@ -123,6 +125,9 @@ function displayTile(metro: Metro, tile: Tile, x: number, y: number) {
 
 export class Scenery {
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
+  readonly passages: PassageSigns;
+  private readonly routes = new SurveyRoute();
+  private topologyRevision = 0;
   private readonly surveyed = new Set<number>();
   private readonly ironCover = new Map<number, Phaser.GameObjects.Image>();
   private readonly signs = new Map<number, Phaser.GameObjects.Image>();
@@ -139,6 +144,7 @@ export class Scenery {
   private lightMode = false;
 
   constructor(scene: Phaser.Scene, private readonly metro: Metro, facilities: readonly Facility[], language: GameLanguage, metroPilot = false, trainRoom?: number) {
+    this.passages = new PassageSigns(scene, metro, facilities, language, styleFor);
     if (metroPilot) this.neon = new NeonLighting(scene, metro, language);
     const authored = metroPilot && metro.rooms.some(room => room.architecture);
     const data = metro.tiles.map((row, y) => row.map((tile, x) => {
@@ -344,6 +350,7 @@ export class Scenery {
   }
 
   reveal(room: Room) {
+    this.passages.reveal(room);
     const rx = Math.floor(room.width / 2) + 1;
     const ry = Math.floor(room.height / 2) + 1;
     for (let y = room.y - ry; y <= room.y + ry; y++) {
@@ -352,6 +359,10 @@ export class Scenery {
     for (const item of this.decor.get(room.id) ?? []) item.setVisible(true);
     for (const light of this.lights.get(room.id) ?? []) light.sprite.setVisible(!this.lightMode);
     this.neon?.reveal(room, this.lightMode);
+  }
+
+  routeTo(from: Point, gate: Point) {
+    return this.routes.path(this.metro, this.surveyed, this.topologyRevision, from, gate);
   }
 
   hasSurveyed(point: Point) {
@@ -418,6 +429,7 @@ export class Scenery {
   }
 
   removeCover(x: number, y: number) {
+    this.topologyRevision++;
     const tile = this.layer.getTileAt(x, y);
     const alpha = tile?.alpha ?? .18;
     this.layer.putTileAt(displayTile(this.metro, Tile.Grate, x, y), x, y).alpha = alpha;
@@ -433,6 +445,7 @@ export class Scenery {
   }
 
   openGate(elapsed?: number) {
+    this.topologyRevision++;
     this.openingAt = elapsed;
     for (const { x, y } of this.metro.gate) {
       this.metro.tiles[y][x] = Tile.Panel;

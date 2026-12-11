@@ -1,4 +1,5 @@
 const russian = {
+  'sign-restricted': 'ДОПУСК',
   'sign-entry': 'ШЛЮЗ',
   'sign-depot': 'РЕМОНТНОЕ ДЕПО',
   'sign-station': 'СТАНЦИЯ «ГЛУБИНА»',

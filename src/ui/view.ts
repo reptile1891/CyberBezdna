@@ -70,6 +70,9 @@ export interface RunView {
   checkpoint: () => RunCheckpoint | null;
   metro: Metro;
   player: Point;
+  routeGate?: 'entry' | 'boss';
+  setGateRoute: (gate?: 'entry' | 'boss') => void;
+  gatePath: () => Point[];
   mapPin?: number;
   pinRoom: (id?: number) => void;
   selectedSlot: number;
@@ -1109,7 +1112,7 @@ export class View {
   }
 
   updateMap() {
-    if (this.run) drawMap(this.mini, this.run.metro, this.run.player, false, this.run.serviceRooms, this.run.facilities, this.run.eventSites, this.run.mapPin);
+    if (this.run) drawMap(this.mini, this.run.metro, this.run.player, false, this.run.serviceRooms, this.run.facilities, this.run.eventSites, this.run.mapPin, undefined, this.run.gatePath());
   }
 
   update(hud: Hud) {
@@ -1525,7 +1528,9 @@ export class View {
           <button type="button" class="btn quiet" data-map-zoom="reset">Обзор</button>
           <button type="button" class="btn quiet" data-map-pin aria-pressed="false">Поставить отметку</button>
           <button type="button" class="btn quiet" data-map-clear>Убрать отметку</button>
-        </div><small data-map-status role="status"></small>
+          <button type="button" class="btn quiet" data-route-gate="entry">К эвакуации</button>
+          ${run.metro.boss.discovered ? '<button type="button" class="btn quiet" data-route-gate="boss">К спуску</button>' : ''}
+        </div><small data-route-status role="status"></small><small data-map-status role="status"></small>
         <canvas tabindex="0" width="768" height="470" class="full-map" aria-label="Карта открытых секторов. Стрелки перемещают карту."></canvas>
         <div class="map-legend"><span>■ Зачищено</span><span>□ Угроза</span><span>◇ Реле</span>
           <span>▶ Выход из текущего сектора</span><span>┄ Проход в туман</span><span>↥ Босс и шлюз</span><span>↧ Вход и эвакуация</span>

@@ -100,7 +100,7 @@ export function architectureTile(world: Metro, x: number, y: number, tile: Tile,
   return ARCHITECTURE_GID + 40 * bands[world.biome] + 8 * zone + pattern;
 }
 
-const familySigns: Partial<Record<ArchitectureFamily, SignId>> = {
+export const familySigns: Partial<Record<ArchitectureFamily, SignId>> = {
   platform: 'sign-rail', depot: 'sign-depot', substation: 'sign-power', metroSupply: 'sign-entry',
   alley: 'slum-street', housing: 'slum-housing', market: 'slum-market', bar: 'slum-bar',
   workshop: 'slum-utility', operating: 'slum-surgery', assembly: 'mill-sign-assembly',

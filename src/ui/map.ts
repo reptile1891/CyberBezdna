@@ -35,6 +35,12 @@ function layout(canvas: HTMLCanvasElement) {
   return { cell, position: (x: number, y: number) => [ox + x * cell, oy + y * cell] as const };
 }
 
+function worldPosition(metro: Metro, point: Point, position: ReturnType<typeof layout>['position']) {
+  const start = metro.entry;
+  return position(start.gx + (point.x / TILE - start.x - .5) / SECTOR_W,
+    start.gy + (point.y / TILE - start.y - .5) / SECTOR_H);
+}
+
 function marker(ctx: CanvasRenderingContext2D, shape: string, x: number, y: number, size: number, color: string) {
   ctx.fillStyle = '#09111e';
   ctx.strokeStyle = color;
@@ -86,12 +92,13 @@ export function mapExits(metro: Metro, player: Point) {
 }
 
 export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false,
-  serviceRooms: readonly number[] = [], facilities: readonly Facility[] = [], events: readonly ExpeditionEvent[] = [], pin?: number, view = viewDefault()) {
+  serviceRooms: readonly number[] = [], facilities: readonly Facility[] = [], events: readonly ExpeditionEvent[] = [], pin?: number, view = viewDefault(), path: readonly Point[] = []) {
   const ctx = canvas.getContext('2d')!;
   const width = canvas.width;
   const height = canvas.height;
   const { cell, position } = layout(canvas);
   const rooms = metro.rooms.filter(room => room.discovered);
+  const mapPoint = (p: Point) => worldPosition(metro, p, position);
   const current = currentRoom(metro, player);
   const exits = current ? visibleExits(metro, current) : [];
   ctx.clearRect(0, 0, width, height);
@@ -161,6 +168,24 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
       ctx.lineWidth = 2;
     }
   }
+  if (path.length) {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(...mapPoint(player));
+    for (const point of path) ctx.lineTo(...mapPoint(point));
+    ctx.strokeStyle = '#181a23';
+    ctx.lineWidth = large ? 5 : 2.8;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffdb84';
+    ctx.lineWidth = large ? 2.6 : 1.3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(...mapPoint(path[path.length - 1]), large ? 4 : 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   if (current) {
     const [x, y] = position(current.gx, current.gy);
     const size = large ? 5 : 2;
@@ -181,9 +206,7 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     const [x, y] = position(room.gx, room.gy);
     marker(ctx, 'relay', x, y, large ? 9 : 3.4, room.relay === 'online' ? '#46ff91' : '#ffb629');
   }
-  const start = metro.entry;
-  const [x, y] = position(start.gx + (player.x / TILE - start.x - 0.5) / SECTOR_W,
-    start.gy + (player.y / TILE - start.y - 0.5) / SECTOR_H);
+  const [x, y] = mapPoint(player);
   ctx.fillStyle = '#f2feff';
   ctx.fillRect(x - 2, y - 2, 4, 4);
   ctx.restore();
@@ -195,6 +218,9 @@ interface MapRun {
   serviceRooms: readonly number[];
   facilities: readonly Facility[];
   eventSites: readonly ExpeditionEvent[];
+  routeGate?: 'entry' | 'boss';
+  setGateRoute: (gate?: 'entry' | 'boss') => void;
+  gatePath: () => Point[];
   mapPin?: number;
   pinRoom: (id?: number) => void;
 }
@@ -211,8 +237,16 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
     button.setAttribute('aria-pressed', 'false');
     canvas.classList.remove('pin-mode');
   };
+  const gateButtons = container.querySelectorAll<HTMLButtonElement>('[data-route-gate]');
+  const routeStatus = container.querySelector<HTMLElement>('[data-route-status]')!;
   const paint = () => {
-    drawMap(canvas, run.metro, run.player, true, run.serviceRooms, run.facilities, run.eventSites, run.mapPin, view);
+    const path = run.gatePath();
+    const gateName = run.routeGate === 'entry' ? 'эвакуации' : 'спуска';
+    routeStatus.textContent = !run.routeGate ? 'Выбери шлюз на карте для прокладки пути.' :
+      !path.length ? 'Путь к шлюзу ' + gateName + ' не разведан.' :
+      path.length < 2 ? 'Ты у шлюза ' + gateName + '.' : 'Золотая линия ведёт к шлюзу ' + gateName + '.';
+    for (const control of gateButtons) control.setAttribute('aria-pressed', String(control.dataset.routeGate === run.routeGate));
+    drawMap(canvas, run.metro, run.player, true, run.serviceRooms, run.facilities, run.eventSites, run.mapPin, view, path);
     canvas.dataset.zoom = String(view.zoom);
   };
   const constrain = () => {
@@ -234,15 +268,18 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
     return { x: (event.clientX - bounds.left) * canvas.width / bounds.width,
       y: (event.clientY - bounds.top) * canvas.height / bounds.height };
   };
-  const mark = (p: Point) => {
+  const roomAt = (p: Point) => {
     const { cell, position } = layout(canvas);
     const ox = canvas.width * (1 - view.zoom) / 2 + view.x, oy = canvas.height * (1 - view.zoom) / 2 + view.y;
     const x = (p.x - ox) / view.zoom, y = (p.y - oy) / view.zoom;
-    const room = run.metro.rooms.find(room => {
+    return run.metro.rooms.find(room => {
       if (!room.discovered) return false;
       const [rx, ry] = position(room.gx, room.gy);
       return Math.abs(x - rx) <= cell * room.width / 76 && Math.abs(y - ry) <= cell * room.height / 52;
     });
+  };
+  const mark = (p: Point) => {
+    const room = roomAt(p);
     if (!room) {
       status.textContent = 'Выбери открытый сектор.';
       return;
@@ -253,9 +290,31 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
     updateMini();
     paint();
   };
+  const frameRoute = () => {
+    const path = run.gatePath();
+    if (!path.length || canvas.clientWidth >= 500) return;
+    const { position, cell } = layout(canvas);
+    const points = path.map(p => worldPosition(run.metro, p, position));
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+    view.zoom = Math.max(1, Math.min(3.2, canvas.width / (right - left + cell), canvas.height / (bottom - top + cell)));
+    view.x = (canvas.width - left - right) * view.zoom / 2;
+    view.y = (canvas.height - top - bottom) * view.zoom / 2;
+    constrain();
+  };
+  const toggleRoute = (gate: 'entry' | 'boss') => {
+    resetPinMode();
+    run.setGateRoute(run.routeGate === gate ? undefined : gate);
+    frameRoute();
+    updateMini();
+    paint();
+  };
+  for (const control of gateButtons) control.addEventListener('click', () =>
+    toggleRoute(control.dataset.routeGate === 'entry' ? 'entry' : 'boss'));
+  let contact: Point = { x: 0, y: 0 };
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0 || pointers.size >= 2) return;
-    if (!pointers.size) dragged = false;
+    if (!pointers.size) { dragged = false; contact = { x: event.clientX, y: event.clientY }; }
     else dragged = true;
     pointers.set(event.pointerId, position(event));
     canvas.setPointerCapture(event.pointerId);
@@ -265,7 +324,7 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
     if (!before) return;
     const current = position(event);
     const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
-    if (Math.hypot(current.x - before.x, current.y - before.y) > 2) dragged = true;
+    if (Math.hypot(event.clientX - contact.x, event.clientY - contact.y) > 4) dragged = true;
     if (other) {
       const was = Math.hypot(before.x - other.x, before.y - other.y);
       if (was > 3) zoom(Math.hypot(current.x - other.x, current.y - other.y) / was,
@@ -281,7 +340,13 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
     canvas.addEventListener(name, raw => {
       const event = raw as PointerEvent;
       if (!pointers.delete(event.pointerId)) return;
-      if (name === 'pointerup' && pinMode && !dragged) mark(position(event));
+      if (name !== 'pointerup' || dragged) return;
+      const p = position(event);
+      if (pinMode) mark(p);
+      else {
+        const room = roomAt(p);
+        if (room?.kind === 'entry' || room?.kind === 'boss') toggleRoute(room.kind);
+      }
     });
   }
   canvas.addEventListener('wheel', event => {
@@ -330,5 +395,6 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
   });
   const pinned = run.metro.rooms.find(room => room.id === run.mapPin && room.discovered);
   if (pinned) status.textContent = 'Отметка · ' + pinned.name;
+  frameRoute();
   paint();
 }

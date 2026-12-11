@@ -1,3 +1,4 @@
+import { paintAccess } from './wayfinding';
 import { reloadCue, reloadPose, weaponFeel } from './weapon-feel';
 import { BattleTraces } from './battle-traces';
 import { LivingRoom } from './living-room';
@@ -82,6 +83,7 @@ const ready = (time: number, when: number, cooldown: number) =>
 export class Run extends Phaser.Scene implements RunView {
   expeditionId = '';
   mapPin?: number;
+  routeGate?: 'entry' | 'boss';
   expedition!: ExpeditionProgress;
   private get dive() { return this.expedition.plan.mode === 'dive'; }
   private get condition() { return this.expedition.plan.condition; }
@@ -175,6 +177,7 @@ export class Run extends Phaser.Scene implements RunView {
   init(options: RunOptions) {
     this.options = options;
     this.mapPin = options.checkpoint?.mapPin;
+    this.routeGate = options.checkpoint?.routeGate;
     this.expeditionId = options.checkpoint?.id ?? options.carry?.id ?? crypto.randomUUID?.() ??
       (Date.now().toString(36) + '-' + options.seed.toString(36) + '-' + Math.random().toString(36).slice(2));
     this.expedition = options.checkpoint?.expedition ?? options.carry?.expedition ?? expeditionProgress(options.plan ?? campaign);
@@ -590,7 +593,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.sampleExpedition();
     return {
       format: 1, balance: 1, expedition: { ...this.expedition, bosses: [...this.expedition.bosses], shots: { ...this.expedition.shots } }, id: this.expeditionId, seed: this.options.seed, biome: this.metro.biome, station: this.station, architecture: this.architecture, player: { ...this.player },
-      roomId: this.room.id, mapPin: this.mapPin, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
+      roomId: this.room.id, mapPin: this.mapPin, routeGate: this.routeGate, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
       facilities: copyFacilities(this.facilities), events: copyEvents(this.eventSites), elapsed: this.elapsed, credits: this.credits, cores: this.cores,
       kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, abilityDuration: this.abilityDuration,
       dashAt: this.dashAt, dashDuration: this.dashDuration, dashEnd: this.dashEnd,
@@ -760,7 +763,10 @@ export class Run extends Phaser.Scene implements RunView {
     }
     const frame = eventSprite ?? (kind === 'exit' ? 'gate' : kind);
     const sprite = this.add.image(point.x, point.y, 'props', frame).setDepth(6);
-    const item = { ...point, kind, room, weapon, sprite, frame, used: false, travel: 0 };
+    const item: Loot = { ...point, kind, room, weapon, sprite, frame, used: false, travel: 0 };
+    if (kind === 'relay' || kind === 'exit') {
+      item.accessPanel = this.add.graphics().setPosition(point.x, point.y + 5).setDepth(6.5);
+    }
     this.loot.push(item);
     const icon = kind === 'exit' || kind === 'evac' || kind === 'gate' ? 'route' : kind;
     this.markers.set(item, this.add.image(point.x, point.y - 20, 'rot-props', 'mark-' + icon).setDepth(15).setVisible(false));
@@ -801,6 +807,10 @@ export class Run extends Phaser.Scene implements RunView {
         (!item.room || item.room.discovered);
       const enabled = item.kind === 'exit' ? this.exitReady : !item.room || item.room.cleared;
       item.sprite.setVisible(visible).setAlpha(enabled && (isOpening || item.kind !== 'event' || !item.used) ? 1 : 0.42);
+      if (item.accessPanel) {
+        item.accessPanel.setVisible(visible);
+        if (visible) paintAccess(item.accessPanel, this.metro.relays, item.kind === 'exit', !this.bossDown);
+      }
       if (visible && this.metro.biome === 'slums') item.sprite.setTint(this.scenery.tintAt(item));
     }
   }
@@ -935,7 +945,7 @@ export class Run extends Phaser.Scene implements RunView {
           this.story('airlock', false);
           this.options.view.openFinale(id => this.finish('victory', id));
         }
-      } else this.options.view.notice(this.bossDown ? 'Активируй оба реле доступа' : 'Отключи ' + enemies[biomes[this.metro.biome].boss].name);
+      } else this.options.view.notice(this.gateStatus());
     } else if (!loot.room?.cleared) {
       this.options.view.notice('Устрани угрозу в секторе');
     } else if (loot.kind === 'event') {
@@ -1596,6 +1606,18 @@ export class Run extends Phaser.Scene implements RunView {
   get implants() { return this.combat.augments; }
   get cyber() { return this.combat.profile; }
   implantPreview(id?: ImplantId, calibrate = false) { return this.combat.preview(id, calibrate); }
+  setGateRoute(gate?: 'entry' | 'boss') {
+    if (gate && !this.metro[gate].discovered) return;
+    this.routeGate = gate;
+    this.options.view.saveActive();
+  }
+
+  gatePath(): Point[] {
+    if (!this.routeGate || !this.metro[this.routeGate].discovered) return [];
+    const gate = this.loot.find(item => item.kind === (this.routeGate === 'entry' ? 'evac' : 'exit'));
+    return gate ? this.scenery.routeTo(this.player, gate) : [];
+  }
+
   pinRoom(id?: number) {
     if (id !== undefined && !this.metro.rooms.some(room => room.id === id && room.discovered)) return;
     this.mapPin = id;
@@ -1829,6 +1851,10 @@ export class Run extends Phaser.Scene implements RunView {
     const bossFight = !!boss && (!!boss.lastContact || this.inCombatView(boss, boss.radius));
     const engaged = !safe && this.force.active.some(enemy => enemy.hp > 0 && enemy.state !== 'idle' &&
       DISTANCE(enemy, this.player) < 225 && canSee(this.metro, enemy, this.player));
+    if (inside && !engaged && !bossFight && !this.projectiles.hasHostile && this.elapsed >= this.battleUntil) {
+      this.scenery.passages.listen(this.room, this.player, this.elapsed,
+        (cue, point) => this.options.audio.at(cue, point, .9, true));
+    }
     if (engaged) this.battleUntil = this.elapsed + 6.4;
     const technical = TECHNICAL_STYLES.includes(this.room.style) || this.room.kind === 'secret';
     const biome = this.metro.biome;
@@ -1971,14 +1997,22 @@ export class Run extends Phaser.Scene implements RunView {
       .lineBetween(x, y - 5, x, y - 2).lineBetween(x, y + 2, x, y + 5);
   }
 
+  private gateStatus() {
+    const count = this.relaysOnline;
+    const power = count === 2 ? 'Оба реле в сети.' : count === 1 ? 'В сети одно реле. Включи второе.' : 'Включи два реле доступа.';
+    const security = this.bossDown ? 'Охрана снята.' : 'Блокировку держит ' + enemies[biomes[this.metro.biome].boss].name + '.';
+    return power + ' ' + security;
+  }
+
   private interactionPrompt(): { label: string; ready: boolean; detail: string; terminal?: Hud['interactionTerminal'] } {
     const terminal = this.environmentTerminal;
     const label = this.interactionLabel();
     const item = this.nearby;
     if (item?.gun) return { label, ready: true, detail: 'Можно обменять до выхода из комнаты. Патроны в магазине: ' + item.gun.rounds };
+    if (item?.kind === 'exit') return { label, ready: this.exitReady, detail: this.gateStatus(), terminal: 'relay' };
     if (item?.kind === 'relay') {
       return { label, ready: !!item.room?.cleared, terminal: 'relay',
-        detail: item.room?.cleared ? 'Бесплатно. Даёт ядро, 20 кредитов и часть доступа к выходу. Поднимет угрозу.' :
+        detail: item.room?.cleared ? 'Зажжёт такую же лампу на шлюзе спуска. Ядро и 20 кредитов. Угроза вырастет.' :
           'Зачисти сектор, чтобы включить реле.' };
     }
     if (item?.kind === 'service') {
@@ -2006,7 +2040,7 @@ export class Run extends Phaser.Scene implements RunView {
     }
     const relay = this.loot.find(loot => loot.kind === 'relay' && loot.used && loot.room === this.room &&
       DISTANCE(this.player, loot) <= 31 && canSee(this.metro, this.player, loot));
-    return { label: relay ? 'Реле доступа · в сети' : '', ready: false, detail: '', terminal: relay ? 'relay' : undefined };
+    return { label: relay ? 'Реле доступа · в сети' : '', ready: false, detail: relay ? this.gateStatus() : '', terminal: relay ? 'relay' : undefined };
   }
 
   private syncHud() {
