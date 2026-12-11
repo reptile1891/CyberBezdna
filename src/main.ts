@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import './style.css';
 import './ui/title-menu.css';
+import './ui/terminal.css';
 import { preloadArt, usePixelFiltering } from './game/art';
 import { Audio } from './game/audio';
 import { Controls } from './game/controls';

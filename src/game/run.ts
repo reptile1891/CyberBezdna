@@ -36,7 +36,7 @@ import { blocked, canSee, move } from './motion';
 import { Scenery } from './scenery';
 import { center, generateMetro, inRoom, randomFrom, solid, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
-import type { RunView, View } from '../ui/view';
+import type { Hud, RunView, View } from '../ui/view';
 import type { RunCheckpoint, RunOutcome } from './checkpoint';
 import { WeaponEffects } from './weapon-effects';
 import { Security } from './security';
@@ -1866,19 +1866,19 @@ export class Run extends Phaser.Scene implements RunView {
       .lineBetween(x, y - 5, x, y - 2).lineBetween(x, y + 2, x, y + 5);
   }
 
-  private interactionPrompt() {
+  private interactionPrompt(): { label: string; ready: boolean; detail: string; terminal?: Hud['interactionTerminal'] } {
     const terminal = this.environmentTerminal;
     const label = this.interactionLabel();
     const item = this.nearby;
     if (item?.kind === 'relay') {
-      return { label, ready: !!item.room?.cleared,
+      return { label, ready: !!item.room?.cleared, terminal: 'relay',
         detail: item.room?.cleared ? 'Бесплатно. Даёт ядро, 20 кредитов и часть доступа к выходу. Поднимет угрозу.' :
           'Зачисти сектор, чтобы включить реле.' };
     }
     if (item?.kind === 'service') {
       const offline = this.condition === 'blackout' && item.room !== this.metro.entry && this.elapsed % 20 < 10;
       return { label: offline ? 'Сервис обесточен · ' + Math.ceil(10 - this.elapsed % 20) + ' с' : label,
-        ready: !!item.room?.cleared && !offline,
+        ready: !!item.room?.cleared && !offline, terminal: 'service',
         detail: 'Лечение ' + supplies.heal.cost + ' кр. · Снижение угрозы ' + supplies.jam.cost + ' кр.' };
     }
     if (item?.kind === 'event' && item.room?.cleared) {
@@ -1894,13 +1894,13 @@ export class Run extends Phaser.Scene implements RunView {
         (terminal.kind === 'network' || terminal.kind === 'anomalies') ? terminalDurations[terminal.kind] : 0;
       const title = terminal.guide.name + ' · ';
       return { label: title + (terminal.ready ? terminal.guide.action : terminal.guide.state),
-        ready: terminal.ready,
+        ready: terminal.ready, terminal: 'control',
         detail: terminal.ready ? terminal.guide.detail + (duration ? ' На ' + duration + ' с. ' : ' До конца экспедиции в этом секторе. ') +
           'Бесплатно.' : terminal.remaining ? 'Осталось ' + terminal.remaining + ' с.' : 'Уже использован в этой экспедиции.' };
     }
     const relay = this.loot.find(loot => loot.kind === 'relay' && loot.used && loot.room === this.room &&
       DISTANCE(this.player, loot) <= 31 && canSee(this.metro, this.player, loot));
-    return { label: relay ? 'Реле доступа · в сети' : '', ready: false, detail: '' };
+    return { label: relay ? 'Реле доступа · в сети' : '', ready: false, detail: '', terminal: relay ? 'relay' : undefined };
   }
 
   private syncHud() {
@@ -1926,7 +1926,7 @@ export class Run extends Phaser.Scene implements RunView {
       dash: ready(this.elapsed, this.dashAt, this.dashDuration), ability: ready(this.elapsed, this.abilityAt, this.abilityDuration),
       cyber: this.combat.profile, armor: this.combat.armor, heat: Math.floor(this.combat.heat),
       credits: this.credits, cores: this.cores, room: this.room.name, interaction: interaction.label,
-      interactionDetail: interaction.detail, interactionReady: interaction.ready,
+      interactionDetail: interaction.detail, interactionReady: interaction.ready, interactionTerminal: interaction.terminal,
       terminalTimer: terminal?.remaining ? terminal.guide.state + ' · ' + terminal.remaining + ' с' : '',
       boss: boss ? Math.round(boss.hp * 100 / enemies[boss.kind].hp) : -1,
       bossPhase: boss && boss.kind !== 'warden' ? boss.phase + 1 : 0,

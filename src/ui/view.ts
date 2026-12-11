@@ -57,7 +57,7 @@ import { gearIcon, gearStyle } from './gear-art';
 export interface Hud {
   hp: number; maxHp: number; pouch: Pouch; weapon: WeaponId; ammo: number; magazine: number; reload: boolean; reloadPhase: number; effects: string;
   dash: number; ability: number; cyber: CyberProfile; armor: number; heat: number; credits: number; cores: number; room: string; progress: string;
-  objective: string; interaction: string; interactionDetail: string; interactionReady: boolean; terminalTimer: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
+  objective: string; interaction: string; interactionDetail: string; interactionReady: boolean; interactionTerminal?: 'service' | 'relay' | 'control'; terminalTimer: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
 export type Panel = 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
@@ -94,6 +94,11 @@ const threatNames = ['Тихо', 'Поиск', 'Тревога', 'Блокиро
 
 const arrow = '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" aria-hidden="true"><path d="M1 7h18m-6-5 6 5-6 5" stroke="currentColor" stroke-width="1.5"/></svg>';
 const button = (label: string, id: string, className = '') => '<button class="btn ' + className + '" data-action="' + id + '">' + label + '</button>';
+const terminalScreen = (tube: 'service' | 'field', channel: string, content: string) => `
+  <div class="terminal-screen" data-tube="${tube}">
+    <header class="terminal-masthead"><span>${channel}</span><span class="terminal-online">${tube === 'service' ? 'В СЕТИ' : 'АКТИВЕН'}</span></header>
+    ${content}
+  </div>`;
 const timeString = (seconds: number) =>
   String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 
@@ -1173,6 +1178,11 @@ export class View {
       this.fields['interaction-block'].querySelector('kbd')!.hidden = !hud.interactionReady;
       this.root.querySelector<HTMLElement>('[data-touch-command="interact"]')!.hidden = !hud.interactionReady;
     }
+    if (!old || old.interactionTerminal !== hud.interactionTerminal) {
+      const prompt = this.fields['interaction-block'];
+      if (hud.interactionTerminal) prompt.dataset.terminal = hud.interactionTerminal;
+      else delete prompt.dataset.terminal;
+    }
     set('interaction-detail', hud.interactionDetail);
     this.fields['interaction-detail'].hidden = !hud.interactionDetail;
     set('terminal-timer', hud.terminalTimer);
@@ -1203,13 +1213,15 @@ export class View {
     const { credits, hp, maxHp, healAmount, threat } = status();
     const available = { heal: hp < maxHp, jam: threat > 0 };
     const services: SupplyService[] = ['heal', 'jam'];
-    this.open('service', `
-      <div class="shelter-header">
-        <h2>Сервисный терминал</h2>
-        <div class="shelter-balance">КРЕДИТЫ <strong>${credits}</strong></div>
-      </div>
+    this.open('service', terminalScreen('service', 'ПОЛЕВАЯ СЕТЬ ЭРЕБУСА', `
+      <h2>Сервисный терминал</h2>
+      <dl class="terminal-readouts">
+        <div><dt>Кредиты</dt><dd>${credits}</dd></div>
+        <div><dt>Здоровье</dt><dd>${hp} / ${maxHp}</dd></div>
+        <div><dt>Угроза</dt><dd>${threat}%</dd></div>
+      </dl>
       ${threat > 0 ? this.tipsMarkup('threatControl') : ''}
-      ${receipt ? '<p role="status">' + receipt + '</p>' : ''}
+      ${receipt ? '<p class="terminal-receipt" role="status">' + receipt + '</p>' : ''}
       <div class="service-list">
         ${services.map(id => {
           const service = supplies[id];
@@ -1220,8 +1232,8 @@ export class View {
           </article>`;
         }).join('')}
       </div>
-      ${button('Вернуться в метро', 'close', 'quiet')}
-    `);
+      ${button('Отключиться', 'close', 'quiet')}
+    `));
     for (const id of services) {
       this.modal.querySelector('[data-service="' + id + '"]')!.addEventListener('click', () => {
         if (this.panel !== 'service') return;
@@ -1298,13 +1310,14 @@ export class View {
     healing: (amount: number) => number, hasSecurity: boolean) {
     if (!this.run || this.panel) return;
     const run = this.run;
-    this.open('expedition-event', `
+    const content = `
       <h2>${definition.title}</h2>
       <p class="event-prompt">${definition.prompt}</p>
       ${eventOptions(definition, { run, canPay, healing, hasSecurity })}
       <div class="event-footer">${button('Уйти', 'close', 'quiet')}
         ${definition.choices.length > 1 ? '<span>Можно выполнить одно действие.</span>' : ''}</div>
-    `);
+    `;
+    this.open('expedition-event', definition.sprite === 'terminal' ? terminalScreen('field', 'ЛОКАЛЬНЫЙ СЕАНС', content) : content);
     for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-event-choice]')) {
       option.addEventListener('click', () => {
         if (this.panel !== 'expedition-event') return;
