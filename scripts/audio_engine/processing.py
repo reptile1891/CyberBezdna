@@ -37,7 +37,7 @@ def process(signal, settings, beat):
     return signal
 
 
-def master(signal, threshold=.65, ratio=2):
+def master(signal, threshold=.65, ratio=2, gain_db=0):
     # Stereo-linked block envelope with circular attack/release smoothing.
     block = 256
     padding = (-len(signal)) % block
@@ -60,5 +60,5 @@ def master(signal, threshold=.65, ratio=2):
     ramp = np.sin(np.linspace(0, np.pi / 2, edge)) ** 2
     signal[:edge] *= ramp[:, None]
     signal[-edge:] *= ramp[::-1, None]
-    signal *= 10 ** (-2 / 20) / max(np.max(np.abs(signal)), 1e-8)
+    signal *= 10 ** ((-2 + gain_db) / 20) / max(np.max(np.abs(signal)), 1e-8)
     return signal

@@ -69,12 +69,6 @@ interface RunOptions {
   mobile: MobileDisplay;
 }
 
-const biomeScore = {
-  metro: ['explore', 'boss'], slums: ['slum-explore', 'slum-boss'],
-  iron: ['iron-explore', 'iron-boss'], rot: ['rot-explore', 'rot-boss'],
-  data: ['data-explore', 'data-boss'], zero: ['zero-explore', 'zero-boss']
-} satisfies Record<BiomeId, [Music, Music]>;
-
 const DASH_TIME = 0.20;
 const DEATH_ANIMATION = 0.65;
 const MAX_HEALTH = 100;
@@ -1742,7 +1736,8 @@ export class Run extends Phaser.Scene implements RunView {
       biome === 'rot' ? 'rot-air' : biome === 'iron' ? 'foundry' : biome === 'slums' ? 'slum-air' :
       !inside || technical ? 'tunnel' : bossFight ? 'danger' : 'platform';
     const sheltered = safe && inside && (biome !== 'metro' || this.room.kind !== 'entry');
-    this.options.audio.scene(biomeScore[biome][bossFight ? 1 : 0], ambience, sheltered);
+    const score: Music = bossFight ? (biome === 'zero' ? 'final-boss' : 'boss') : biome;
+    this.options.audio.scene(score, ambience, sheltered);
   }
 
   private inCombatView(point: Point, radius = 0) {

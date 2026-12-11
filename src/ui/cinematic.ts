@@ -60,6 +60,7 @@ export function showCinematic(root: HTMLElement, settings: Settings, film: Seque
   const progress = view.querySelector<HTMLProgressElement>('progress')!;
   const media = new window.Audio(film.score);
   media.volume = settings.music * .8;
+  media.muted = settings.music === 0;
   media.preload = 'auto';
   view.append(media);
   const listeners = new AbortController();

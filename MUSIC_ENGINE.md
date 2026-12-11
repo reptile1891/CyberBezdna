@@ -39,4 +39,29 @@ python scripts/music-engine.py scripts/scores/main-menu.json scripts/scores/dead
 - `dead-transit.mp3` — Dead Transit, 142 BPM, ми минор, 2:15.
 - `neon-slums.mp3` — Neon Slums / Night Circuit, 136 BPM, ре-диез минор, 2:21.
 
-У каждой композиции 80 тактов и семь секций с вариациями гармонии, мелодии, контрмелодией и переходами. Новую версию сначала прослушай отдельно. Проверь декодирование, длительность, true peak, стык петли и моносовместимость. Для измерения громкости подходит `ffmpeg -i FILE.mp3 -af ebur128=peak=true -f null -`. Принятую игровую музыку заменяй только после указания владельца, сохраняя прежний файл в архиве.
+У каждой композиции 80 тактов и семь секций с вариациями гармонии, мелодии, контрмелодией и переходами. Новую версию сначала прослушай отдельно. Проверь декодирование, длительность, true peak, стык петли и моносовместимость. Для измерения громкости подходит `ffmpeg -i FILE.mp3 -af ebur128=peak=true -f null -`. Принятую игровую музыку заменяй после согласования владельцем. Предыдущие версии сохраняются в Git.
+
+## Саундтрек 0.9.30
+
+Штатные музыкальные темы можно прослушать и скачать на [странице саундтрека](https://reptile1891.github.io/CyberBezdna/music/). Три принятых MP3 из `docs/music/audio-engine/` используются в меню, метро и трущобах. Остальные семь тем лежат в `src/audio/soundtrack/`.
+
+```sh
+python scripts/music-engine.py --output-dir src/audio/soundtrack scripts/scores/{iron-depths,green-rot,data-necropolis,zero-level,bosses,final-boss,epilogue}.json
+```
+
+| Сцена | Аранжировка | Темп | Размер |
+| --- | --- | ---: | ---: |
+| Главное меню | `main-menu.json` · Afterimage | 128 BPM | 80 тактов |
+| Мёртвое метро | `dead-transit.json` · Dead Transit | 142 BPM | 80 тактов |
+| Неоновые трущобы | `neon-slums.json` · Night Circuit | 136 BPM | 80 тактов |
+| Железные недра | `iron-depths.json` · The Foundry | 150 BPM | 80 тактов |
+| Зелёная гниль | `green-rot.json` · Spore Memory | 138 BPM | 80 тактов |
+| Некрополь данных | `data-necropolis.json` · Cold Archive | 145 BPM | 80 тактов |
+| Нулевой уровень | `zero-level.json` · Event Horizon | 148 BPM | 80 тактов |
+| Боссы районов | `bosses.json` · Breach Protocol | 156 BPM | 80 тактов |
+| НУЛЬ | `final-boss.json` · The Last Signal | 160 BPM | 88 тактов |
+| Эпилог | `epilogue.json` · After the Descent | 85 BPM | 48 тактов |
+
+Лейтмотив движется на малую терцию и тон вверх, затем возвращается теми же шагами. Его исходная фраза находится в `main-menu.json` (`lead0`), вариации — в `zero-level.json` (`theme4`), `final-boss.json` (`theme4`) и `epilogue.json` (`theme0`). Эпилоги используют начало полной композиции и существующий монтаж трёх концовок. Музыкальные петли в бою сглаживаются при экспорте и воспроизводятся через Web Audio. `master.gain_db` задаёт постоянную поправку уровня при экспорте.
+
+Перед публикацией сравни интегральную громкость треков и истинные пики по итоговым MP3. Страница `music/index.html` ссылается на те же ассеты, что и игра. Предыдущий саундтрек доступен в [истории Git](https://github.com/reptile1891/CyberBezdna/tree/e007dbb0464acff20061404a737fc5e70ca8351c/src/audio).

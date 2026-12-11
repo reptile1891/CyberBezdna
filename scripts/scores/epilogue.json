@@ -1,0 +1,489 @@
+{
+  "title": "Epilogue — After the Descent",
+  "bpm": 85,
+  "tonic": 42,
+  "key": "F# minor",
+  "seed": 93185,
+  "chords": {
+    "i": {
+      "root": 0,
+      "voicing": [24, 27, 31, 38],
+      "arp": [24, 31, 38, 39, 43, 48]
+    },
+    "III": {
+      "root": 3,
+      "voicing": [22, 27, 31, 38],
+      "arp": [27, 31, 34, 38, 43]
+    },
+    "iv": {
+      "root": 5,
+      "voicing": [24, 29, 32, 39],
+      "arp": [24, 29, 36, 39, 44]
+    },
+    "V": {
+      "root": -5,
+      "voicing": [23, 26, 30, 35],
+      "arp": [23, 30, 35, 39, 42]
+    },
+    "VI": {
+      "root": -4,
+      "voicing": [24, 27, 32, 36],
+      "arp": [20, 27, 32, 36, 39, 43]
+    },
+    "VII": {
+      "root": -2,
+      "voicing": [22, 26, 29, 36],
+      "arp": [22, 29, 34, 38, 41]
+    },
+    "I": {
+      "root": 0,
+      "voicing": [24, 28, 31, 38],
+      "arp": [24, 31, 38, 40, 43, 48]
+    }
+  },
+  "patterns": {
+    "rest": [],
+    "pad": [
+      [0, 0, 3.98, 0.83]
+    ],
+    "pedal": [
+      [0, 0, 3.5, 0.8]
+    ],
+    "night-air": [
+      [0, 12, 2.4, 0.65],
+      [3, 26, 0.69, 0.36]
+    ],
+    "theme0": [
+      [0, 19, 0.88, 1],
+      [0.85, 22, 0.64, 0.86],
+      [1.65, 24, 1.14, 0.86],
+      [3, 22, 0.56, 0.86],
+      [3.65, 19, 0.35, 0.86]
+    ],
+    "echo0": [
+      [0.25, 7, 0.88, 0.72],
+      [1.1, 10, 0.64, 0.72],
+      [1.9, 12, 1.14, 0.72]
+    ],
+    "theme1": [
+      [0, 20, 1.15, 1],
+      [1.5, 15, 0.53, 0.86],
+      [2.5, 12, 1.39, 0.86]
+    ],
+    "echo1": [
+      [0.25, 8, 1.15, 0.72],
+      [1.75, 3, 0.53, 0.72],
+      [2.75, 0, 1.39, 0.72]
+    ],
+    "theme2": [
+      [0, 17, 0.67, 1],
+      [1, 24, 0.6, 0.86],
+      [2, 29, 1.83, 0.86]
+    ],
+    "echo2": [
+      [0.25, 5, 0.67, 0.72],
+      [1.25, 12, 0.6, 0.72],
+      [2.25, 17, 1.83, 0.72]
+    ],
+    "theme3": [
+      [0, 27, 1.2, 1],
+      [1.65, 23, 0.54, 0.86],
+      [2.5, 18, 1.38, 0.86]
+    ],
+    "theme4": [
+      [0, 24, 0.69, 1],
+      [1, 28, 0.5, 0.86],
+      [1.75, 31, 1.17, 0.86],
+      [3.25, 28, 0.63, 0.86]
+    ],
+    "theme5": [
+      [0, 27, 1.1, 1],
+      [1.5, 31, 0.66, 0.86],
+      [2.5, 34, 1.44, 0.86]
+    ],
+    "theme6": [
+      [0.3, 32, 0.66, 1],
+      [1.3, 36, 0.78, 0.86],
+      [2.5, 39, 1.42, 0.86]
+    ],
+    "theme7": [
+      [0, 38, 0.75, 1],
+      [1, 35, 0.69, 0.86],
+      [2.25, 30, 1.62, 0.86]
+    ],
+    "bass0": [
+      [0, 0, 2.65, 1],
+      [3, 7, 0.74, 0.8700000000000001]
+    ],
+    "bass1": [
+      [0, 0, 1.21, 1],
+      [1.5, 7, 0.56, 0.8700000000000001],
+      [2.25, 0, 1.45, 0.9400000000000001]
+    ],
+    "bass2": [
+      [0, 0, 3.55, 1]
+    ],
+    "arp0": [
+      [0.0, 0, 0.43125, 0.85],
+      [1.0, 2, 0.43125, 0.62],
+      [1.5, 1, 0.43125, 0.85],
+      [2.0, 4, 0.43125, 0.62],
+      [3.0, 3, 0.43125, 0.85]
+    ],
+    "arp1": [
+      [0.0, 0, 0.43125, 0.85],
+      [0.5, 1, 0.43125, 0.62],
+      [1.0, 3, 0.43125, 0.62],
+      [2.0, 4, 0.43125, 0.62],
+      [2.5, 3, 0.43125, 0.62],
+      [3.0, 1, 0.43125, 0.85],
+      [3.5, 2, 0.43125, 0.62]
+    ],
+    "arp2": [
+      [0.0, 0, 0.5750000000000001, 0.85],
+      [0.6667, 2, 0.5750000000000001, 0.62],
+      [1.3333, 3, 0.5750000000000001, 0.62],
+      [2.0, 4, 0.5750000000000001, 0.85],
+      [2.6667, 2, 0.5750000000000001, 0.62],
+      [3.3333, 3, 0.5750000000000001, 0.62]
+    ],
+    "beat0": [
+      [0, "kick", 0.1, 1],
+      [0.5, "hat", 0.1, 0.55],
+      [1.5, "hat", 0.1, 0.35],
+      [2, "snare", 0.1, 0.83],
+      [2.5, "hat", 0.1, 0.55],
+      [2.5, "kick", 0.1, 0.86],
+      [3.5, "hat", 0.1, 0.35]
+    ],
+    "beat1": [
+      [0, "kick", 0.1, 1],
+      [0.5, "hat", 0.1, 0.55],
+      [1, "snare", 0.1, 0.83],
+      [1.5, "hat", 0.1, 0.35],
+      [2, "kick", 0.1, 0.86],
+      [2.5, "hat", 0.1, 0.55],
+      [3, "snare", 0.1, 1],
+      [3.25, "hat", 0.1, 0.35],
+      [3.5, "kick", 0.1, 0.86],
+      [3.5, "open", 0.1, 0.52]
+    ],
+    "beat2": [
+      [0, "kick", 0.1, 1],
+      [0.5, "hat", 0.1, 0.55],
+      [1.5, "hat", 0.1, 0.35],
+      [1.75, "kick", 0.1, 0.86],
+      [2, "snare", 0.1, 0.83],
+      [2.5, "hat", 0.1, 0.55],
+      [2.5, "kick", 0.1, 0.86],
+      [3.5, "hat", 0.1, 0.35],
+      [3.5, "snare", 0.1, 1]
+    ],
+    "beat3": [
+      [0, "kick", 0.1, 1],
+      [0.5, "hat", 0.1, 0.55],
+      [1.5, "hat", 0.1, 0.35],
+      [2, "kick", 0.1, 0.86],
+      [2.5, "hat", 0.1, 0.55],
+      [2.5, "snare", 0.1, 0.83],
+      [3.25, "hat", 0.1, 0.35],
+      [3.5, "open", 0.1, 0.52]
+    ],
+    "outro-beat": [
+      [0, "kick", 0.1, 0.76],
+      [1.5, "hat", 0.1, 0.26],
+      [2, "snare", 0.1, 0.58]
+    ]
+  },
+  "tracks": {
+    "drums": {
+      "instrument": "kit",
+      "level": 0.39,
+      "effects": {
+        "reverb": 0.29,
+        "saturation": 0.12
+      }
+    },
+    "bass": {
+      "instrument": "bass",
+      "mode": "bass",
+      "level": 0.31,
+      "sidechain": 0.28,
+      "effects": {
+        "cutoff": 3400,
+        "saturation": 0.12,
+        "lowcut": 27
+      }
+    },
+    "sub": {
+      "instrument": "sub",
+      "mode": "bass",
+      "level": 0.075,
+      "sidechain": 0.54,
+      "effects": {
+        "cutoff": 160,
+        "lowcut": 26
+      }
+    },
+    "pad": {
+      "instrument": "pad",
+      "mode": "chord",
+      "level": 0.107,
+      "sidechain": 0.22,
+      "effects": {
+        "chorus": 0.23,
+        "reverb": 0.48,
+        "cutoff": 6900
+      }
+    },
+    "arp": {
+      "instrument": "bell",
+      "mode": "arp",
+      "level": 0.081,
+      "pan": -0.21,
+      "sidechain": 0.25,
+      "effects": {
+        "delay": 0.27,
+        "reverb": 0.24
+      }
+    },
+    "lead": {
+      "instrument": "lead",
+      "level": 0.23,
+      "sidechain": 0.12,
+      "effects": {
+        "delay": 0.23,
+        "reverb": 0.55,
+        "chorus": 0.13
+      }
+    },
+    "counter": {
+      "instrument": "bell",
+      "level": 0.15,
+      "pan": 0.32,
+      "effects": {
+        "delay": 0.27,
+        "reverb": 0.37,
+        "cutoff": 7600
+      }
+    },
+    "air": {
+      "instrument": "digital",
+      "level": 0.024,
+      "pan": -0.38,
+      "effects": {
+        "delay": 0.29,
+        "reverb": 0.65,
+        "lowcut": 160,
+        "cutoff": 4100
+      }
+    }
+  },
+  "sections": [
+    {
+      "name": "After the descent",
+      "bars": 8,
+      "harmony": ["i", "VI", "iv", "V"],
+      "parts": {
+        "drums": {
+          "patterns": ["beat0", "outro-beat"],
+          "gain": [0.82, 0.82]
+        },
+        "bass": {
+          "patterns": ["bass2", "bass0"],
+          "brightness": [0.82, 1.18],
+          "gain": [0.82, 0.82]
+        },
+        "pad": {
+          "patterns": ["pad"],
+          "gain": [0.8, 1]
+        },
+        "arp": {
+          "patterns": ["arp0"],
+          "brightness": [0.77, 1.19],
+          "gain": [0.8, 1]
+        },
+        "lead": {
+          "patterns": ["theme0", "theme1", "theme2", "theme3"],
+          "brightness": [0.88, 1.14],
+          "gain": [0.82, 1]
+        }
+      }
+    },
+    {
+      "name": "City lights",
+      "bars": 8,
+      "harmony": ["i", "VI", "iv", "V", "I", "III", "VI", "V"],
+      "parts": {
+        "drums": {
+          "patterns": ["beat1", "beat0", "beat1", "beat3"],
+          "gain": [1, 1]
+        },
+        "bass": {
+          "patterns": ["bass1", "bass0"],
+          "brightness": [0.82, 1.18],
+          "gain": [1, 1]
+        },
+        "pad": {
+          "patterns": ["pad"],
+          "gain": [0.8, 1]
+        },
+        "arp": {
+          "patterns": ["arp0", "arp1"],
+          "brightness": [0.77, 1.19],
+          "gain": [0.8, 1]
+        },
+        "lead": {
+          "patterns": ["theme0", "theme1", "theme2", "theme3", "theme4", "theme5", "theme6", "theme7"],
+          "brightness": [0.88, 1.14],
+          "gain": [1, 1]
+        },
+        "counter": {
+          "patterns": ["rest", "echo0", "rest", "echo2"]
+        }
+      }
+    },
+    {
+      "name": "What we carried",
+      "bars": 8,
+      "harmony": ["I", "III", "VI", "iv", "I", "VI", "VII", "V"],
+      "parts": {
+        "drums": {
+          "patterns": ["beat2", "beat0"],
+          "gain": [1, 1]
+        },
+        "bass": {
+          "patterns": ["bass0", "bass1"],
+          "brightness": [0.82, 1.18],
+          "gain": [1, 1]
+        },
+        "sub": {
+          "patterns": ["pedal"],
+          "gain": [1, 1]
+        },
+        "pad": {
+          "patterns": ["pad"],
+          "gain": [0.8, 1]
+        },
+        "arp": {
+          "patterns": ["arp1", "arp2"],
+          "brightness": [0.77, 1.19],
+          "gain": [0.8, 1]
+        },
+        "lead": {
+          "patterns": ["theme4", "theme5", "theme6", "theme7"],
+          "brightness": [0.88, 1.14],
+          "gain": [1, 1]
+        },
+        "counter": {
+          "patterns": ["echo0", "rest", "rest", "echo1"]
+        }
+      }
+    },
+    {
+      "name": "The distance between",
+      "bars": 8,
+      "harmony": ["iv", "VI", "iv", "V"],
+      "parts": {
+        "drums": {
+          "patterns": ["outro-beat"],
+          "gain": [0.73, 0.73]
+        },
+        "bass": {
+          "patterns": ["bass2"],
+          "brightness": [0.82, 1.18],
+          "gain": [0.73, 0.73]
+        },
+        "pad": {
+          "patterns": ["pad"],
+          "gain": [0.8, 1]
+        },
+        "arp": {
+          "patterns": ["arp0"],
+          "brightness": [0.77, 1.19],
+          "gain": [0.8, 1]
+        },
+        "lead": {
+          "patterns": ["theme2", "theme1", "theme0", "theme3"],
+          "brightness": [0.88, 1.14],
+          "gain": [0.74, 0.94]
+        },
+        "air": {
+          "patterns": ["night-air", "rest"],
+          "gain": [0.45, 1]
+        }
+      }
+    },
+    {
+      "name": "Dawn",
+      "bars": 12,
+      "harmony": ["I", "III", "VI", "iv", "I", "VI", "VII", "V"],
+      "parts": {
+        "drums": {
+          "patterns": ["beat1", "beat2", "beat0", "beat1"],
+          "gain": [1, 1]
+        },
+        "bass": {
+          "patterns": ["bass1", "bass0", "bass1", "bass2"],
+          "brightness": [0.82, 1.18],
+          "gain": [1, 1]
+        },
+        "sub": {
+          "patterns": ["pedal"],
+          "gain": [1, 1]
+        },
+        "pad": {
+          "patterns": ["pad"],
+          "gain": [0.8, 1]
+        },
+        "arp": {
+          "patterns": ["arp1", "arp2"],
+          "brightness": [0.77, 1.19],
+          "gain": [0.8, 1]
+        },
+        "lead": {
+          "patterns": ["theme4", "theme5", "theme6", "theme7", "theme0", "theme1", "theme2", "theme3"],
+          "brightness": [0.88, 1.14],
+          "gain": [1, 1]
+        },
+        "counter": {
+          "patterns": ["rest", "echo2", "rest", "echo0"]
+        }
+      }
+    },
+    {
+      "name": "Leave a light on",
+      "bars": 4,
+      "harmony": ["VI", "iv", "V", "i"],
+      "parts": {
+        "drums": {
+          "patterns": ["beat3", "outro-beat", "outro-beat", "outro-beat"],
+          "gain": [0.58, 0.58]
+        },
+        "bass": {
+          "patterns": ["bass2"],
+          "brightness": [0.82, 1.18],
+          "gain": [0.58, 0.58]
+        },
+        "pad": {
+          "patterns": ["pad"],
+          "gain": [0.8, 0.28]
+        },
+        "arp": {
+          "patterns": ["arp0"],
+          "brightness": [0.77, 1.19],
+          "gain": [0.8, 0.24]
+        },
+        "lead": {
+          "patterns": ["theme6", "theme2", "theme3", "theme0"],
+          "brightness": [0.88, 1.14],
+          "gain": [0.95, 0.28]
+        }
+      }
+    }
+  ],
+  "master": {
+    "threshold": 0.71,
+    "ratio": 1.72
+  }
+}

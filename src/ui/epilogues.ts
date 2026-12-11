@@ -5,9 +5,7 @@ import receiver from '../art/story/epilogues/open-line-1.webp';
 import city from '../art/story/epilogues/open-line-2.webp';
 import split from '../art/story/epilogues/boundary-1.webp';
 import dawn from '../art/story/epilogues/boundary-2.webp';
-import silenceScore from '../audio/epilogue-silence.mp3';
-import openLineScore from '../audio/epilogue-open-line.mp3';
-import boundaryScore from '../audio/epilogue-boundary.mp3';
+import score from '../audio/soundtrack/epilogue.mp3';
 import { endings } from '../game/data/finales';
 import type { EndingId } from '../game/data/finales';
 import { showCinematic } from './cinematic';
@@ -18,18 +16,18 @@ export const coreArt = core;
 
 const film = {
   silence: { first: shutdown, firstAlt: 'Серверные стойки гаснут одна за другой', second: evacuation,
-    secondAlt: 'Люди идут к освещённому эвакуационному шлюзу', score: silenceScore, firstAt: 7, cut: 18, credits: 34,
+    secondAlt: 'Люди идут к освещённому эвакуационному шлюзу', firstAt: 7, cut: 18, credits: 34,
     farewell: [0] },
   'open-line': { first: receiver, firstAlt: 'Жители верхних районов слышат голоса из приёмника', second: city,
-    secondAlt: 'Над ночным городом загораются линии связи', score: openLineScore, firstAt: 8, cut: 21, credits: 34,
+    secondAlt: 'Над ночным городом загораются линии связи', firstAt: 8, cut: 21, credits: 34,
     farewell: [0] },
   boundary: { first: split, firstAlt: 'Разделённые магистрали у запертого архива', second: dawn,
-    secondAlt: 'Дайвер уходит по коридору к утреннему свету', score: boundaryScore, firstAt: 19, cut: 29, credits: 41,
+    secondAlt: 'Дайвер уходит по коридору к утреннему свету', firstAt: 19, cut: 29, credits: 41,
     farewell: [0, 7, 12] }
 } as const;
 
 export function showEpilogue(root: HTMLElement, settings: Settings, id: EndingId, close: () => void) {
-  const { first, firstAlt, second, secondAlt, score, firstAt, cut, credits, farewell } = film[id];
+  const { first, firstAlt, second, secondAlt, firstAt, cut, credits, farewell } = film[id];
   const ending = endings[id];
   const goodbye = ending.response.slice(-farewell.length);
   const shots: Shot[] = farewell.map((start, index) => ({
