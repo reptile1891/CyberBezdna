@@ -165,11 +165,12 @@ export class Audio {
     if (!listener) return;
     const dx = point.x - listener.x;
     const distance = Math.hypot(dx, point.y - listener.y);
-    const reach = distant ? 420 : 315;
+    const aimedReport = sound === 'sniper-shot' || sound === 'warden-laser' || sound === 'mill-laser' || sound === 'zero-ray' || sound === 'chorus-beam';
+    const reach = distant ? 420 : aimedReport ? 460 : 315;
     if (distance > reach) return;
     const loss = 1 - distance / reach;
     const volume = (distant ? .52 : 1) * loss * loss;
-    this.cue(sound, rate, distant ? 'ambience' : 'sfx', volume, Math.max(-.84, Math.min(.84, dx / 175)));
+    this.cue(sound, rate, distant ? 'ambience' : 'sfx', volume, Math.max(-.84, Math.min(.84, dx / (aimedReport ? 110 : 175))));
   }
 
   score(sound: Extract<Sound, `score-${string}`>) {

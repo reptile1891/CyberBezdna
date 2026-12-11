@@ -1,3 +1,4 @@
+import { TRACE_LIMIT, type BattleTrace } from './battle-traces';
 import { isCondition, isContractOffer, readExpedition } from './expedition';
 import type { ExpeditionProgress } from './expedition';
 import type { AnomalyCheckpoint } from './anomalies';
@@ -78,6 +79,8 @@ export interface RunCheckpoint {
   guns: Gun[];
   rooms: Pick<Room, 'id' | 'cleared' | 'discovered' | 'relay'>[];
   lootUsed: number[];
+  battleTraces?: BattleTrace[];
+  groundGuns?: (Point & { gun: Gun })[];
   cacheDrops?: { roomId: number; weapon: WeaponId }[];
   weaponEffects?: WeaponEffectsCheckpoint;
   security?: SecurityCheckpoint;
@@ -275,6 +278,14 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
       !list(c.revealedTiles, MAP_W * MAP_H, item => natural(item) && item < MAP_W * MAP_H) ||
       !list(c.projectiles, 164, isProjectile)) return null;
 
+  if (c.groundGuns !== undefined && !list(c.groundGuns, 128, value => {
+    const item = asObject<{ gun: Gun }>(value);
+    return position(value) && isGun(item?.gun);
+  })) return null;
+  if (c.battleTraces !== undefined && !list(c.battleTraces, TRACE_LIMIT, value => {
+    const mark = asObject<BattleTrace>(value);
+    return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell'].some(kind => kind === mark?.kind);
+  })) return null;
   if (c.cacheDrops !== undefined && !list(c.cacheDrops, 16, item => {
     const drop = asObject<NonNullable<RunCheckpoint['cacheDrops']>[number]>(item);
     return !!drop && roomId(drop.roomId) && inCatalog(drop.weapon, weapons);

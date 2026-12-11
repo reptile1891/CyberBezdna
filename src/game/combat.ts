@@ -80,7 +80,7 @@ interface ProjectileHandlers {
   hurt: (amount: number, payload?: WeaponPayload) => void;
   cell: (x: number, y: number, damage: number) => boolean;
   lure: () => Point | undefined;
-  impact: (x: number, y: number, tint: number, hostile: boolean, weapon?: WeaponId) => void;
+  impact: (x: number, y: number, tint: number, hostile: boolean, angle: number) => void;
   field: (point: Point, payload: FieldPayload, hostile: boolean) => void;
 }
 
@@ -314,7 +314,7 @@ export class Projectiles {
         const phase = terrain && (shot.phase ?? 0) > 0 && this.phaseThrough(metro, nextX, nextY);
         if (phase) shot.phase = Math.max(0, shot.phase! - speed * stepTime);
         if (terrain && !phase) {
-          this.handlers.impact(shot.x, shot.y, shot.tint, shot.hostile, shot.weapon);
+          this.handlers.impact(shot.x, shot.y, shot.tint, shot.hostile, Math.atan2(-shot.vy, -shot.vx));
           trailX = shot.x;
           trailY = shot.y;
           if (shot.bounce <= 0) {
@@ -474,7 +474,7 @@ export class Combat {
 
   constructor(private readonly hooks: {
     targets: () => readonly Target[];
-    damage: (target: Target, amount: number, source: DamageSource, knock?: Point) => void;
+    damage: (target: Target, amount: number, source: DamageSource, knock?: Point, weapon?: WeaponId) => void;
     heal: (amount: number) => void;
     damaged: () => boolean;
     position: () => Point;
@@ -484,7 +484,8 @@ export class Combat {
     infect: (target: Target) => void;
     gravity: (origin: Point) => void;
     field: (origin: Point, type: 'plasma' | 'magnetic' | 'acid') => void;
-    trace: (origin: Point, angle: number, range: number) => Point;
+    trace: (origin: Point, angle: number, range: number) => Point & { wall: boolean };
+    wallHit: (point: Point, outward: number) => void;
     beam: (start: Point, end: Point, color: number, heavy: boolean, damage: number, weapon: WeaponId) => void;
     corrode: (target: Target) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
@@ -934,11 +935,12 @@ export class Combat {
       if (!heavy && hit.length && this.has('quench')) this.changeHeat(-4);
       const last = hit[hit.length - 1];
       const tip = last && hit.length === pierced + 1 && last.along < reach && !heavy ? last.target : end;
+      if (tip === end && end.wall) this.hooks.wallHit(end, angle + Math.PI);
       this.hooks.beam(origin, tip, def.tint, heavy, spec.damage, gun.id);
       for (const { target } of hit) {
         const sharpened = gun.id === 'absolute' && (target.weakenedUntil ?? 0) > this.time;
         if (gun.id === 'disintegrator' || gun.id === 'absolute') target.weakenedUntil = Math.max(target.weakenedUntil ?? 0, this.time + 2.4);
-        this.hooks.damage(target, sharpened ? Math.ceil(spec.damage * 1.36) : spec.damage, gun.id === 'rail' ? 'shot' : 'beam', { x: -dx, y: -dy });
+        this.hooks.damage(target, sharpened ? Math.ceil(spec.damage * 1.36) : spec.damage, gun.id === 'rail' ? 'shot' : 'beam', { x: -dx, y: -dy }, gun.id);
       }
       if (gun.id === 'rail' && hit.length) {
         const from = hit[0].target;
@@ -955,14 +957,18 @@ export class Combat {
       const covered = this.hooks.targets().filter(target => target.hp > 0 && this.hooks.visible(origin, target) &&
         Math.hypot(target.x - origin.x, target.y - origin.y) <= def.range + target.radius &&
         Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(target.y - origin.y, target.x - origin.x) - angle)) <= (gun.id === 'bone' ? .79 : .94));
+      if (!covered.length) {
+        const end = this.hooks.trace(origin, angle, def.range);
+        if (end.wall) this.hooks.wallHit(end, angle + Math.PI);
+      }
       covered.sort((a, b) => Math.hypot(a.x - origin.x, a.y - origin.y) - Math.hypot(b.x - origin.x, b.y - origin.y));
       for (const target of covered.slice(0, (spec.pierce ?? 0) + 1)) {
         if (gun.id === 'bone') {
           target.weakenedUntil = Math.max(target.weakenedUntil ?? 0, this.time + 1.8);
-          this.hooks.damage(target, spec.damage, 'bone', { x: origin.x - target.x, y: origin.y - target.y });
+          this.hooks.damage(target, spec.damage, 'bone', { x: origin.x - target.x, y: origin.y - target.y }, gun.id);
         } else {
           if (this.has('wire')) this.hooks.infect(target);
-          this.hooks.damage(target, spec.damage, 'melee');
+          this.hooks.damage(target, spec.damage, 'melee', undefined, gun.id);
         }
       }
     }

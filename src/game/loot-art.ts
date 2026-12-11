@@ -1,14 +1,16 @@
 import type Phaser from 'phaser';
 import { animate, hasClip } from './animation';
+import type { Gun } from './combat';
 import type { WeaponId } from './catalog';
 import type { Point, Room } from './world';
 
-export type LootKind = 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'core' | 'evac' | 'service' | 'merchant' | 'clinic' | 'event' | 'exit';
+export type LootKind = 'groundGun' | 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'core' | 'evac' | 'service' | 'merchant' | 'clinic' | 'event' | 'exit';
 
 export interface Loot extends Point {
   kind: LootKind;
   room?: Room;
   weapon?: WeaponId;
+  gun?: Gun;
   sprite: Phaser.GameObjects.Image;
   frame: string;
   used: boolean;

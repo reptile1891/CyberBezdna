@@ -22,7 +22,7 @@ export interface Enemy extends Target {
   elite?: boolean;
   room: Room;
   sprite: Phaser.GameObjects.Image;
-  visual: { strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; facing: number; moving: boolean; deathAt?: number; guardAt?: number };
+  visual: { strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; facing: number; moving: boolean; deathAt?: number; guardAt?: number; muzzleAt?: number; plateAt?: number; contactAt?: number };
   state: State;
   until: number;
   phase: number;
@@ -151,7 +151,7 @@ export class EnemyForce {
     light?: (point: Point) => number;
     surveyed: (point: Point) => boolean;
     beam: (a: Point, b: Point, tint: number) => void;
-    hostileRay: (a: Point, b: Point, width: number) => void;
+    hostileRay: (a: Point, b: Point, width: number, barrel: Point) => void;
     ring: (a: Point, tint: number, radius: number) => void;
     muzzle: (point: Point, angle: number, heavy: boolean) => void;
     sound: (sound: Sound, rate: number, at: Enemy) => void;
@@ -438,13 +438,21 @@ export class EnemyForce {
 
   private fire(enemy: Enemy, angle: number, damage: number, speed = 181, large = false, payload?: ShotSpec['payload'], bounce = 0) {
     const origin = { x: enemy.x + Math.cos(angle) * 8, y: enemy.y + Math.sin(angle) * 8 };
+    if (enemy.visual.muzzleAt !== this.time) {
+      enemy.visual.muzzleAt = this.time;
+      const barrel = enemy.radius + 3;
+      this.hooks.muzzle({ x: enemy.x + Math.cos(enemy.angle) * barrel, y: enemy.y + Math.sin(enemy.angle) * barrel },
+        enemy.angle, large || enemy.radius >= 14);
+    }
     this.hooks.launch(origin, { angle, damage: this.attackDamage(enemy, damage), speed, range: payload === 'acid' ? 225 : 450,
       tint: payload ? 0xb9fb68 : 0xff794d, hostile: true, gang: gangOf(enemy.kind), large, payload, bounce });
   }
 
   private laser(enemy: Enemy, player: Point, damage: number, width: number) {
     const end = enemy.laserEnd;
-    this.hooks.hostileRay(enemy, end, width);
+    const bearing = Math.atan2(end.y - enemy.y, end.x - enemy.x);
+    const barrel = Math.min(enemy.radius + 2, distance(enemy, end) * .5);
+    this.hooks.hostileRay(enemy, end, width, { x: enemy.x + Math.cos(bearing) * barrel, y: enemy.y + Math.sin(bearing) * barrel });
     const dx = end.x - enemy.x;
     const dy = end.y - enemy.y;
     const t = ((player.x - enemy.x) * dx + (player.y - enemy.y) * dy) / (dx * dx + dy * dy);
@@ -894,12 +902,7 @@ export class EnemyForce {
     const def = enemies[enemy.kind];
     const angle = enemy.angle;
     const report = (shotSounds as Partial<Record<EnemyId, Sound>>)[enemy.kind];
-    if (report || enemy.kind === 'warden' && enemy.attack === 0) {
-      const barrel = enemy.kind === 'warden' ? 23 : enemy.radius + 3;
-      this.hooks.muzzle({ x: enemy.x + Math.cos(angle) * barrel, y: enemy.y + Math.sin(angle) * barrel }, angle,
-        enemy.kind === 'warden' || enemy.kind === 'brute');
-      if (report) this.sound(enemy, report, enemy.kind === 'brute' ? .86 : enemy.kind === 'guard' ? .91 : 1);
-    }
+    if (report) this.sound(enemy, report, enemy.kind === 'brute' ? .86 : enemy.kind === 'guard' ? .91 : 1);
     switch (enemy.kind) {
       case 'samurai':
       case 'butcher':

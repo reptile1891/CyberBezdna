@@ -1,4 +1,5 @@
 import { reloadCue, reloadPose, weaponFeel } from './weapon-feel';
+import { BattleTraces } from './battle-traces';
 import { LivingRoom } from './living-room';
 import { enemyMaterial } from './enemy-look';
 import type { Ambience, Music } from './audio';
@@ -123,6 +124,7 @@ export class Run extends Phaser.Scene implements RunView {
   private projectiles!: Projectiles;
   private force!: EnemyForce;
   private fx!: Effects;
+  private traces!: BattleTraces;
   private combat!: Combat;
   private weaponEffects!: WeaponEffects;
   private security?: Security;
@@ -262,6 +264,7 @@ export class Run extends Phaser.Scene implements RunView {
   create() {
     this.scenery = new Scenery(this, this.metro, this.facilities, this.options.view.language, this.metroPilot,
       this.eventSites.find(site => site.id === 'last-train')?.roomId);
+    this.traces = new BattleTraces(this);
     this.fx = new Effects(this, this.metroPilot);
     this.fx.level = this.options.view.settings.effects;
     this.fx.flashes = this.options.view.settings.flashes;
@@ -349,11 +352,13 @@ export class Run extends Phaser.Scene implements RunView {
       },
       lure: () => this.combat.lure,
       cell: (x, y, amount) => this.colony?.hit(x, y, amount, this.elapsed) || this.industry?.hitCell(x, y, this.elapsed) || false,
-      impact: (x, y, tint, hostile, weapon) => {
+      impact: (x, y, tint, hostile, angle) => {
         const point = { x, y };
-        if (weapon) this.fx.shotImpact(point, undefined, 'metal', weapon);
-        else this.fx.impact(point, tint);
-        if (!hostile || this.inCombatView(point)) audio.at('wall', point);
+        if (!this.inCombatView(point)) return;
+        if (hostile) {
+          this.fx.impact(point, tint, angle);
+          audio.at('wall', point);
+        } else this.wallContact(point, angle);
       },
       field: (point, payload, hostile) => {
         if (hostile && payload === 'acid') this.colony?.cloud(point, 26, 1.65, .56);
@@ -379,19 +384,21 @@ export class Run extends Phaser.Scene implements RunView {
       surveyed: point => this.scenery.hasSurveyed(point),
       light: this.metro.biome === 'slums' && this.metroPilot ? point => this.scenery.tintAt(point) : undefined,
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
-      muzzle: (point, angle, heavy) => this.fx.muzzle(point, angle, 'flash-cone', 0xffae80, heavy ? 0.9 : 0.52, heavy ? 5 : 2),
+      muzzle: (point, angle, heavy) => {
+        if (this.inCombatView(point)) this.fx.muzzle(point, angle, 'flash-cone', 0xffaf73, heavy ? 1.2 : .86, heavy ? 4 : 2);
+      },
       sound: (sound, rate, at) => {
         if (this.inCombatView(at, at.radius)) audio.at(sound, at, rate);
       },
       beam: (a, b, tint) => this.fx.beam(a, b, tint, 0.20, 3, true),
-      hostileRay: (a, b, width) => {
+      hostileRay: (a, b, width, barrel) => {
         if (!this.sawHostileRay && canSee(this.metro, this.player, a)) this.sawHostileRay = true;
-        this.fx.hostileRay(a, b, width);
+        this.fx.hostileRay(a, b, width, this.inCombatView(a) ? barrel : undefined);
       }
     }, this.condition === 'hunt' || this.expedition.plan.contract?.id === 'elite');
     this.combat = new Combat({
       targets: () => this.force.active,
-      damage: (target, amount, source, knock) => this.damage(target, amount, source, knock),
+      damage: (target, amount, source, knock, weapon) => this.damage(target, amount, source, knock, weapon),
       heal: amount => this.heal(amount),
       damaged: () => this.hp < this.maxHp * .6,
       position: () => this.player,
@@ -409,15 +416,15 @@ export class Run extends Phaser.Scene implements RunView {
           const x = origin.x + dx * travel, y = origin.y + dy * travel;
           if (this.industry?.blocksBeam(x, y) || this.colony?.blocksBeam(x, y) || blocked(this.metro, x, y, 1)) break;
         }
-        return { x: origin.x + dx * Math.min(travel, range), y: origin.y + dy * Math.min(travel, range) };
+        return { x: origin.x + dx * Math.min(travel, range), y: origin.y + dy * Math.min(travel, range), wall: travel < range };
       },
+      wallHit: (point, outward) => this.wallContact(point, outward),
       beam: (start, end, color, heavy, damage, weapon) => {
         this.industry?.hitCell(end.x, end.y, this.elapsed);
         this.colony?.hit(end.x, end.y, damage, this.elapsed);
         const broad = weapon === 'absolute' ? 6 : weapon === 'rail' ? 4 : weapon === 'disintegrator' ? 3 : 2;
         this.fx.beam(start, end, color, heavy ? .19 : .082, broad);
         this.fx.beam(start, end, 0xf5fbff, heavy ? .105 : .05, heavy ? 1.5 : 1);
-        if (heavy) this.fx.shotImpact(end, Math.atan2(start.y - end.y, start.x - end.x), 'metal', weapon);
       },
       launch: (origin, spec) => {
         const point = spec.secondary === 'support' && blocked(this.metro, origin.x, origin.y, 1) ? this.player : origin;
@@ -591,6 +598,8 @@ export class Run extends Phaser.Scene implements RunView {
       activeSlot: this.activeSlot === 1 ? 1 : 0, bossDown: this.bossDown, guns: this.guns.map(gun => ({ ...gun })),
       rooms: this.metro.rooms.map(({ id, cleared, discovered, relay }) => ({ id, cleared, discovered, relay })),
       lootUsed: this.loot.flatMap((item, index) => item.used ? [index] : []),
+      battleTraces: this.traces.checkpoint(),
+      groundGuns: this.loot.flatMap(item => item.gun ? [{ x: item.x, y: item.y, gun: { ...item.gun } }] : []),
       cacheDrops: this.loot.flatMap(item => item.kind === 'cache' && item.weapon && item.room
         ? [{ roomId: item.room.id, weapon: item.weapon }] : []),
       weaponEffects: this.weaponEffects.checkpoint(), industry: this.industry?.checkpoint(this.elapsed), colony: this.colony?.checkpoint(), network: this.network?.checkpoint(), anomalies: this.anomalies?.checkpoint(), security: this.security?.checkpoint(),
@@ -638,6 +647,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.scenery.restoreTiles(saved.revealedTiles);
     this.room = this.metro.rooms.find(room => room.id === saved.roomId) ?? this.metro.entry;
     this.player = blocked(this.metro, saved.player.x, saved.player.y, 7) ? center(this.room) : { ...saved.player };
+    for (const drop of saved.groundGuns ?? []) this.dropGun(drop.gun, drop);
+    for (const trace of saved.battleTraces ?? []) {
+      if (this.scenery.hasSurveyed(trace)) this.traces.stamp(trace, this.fx.light || this.options.controls.touch);
+    }
     this.combat.restore(saved.combat);
     this.combat.setTime(this.elapsed);
     this.abilityDuration = saved.abilityDuration ?? this.combat.abilityCooldown;
@@ -813,7 +826,7 @@ export class Run extends Phaser.Scene implements RunView {
       sprite.setVisible(seen);
       if (!seen) continue;
       const near = this.nearby === item;
-      sprite.setPosition(Math.round(item.x), Math.round(item.y - item.sprite.height * .44 - (this.metroPilot ? 6 : 10)))
+      sprite.setPosition(Math.round(item.x), Math.round(item.y - (item.gun ? item.sprite.displayHeight : item.sprite.height) * .44 - (this.metroPilot ? 6 : 10)))
         .setAlpha(near ? 1 : item.sprite.alpha > .5 ? .93 : .57)
         .setScale(this.metroPilot ? (near ? .96 : .76) : (near ? 1.16 : 1));
     }
@@ -840,6 +853,7 @@ export class Run extends Phaser.Scene implements RunView {
   private interactionLabel() {
     const item = this.nearby;
     if (!item) return '';
+    if (item.gun) return 'Поднять «' + weapons[item.gun.id].name + '»';
     if (item.kind === 'exit') return this.exitReady ? (biomes[this.metro.biome].next ? 'Выбрать маршрут' : 'Открыть ручное управление') : 'Выход заблокирован';
     if (item.kind === 'relay') return item.room?.cleared ? 'Активировать реле' : 'Реле под охраной';
     if (item.kind === 'gate') return 'Вскрыть скрытую дверь';
@@ -878,6 +892,23 @@ export class Run extends Phaser.Scene implements RunView {
     const loot = this.nearby;
     if (!loot || loot.used) return;
     const { audio } = this.options;
+    if (loot.gun) {
+      const gun = loot.gun;
+      if (this.guns.some(other => other.id === gun.id)) {
+        this.options.view.notice('Такое оружие уже в снаряжении.');
+        return;
+      }
+      this.options.view.compareWeapon(gun.id, slot => {
+        if (loot.gun !== gun || this.ended) return;
+        const previous = this.guns[slot];
+        this.guns[slot] = gun;
+        this.setGroundGun(loot, previous);
+        audio.play('pickup');
+        this.syncHud();
+        this.options.view.saveActive();
+      });
+      return;
+    }
     if (loot.kind === 'gate') {
       loot.used = true;
       this.scenery.openGate(this.elapsed);
@@ -1024,13 +1055,42 @@ export class Run extends Phaser.Scene implements RunView {
       ? this.force.deploy(points, foes) : [];
   }
 
+  private gunDropPoint(): Point {
+    let best = this.player;
+    let space = -1;
+    for (let i = 0; i < 8; i++) {
+      const angle = this.aim + Math.PI + i * Math.PI / 4;
+      const p = { x: this.player.x + Math.cos(angle) * 21, y: this.player.y + Math.sin(angle) * 21 };
+      if (!inRoom(this.room, p.x, p.y) || blocked(this.metro, p.x, p.y, 7) || !canSee(this.metro, this.player, p)) continue;
+      const clearance = Math.min(42, ...this.loot.filter(item => !item.used && item.room === this.room).map(item => DISTANCE(item, p)));
+      if (clearance > space) { space = clearance; best = p; }
+    }
+    return best;
+  }
+
+  private setGroundGun(item: Loot, gun: Gun) {
+    item.gun = gun;
+    item.sprite.setTexture('gear', gun.id).setScale(.56);
+  }
+
+  private dropGun(gun: Gun, point: Point) {
+    const sprite = this.add.image(point.x, point.y, 'gear', gun.id).setDepth(6);
+    const item: Loot = { x: point.x, y: point.y, kind: 'groundGun', room: this.room, sprite, frame: '', used: false, travel: 0 };
+    this.setGroundGun(item, gun);
+    this.loot.push(item);
+    this.markers.set(item, this.add.image(point.x, point.y, 'rot-props', 'mark-cache').setDepth(15).setVisible(false));
+  }
+
   private takeWeapon(weapon: WeaponId, slot = this.activeSlot) {
     const equipped = this.guns.find(gun => gun.id === weapon);
     if (equipped) {
       equipped.rounds = this.combat.magazine(weapon);
       equipped.reloadAt = 0;
     }
-    else this.guns[slot] = this.combat.makeGun(weapon);
+    else {
+      this.dropGun(this.guns[slot], this.gunDropPoint());
+      this.guns[slot] = this.combat.makeGun(weapon);
+    }
   }
 
   private eventReward(reward: EventReward) {
@@ -1143,7 +1203,7 @@ export class Run extends Phaser.Scene implements RunView {
       } else {
         const offer = site.stock[action];
         if (!offer || this.marketBlock(offer)) return;
-        if (offer.kind === 'weapon') this.guns[slot ?? this.activeSlot] = this.combat.makeGun(offer.id);
+        if (offer.kind === 'weapon') this.takeWeapon(offer.id, slot ?? this.activeSlot);
         else if (offer.kind === 'implant') this.combat.add(offer.id);
         else this.pouch[offer.id]++;
         this.credits -= offer.price;
@@ -1228,7 +1288,14 @@ export class Run extends Phaser.Scene implements RunView {
 
   private enterRoom() {
     const found = this.metro.rooms.find(room => inRoom(room, this.player.x, this.player.y));
-    if (!found || found === this.room) return;
+    if (found === this.room) return;
+    for (let i = this.loot.length - 1; i >= 0 && this.loot[i].gun; i--) {
+      const item = this.loot.pop()!;
+      this.markers.get(item)?.destroy();
+      this.markers.delete(item);
+      item.sprite.destroy();
+    }
+    if (!found) return;
     this.room = found;
     if (found.kind === 'boss' && !this.bossDown) this.story('contact');
     if (found.safe) this.projectiles.clearHostile();
@@ -1251,6 +1318,14 @@ export class Run extends Phaser.Scene implements RunView {
     this.combat.enterSector();
   }
 
+  private wallContact(point: Point, outward: number) {
+    const face = { x: point.x + Math.cos(outward) * 3, y: point.y + Math.sin(outward) * 3 };
+    if (!this.scenery.hasSurveyed(face)) return;
+    this.fx.impact(face, 0xd8b38a, outward);
+    this.options.audio.at('wall', face, 1.16);
+    this.traces.stamp({ ...face, kind: 'chip', angle: outward }, this.fx.light || this.options.controls.touch);
+  }
+
   private damage(target: Target, amount: number, source: DamageSource, knock?: Point, weapon?: WeaponId) {
     if (this.ended) return;
     const enemy = target as Enemy;
@@ -1259,15 +1334,22 @@ export class Run extends Phaser.Scene implements RunView {
     const hit = this.force.damage(enemy, amount, this.elapsed, knock, source !== 'beam');
     if (!hit) return;
     const audible = source !== 'rival' && source !== 'machine' || this.inCombatView(enemy, enemy.radius);
-    if (enemy.hp > 0) {
-      const direction = knock ? Math.atan2(knock.y, knock.x) : undefined;
+    if (enemy.hp > 0 || weapon) {
+      const direction = knock ? Math.atan2(knock.y, knock.x) : weapon ? Math.atan2(this.player.y - enemy.y, this.player.x - enemy.x) : undefined;
       const contact = direction === undefined ? enemy : {
         x: enemy.x + Math.cos(direction) * enemy.radius * 0.72,
         y: enemy.y + Math.sin(direction) * enemy.radius * 0.72
       };
-      if (source !== 'infection' && source !== 'plasma' && source !== 'acid' && source !== 'beam') {
+      if (source !== 'infection' && source !== 'plasma' && source !== 'acid' && this.inCombatView(enemy, enemy.radius) &&
+          this.elapsed - (enemy.visual.contactAt ?? -Infinity) >= .055) {
+        enemy.visual.contactAt = this.elapsed;
         const guarded = hit < amount;
         this.fx.shotImpact(contact, direction, material, weapon, guarded);
+        const armor = enemy.kind === 'guard' || enemy.kind === 'merc' || enemy.kind === 'archivist' || enemy.kind === 'zeroGuard';
+        if (weapon && armor && !guarded && direction !== undefined && this.elapsed - (enemy.visual.plateAt ?? -Infinity) > .6) {
+          enemy.visual.plateAt = this.elapsed;
+          this.fx.armorPlate(contact, direction);
+        }
         if (audible) audio.at(guarded ? 'armor-chip' : material === 'organic' ? 'hit-flesh' : material === 'signal' ? 'hit-phase' : 'hit-chassis', contact);
       }
     }
@@ -1701,6 +1783,13 @@ export class Run extends Phaser.Scene implements RunView {
         this.firedAt = this.elapsed;
         this.lessonAction('fire');
         this.fx.shot(origin, this.aim, gun.id, this.expedition.shots[gun.id] ?? 0);
+        if (feel.casing) {
+          const eject = this.aim + 1.8;
+          const point = { x: this.player.x + Math.cos(eject) * 12, y: this.player.y + Math.sin(eject) * 12 };
+          if (!blocked(this.metro, point.x, point.y, 1) && this.scenery.hasSurveyed(point)) {
+            this.traces.stamp({ ...point, kind: feel.casing === 'shell' ? 'shell' : 'brass', angle: eject }, this.fx.light || this.options.controls.touch);
+          }
+        }
         const shots = this.expedition.shots[gun.id] ?? 0;
         audio.play(`gun-${gun.id}`, feel.report * (1 + (shots % 3 - 1) * .026));
         this.shake(feel.shake, art.kick * .78);
@@ -1797,7 +1886,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.locateInteraction();
     const nearby = this.nearby;
     this.lootMarker.setVisible(!!nearby && nearby.sprite.alpha > 0.5);
-    if (nearby && this.lootMarker.visible) this.lootMarker.setPosition(nearby.x, nearby.y + nearby.sprite.height * 0.42)
+    if (nearby && this.lootMarker.visible) this.lootMarker.setPosition(nearby.x, nearby.y + (nearby.gun ? nearby.sprite.displayHeight : nearby.sprite.height) * 0.42)
       .setAlpha(0.7 + Math.sin(this.elapsed * 5) * 0.13);
     const interacting = this.options.controls.take('interact');
     if (interacting) this.interact();
@@ -1886,6 +1975,7 @@ export class Run extends Phaser.Scene implements RunView {
     const terminal = this.environmentTerminal;
     const label = this.interactionLabel();
     const item = this.nearby;
+    if (item?.gun) return { label, ready: true, detail: 'Можно обменять до выхода из комнаты. Патроны в магазине: ' + item.gun.rounds };
     if (item?.kind === 'relay') {
       return { label, ready: !!item.room?.cleared, terminal: 'relay',
         detail: item.room?.cleared ? 'Бесплатно. Даёт ядро, 20 кредитов и часть доступа к выходу. Поднимет угрозу.' :

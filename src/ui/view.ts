@@ -1270,7 +1270,7 @@ export class View {
     if (!run || (this.panel && this.panel !== 'merchant')) return;
     this.cancelComparison = back;
     this.open('weapon-compare', `<h2>Сравнение оружия</h2>
-      <p>${price === undefined ? 'Выбери слот для найденного оружия.' : 'Цена · ' + price + ' кр. Выбери слот для замены.'}</p>
+      <p>${price === undefined ? 'Выбери слот для найденного оружия.' : 'Цена · ' + price + ' кр. Выбери слот для замены.'} Прежнее оружие можно забрать с пола до выхода из комнаты.</p>
       ${weaponComparison(id, run.gunIds, run.selectedSlot, run.implants)}
       ${button('Отмена', 'close', 'quiet')}`);
     this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });

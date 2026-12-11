@@ -126,18 +126,31 @@ export class Effects {
   shotImpact(point: Point, direction: number | undefined, material: EnemyMaterial, gun?: WeaponId, guarded = false) {
     const art = gun && shotArt[gun];
     const style = gun && weaponFeel[gun].tracer;
-    const color = guarded ? 0xffe6a3 : material === 'organic' ? 0xf484ab :
-      material === 'signal' ? 0xb9a6ff : art ? art.color : 0xffdaa4;
-    if (guarded || style === 'pulse' || style === 'orbit' || style === 'disk' || style === 'zigzag') {
-      const ring = this.add(point, guarded || style === 'orbit' ? 'halo' : 'split', color, .16,
-        guarded ? .65 : .48, .85, false, 'living-effects');
-      ring?.sprite.setRotation(direction ?? 0);
-    } else if (material === 'organic' || style === 'spore' || style === 'ember') {
-      this.add(point, 'spit', color, .18, .45, .76, false, 'living-effects')?.sprite.setRotation(direction ?? 0);
+    const color = guarded ? 0xffdc84 : material === 'organic' ? 0xd96d89 :
+      material === 'signal' ? 0xaa9bff : material === 'flight' ? 0x9fe5ed : 0xe7c394;
+    if (guarded) {
+      this.add(point, 'halo', color, .17, .50, .92, false, 'living-effects')?.sprite.setRotation(direction ?? 0);
+    } else if (material === 'organic') {
+      this.add(point, 'spit', color, .18, .48, .82, false, 'living-effects')?.sprite.setRotation(direction ?? 0);
+    } else if (material === 'signal') {
+      this.add(point, 'split', color, .20, .52, .94, false, 'living-effects')?.sprite.setRotation(direction ?? 0);
     } else {
-      this.add(point, 'flash-cross', color, .09, .66, .32);
+      this.add(point, 'flash-cross', color, .09, material === 'flight' ? .48 : .67, .30);
+    }
+    const accent = style === 'orbit' || style === 'disk' ? 'halo' : style === 'zigzag' || style === 'pulse' ? 'split' :
+      style === 'spore' || style === 'ember' ? 'spit' : undefined;
+    if (!guarded && accent && art && !this.light && this.level !== 'reduced') {
+      this.add(point, accent, art.color, .10, .25, .48, false, 'living-effects')?.sprite.setRotation(direction ?? 0);
     }
     this.burst(point, color, guarded ? 7 : material === 'organic' ? 3 : 5, guarded ? 116 : 74, direction);
+  }
+
+  armorPlate(point: Point, outward: number) {
+    const plate = this.add(point, 'fragment', 0xacc4d4, .36, 1.35, .68);
+    if (!plate) return;
+    plate.vx = 57 * Math.cos(outward);
+    plate.vy = 57 * Math.sin(outward) - 13;
+    plate.turn = 10;
   }
 
   atmosphere(point: Point, shape: 'spark' | 'steam' | 'motes' | 'pulse', color: number, bearing: number) {
@@ -175,12 +188,16 @@ export class Effects {
     return beam;
   }
 
-  hostileRay(from: Point, to: Point, width: number) {
+  hostileRay(from: Point, to: Point, width: number, barrel?: Point) {
     this.beam(from, to, 0xff3d53, .24, Math.min(12, width * .74), true)?.sprite.setDepth(17);
     this.beam(from, to, 0xffeadf, .17, 2, true)?.sprite.setDepth(18);
     const angle = Math.atan2(to.y - from.y, to.x - from.x);
-    this.muzzle(from, angle, 'flash-cross', 0xff654c, Math.min(1.05, width * .07), 3);
+    // Keep an emitter at the locked barrel even when the decorative pool is full.
     this.burst(to, 0xffac73, 4, 66, angle + Math.PI);
+    if (!barrel) return;
+    const emitter = this.add(barrel, this.flashes ? 'flash-cone' : 'halo', this.flashes ? 0xffb77e : 0xe59a75,
+      .18, this.flashes ? 1.12 : .52, .45, true, this.flashes ? 'effects' : 'living-effects');
+    emitter?.sprite.setRotation(angle).setDepth(19);
   }
 
   arc(from: Point, to: Point) {
