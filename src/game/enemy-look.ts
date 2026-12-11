@@ -2,6 +2,8 @@ import type { EnemyId } from './catalog';
 import { rotEnemies } from './data/rot-gear';
 import { zeroEnemies } from './data/zero-gear';
 
+export const MAX_SUMMONED_REMAINS = 32;
+
 export type EnemyMaterial = 'metal' | 'organic' | 'signal' | 'flight';
 const flyers = new Set<EnemyId>(['drone', 'repair', 'ironMite', 'rotMite', 'dataClone', 'chorusVoice', 'zeroSegment']);
 const living = new Set<EnemyId>(['cyborg', 'samurai', 'bandit', 'runner', 'smuggler', 'psycho', 'merc']);

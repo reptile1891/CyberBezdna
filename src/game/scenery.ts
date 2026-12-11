@@ -354,6 +354,10 @@ export class Scenery {
     this.neon?.reveal(room, this.lightMode);
   }
 
+  hasSurveyed(point: Point) {
+    return this.surveyed.has(Math.floor(point.y / TILE) * MAP_W + Math.floor(point.x / TILE));
+  }
+
   revealedTiles() {
     return [...this.surveyed];
   }

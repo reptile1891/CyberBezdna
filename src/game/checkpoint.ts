@@ -11,7 +11,8 @@ import type { BiomeId } from './biomes';
 import { clinicCosts, consumables, enemies, implantIds, implants, weapons } from './catalog';
 import type { ImplantId, Pouch, WeaponId } from './catalog';
 import type { Gun, ProjectileCheckpoint, CombatCheckpoint } from './combat';
-import type { EnemyCheckpoint, ForceCheckpoint } from './enemies';
+import { MAX_SUMMONED_REMAINS } from './enemy-look';
+import type { EnemyCheckpoint, ForceCheckpoint, RemainsCheckpoint } from './enemies';
 import { MAP_H, MAP_W, TILE } from './world';
 import type { Point, Room } from './world';
 import { MAX_PLASMA, MAX_WELLS } from './weapon-effects';
@@ -130,6 +131,12 @@ function isEnemy(value: unknown) {
     (e.attackHit === undefined || typeof e.attackHit === 'boolean') &&
     natural(e.attack) && e.attack <= (e.kind === 'zeroCore' ? 3 : 2) && position(e.laserEnd) &&
     [e.hp, e.radius, e.until, e.angle, e.lockAt, e.flashUntil, e.slowUntil, e.knockX, e.knockY].every(finite);
+}
+
+function isRemains(value: unknown) {
+  const body = asObject<RemainsCheckpoint>(value);
+  return !!body && position(body) && inCatalog(body.kind, enemies) && body.kind !== 'dataClone' &&
+    natural(body.facing) && body.facing < 8 && (body.summoned === undefined || body.summoned === true);
 }
 
 function isProjectile(value: unknown) {
@@ -280,6 +287,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (!combat || !natural(combat.serial) || !list(combat.rammed, 32, natural) ||
       !list(combat.implants, Object.keys(implants).length, item => inCatalog(item, implants)) ||
       !force || !natural(force.nextId) ||
+      (force.remains !== undefined && !list(force.remains, 16 * 32 + MAX_SUMMONED_REMAINS, isRemains)) ||
       !list(force.sectors, 16, item => {
         const sector = asObject<ForceCheckpoint['sectors'][number]>(item);
         return !!sector && roomId(sector.roomId) && list(sector.enemies, 32, isEnemy);

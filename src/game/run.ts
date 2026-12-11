@@ -376,6 +376,7 @@ export class Run extends Phaser.Scene implements RunView {
       lure: () => this.combat.lure,
       rivalHit: (target, amount) => this.damage(target, amount, 'rival'),
       infected: enemyId => this.weaponEffects.hasInfection(enemyId),
+      surveyed: point => this.scenery.hasSurveyed(point),
       light: this.metro.biome === 'slums' && this.metroPilot ? point => this.scenery.tintAt(point) : undefined,
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
       muzzle: (point, angle, heavy) => this.fx.muzzle(point, angle, 'flash-cone', 0xffae80, heavy ? 0.9 : 0.52, heavy ? 5 : 2),
