@@ -25,9 +25,18 @@ const relics = [
     'M7 9h2V7h6v2h2v6h-2v2H9v-2H7zM11 3h2v18h-2z']
 ] as const;
 
+export const relicIcon = ([,name,light,base,edge,core]:typeof relics[number]) => `<svg viewBox="0 0 24 24" style="color:${light}">
+        <title>${name}</title><path fill="#465676" d="${base}"/><path fill="#abbdd0" d="${edge}"/>
+        <path fill="currentColor" d="${core}"/><path fill="#132037" d="M11 11h3v3h-3z"/>
+        <path fill="currentColor" d="M4 23h16v1H4z"/></svg>`;
+export const earnedRelics = (stats:Stats) => {
+  const earned=badges(stats);
+  return relics.filter(([id])=>earned.has(id));
+};
+
 export function shelterWall(stats: Stats) {
   const earned = badges(stats);
-  const items = relics.filter(([id]) => earned.has(id));
+  const items = earnedRelics(stats);
   const captions: string[] = items.map(([,name]) => name);
   const pictures = [earned.has('return') && station, stats.records.length >= 6 && city].filter(Boolean);
   if (pictures.length) captions.push(pictures.length === 2 ? 'Снимки станции и верхнего города' : 'Фото с первой эвакуации');
@@ -38,10 +47,7 @@ export function shelterWall(stats: Stats) {
   return `<details class="shelter-wall"><summary><span>Полка Рифа</span>
     <span class="relic-rack" aria-hidden="true">
       ${pictures.map(src => `<img alt="" src="${src}">`).join('')}
-      ${items.map(([,name,light,base,edge,core]) => `<svg viewBox="0 0 24 24" style="color:${light}">
-        <title>${name}</title><path fill="#465676" d="${base}"/><path fill="#abbdd0" d="${edge}"/>
-        <path fill="currentColor" d="${core}"/><path fill="#132037" d="M11 11h3v3h-3z"/>
-        <path fill="currentColor" d="M4 23h16v1H4z"/></svg>`).join('')}
+      ${items.map(relicIcon).join('')}
       ${stats.records.length ? '<i class="record-box"></i>' : ''}
       ${equipment ? '<i class="tool-box"></i>' : ''}
     </span></summary>

@@ -3,6 +3,7 @@ import './style.css';
 import './ui/shelter.css';
 import './ui/workshop.css';
 import { preloadRange } from './game/range';
+import { Quarters } from './game/quarters';
 import { preloadShelter, Shelter } from './game/shelter';
 import './ui/title-menu.css';
 import './ui/terminal.css';
@@ -55,7 +56,7 @@ export const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.NONE, width: 440, height: 248 },
   audio: { noAudio: true },
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
-  scene: [Boot, Shelter, Run, new Run('range')]
+  scene: [Boot, Shelter, Quarters, Run, new Run('range')]
 });
 view.bind((seed, checkpoint, plan, trial) => {
   if (view.atHome) {
@@ -71,6 +72,7 @@ view.bind((seed, checkpoint, plan, trial) => {
   else game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, plan, view, controls, audio, mobile });
 }, () => {
   game.scene.stop('shelter');
+  game.scene.stop('quarters');
   view.showMenu();
   game.scene.stop('run');
   game.scene.stop('range');

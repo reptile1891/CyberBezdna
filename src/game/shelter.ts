@@ -31,7 +31,7 @@ export function preloadShelter(scene: Phaser.Scene) {
 
 // Foot positions, destination on the floor, and label anchor are in the same 512 × 288 room.
 const places = {
-  bunk:    { x:56, y:137, label:'Койка Рифа', action:'Открыть дневник', pin:[48,77], color:'#ffe0ad' },
+  bunk:    { x:56, y:137, label:'Комната Рифа', action:'Войти в комнату', pin:[48,77], color:'#ffe0ad' },
   lift:    { x:256, y:100, label:'В экспедицию', action:'Выбрать маршрут', pin:[256,59], color:'#ffca60' },
   vera:    { x:182, y:136, label:'Вера', action:'Поговорить с Верой', pin:[151,66], color:'#7affbc' },
   kira:    { x:324, y:138, label:'Кира', action:'Поговорить с Кирой', pin:[355,68], color:'#71f4ff' },
@@ -41,7 +41,7 @@ const places = {
   table:   { x:349, y:194, label:'Стол дайверов', action:'Присесть за стол', pin:[395,222], color:'#ff91bf' }
 } as const;
 export type Stop = keyof typeof places;
-export type Arrival = 'start' | 'recovery' | 'return' | 'bench';
+export type Arrival = 'start' | 'recovery' | 'return' | 'bench' | 'bunk';
 const ids = Object.keys(places) as Stop[];
 const distance = (a:Point,b:Point) => Math.hypot(a.x-b.x,a.y-b.y);
 const clamp = Phaser.Math.Clamp;
@@ -66,7 +66,7 @@ function floor(x:number) {
   return {top,bottom};
 }
 
-interface Options { audio:Audio; controls:Controls; mobile:MobileDisplay; view:View; arrival:Arrival }
+export interface Options { audio:Audio; controls:Controls; mobile:MobileDisplay; view:View; arrival:Arrival }
 
 export class Shelter extends Phaser.Scene {
   constructor() { super('shelter'); }
@@ -109,7 +109,7 @@ export class Shelter extends Phaser.Scene {
     this.near=this.goal=undefined;
     this.route=[];
     this.guests=[];
-    this.feet=arrival==='bench' ? {x:149,y:184} : arrival==='recovery' ? {x:182,y:150} : arrival==='return' ? {x:256,y:131} : {x:256,y:205};
+    this.feet=arrival==='bunk' ? {x:56,y:137} : arrival==='bench' ? {x:149,y:184} : arrival==='recovery' ? {x:182,y:150} : arrival==='return' ? {x:256,y:131} : {x:256,y:205};
     this.facing=arrival==='start' ? 6 : 2;
     mobile.useMetroPilot(true);
     controls.enable(true);
@@ -285,7 +285,8 @@ export class Shelter extends Phaser.Scene {
     this.cancelWalk();
     this.opt.controls.reset();
     this.opt.audio.play(this.near==='lift' ? 'door' : 'ui');
-    this.opt.view.visit(this.near);
+    if(this.near==='bunk') this.scene.start('quarters',this.opt);
+    else this.opt.view.visit(this.near);
   }
 
   private hints() {

@@ -9,6 +9,7 @@ import { divers } from '../game/data/outcasts';
 import type { Variant } from '../game/variants';
 import { notebook, tapeTitle } from '../game/data/home';
 import { furnished, keepsakes, type Keepsake } from '../game/data/keepsakes';
+import { album, photos, trophyCase } from './album';
 import { shelterWall } from './shelter-wall';
 import { bossTitles } from '../game/data/airwaves';
 import { attackerName, fieldLog, medicDebrief, postmortem } from './field-log';
@@ -84,7 +85,7 @@ export interface FieldChoice {
   action: () => void;
 }
 
-export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'album' | 'trophies' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   readonly trial?: Trial;
@@ -489,6 +490,10 @@ export class View {
           } else if (action==='trial-toggle' && this.panel==='workshop') {
             this.workshop.change('toggle',choice);
             this.show('workshop');
+          } else if ((action==='photo' || action==='pin-photo') && this.panel==='album') {
+            if (action==='pin-photo' && photos(this.stats).some(p=>p.id===choice))
+              updateStats(this.stats,s=>s.pinnedPhoto=choice);
+            this.roomPanel('album',choice);
           } else if (action === 'thing' && this.panel==='keepsakes') {
             this.inspectHome(this.things.find(id=>id===choice));
           } else if (action === 'page' && this.panel === 'bunk') {
@@ -703,11 +708,23 @@ export class View {
     this.enterHome(arrival);
   }
 
+  leaveRoom?:()=>void;
+
+  roomPanel(kind:'album'|'trophies'|'diary'|'things',photo?:string) {
+    if (!this.atHome) return;
+    if (kind==='diary') this.bunk(0);
+    else if (kind==='things') this.inspectHome();
+    else this.open(kind==='album' ? 'album':'trophies',
+      (kind==='album' ? album(this.stats,photo) : trophyCase(this.stats))+
+      '<div class="dialog-actions">'+button('Закрыть','close','primary')+'</div>',false);
+  }
+
   homeCommand(action: Command) {
     if (action === 'pause') {
       if (this.panel) this.close();
+      else if(this.leaveRoom) this.leaveRoom();
       else this.leave();
-    } else if (!this.panel && (action === 'inventory' || action === 'map')) {
+    } else if (!this.leaveRoom && !this.panel && (action === 'inventory' || action === 'map')) {
       this.visit(action === 'inventory' ? 'gear' : 'lift');
     }
   }

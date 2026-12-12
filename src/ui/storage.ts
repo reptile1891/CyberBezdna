@@ -44,6 +44,7 @@ export interface Stats {
   lessonProgress: number;
   career: Career;
   residents: ResidentsLog;
+  pinnedPhoto?: string;
 }
 
 export const HISTORY_LIMIT = 20;
@@ -180,6 +181,7 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
   return { ...saved, cores, starter, unlockedStarters, history, records, endings,
     lessonProgress: Math.floor(bounded(lessonProgress, -1, lessonLength, 0)),
     tipsSeen: Array.isArray(saved.tipsSeen) ? [...new Set(saved.tipsSeen.filter(isTip))] : [],
+    pinnedPhoto: typeof saved.pinnedPhoto==='string' && saved.pinnedPhoto.length<32 ? saved.pinnedPhoto : undefined,
     residents: readResidents(saved.residents,saved.wins+saved.evacuations),
     career: readCareer(saved.career, history), story: readStory(saved.story), activeRun: readCheckpoint(saved.activeRun) };
 }
