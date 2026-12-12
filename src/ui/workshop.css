@@ -1,0 +1,53 @@
+.range-door {
+  display:grid; grid-template-columns:auto 1fr auto; text-align:left; align-items:center;
+  gap:12px; width:100%; min-height:58px; padding:9px 16px; margin:4px 0 12px;
+  color:#fff1cf; border:1px solid #cf9954; border-left:4px solid #ffbc65;
+  background:linear-gradient(90deg,#181617ed,#271d1bd9 57%,#14162a71),url('../art/shelter/range.webp') center 9%/cover;
+  font:inherit;
+}
+.range-door b { font-size:18px; }
+.range-door span { font-size:13px; }
+.range-door:hover,.range-door:focus-visible { border-color:#ffdfaa; color:white; }
+.modal[data-panel="workshop"] { width:min(100%,865px); --glyph:2; scroll-padding-bottom:72px; }
+.bench-row,.range-score { display:grid; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)); margin:10px 0; }
+.bench-row label { color:#b8cbd0; font-size:13px; }
+.bench-row select,.bench-pick select {
+  display:block; font:inherit; width:100%; min-width:0; background:#0b141f; color:#ecffff;
+  border:1px solid #447276; padding:7px; height:40px; margin-top:4px;
+}
+.bench-row article,.bench-tech,.range-score span {
+  padding:12px; border:1px solid #36535a; background:#13242c;
+}
+.bench-row article { border-top:2px solid #68d3cd; }
+.bench-row article p,.bench-tech p,.modal .range-note { font-size:calc(14px * var(--text-scale,1)); margin:6px 0; }
+.bench-title,.bench-pick,.bench-chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.bench-title { justify-content:space-between; }
+.bench-title b,.bench-tech small { color:#ffcb86; font:13px var(--mono); }
+.bench-pick { flex-wrap:nowrap; }
+.bench-pick select { flex:1; margin:0; }
+.bench-chips { margin:8px 0; }
+.bench-chips button {
+  font:13px var(--mono); border:1px solid #427577; background:#0d1923; color:#98e6dc; padding:7px 10px; min-height:34px;
+}
+.bench-chips button:hover { color:#ffbf78; }
+.modal .bench-actions { position:sticky; bottom:0; margin-top:6px; padding:6px 0; background:#0d1620; z-index:1; }
+.range-score { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.range-score span { font-size:13px; color:#a0bfce; }
+.range-score b { display:block; color:#90f4ed; margin-top:4px; font-size:17px; }
+.range-stop { display:none; }
+.in-range .range-stop {
+  display:block; width:100%; min-height:42px; pointer-events:auto; background:#161823f5; color:#ffcd86;
+  border:1px solid #ffa341; font:700 13px var(--mono);
+}
+.in-range .hud-nav :is(.nav-buttons,canvas,.credits,.cargo),.in-range .hud-vitals .depth { display:none; }
+.in-range .hud-mission { border-color:#74fff4; }
+@media (max-height:510px) {
+  .bench-row article,.bench-tech { padding:7px; }
+  .bench-row article p,.bench-tech p,.modal .range-note { font-size:calc(13px * var(--text-scale,1)); }
+  .bench-row .weapon-spec { line-height:1.35; }
+}
+@media (max-width:620px) {
+  .bench-row:has(article) { grid-template-columns:1fr; }
+  .range-score { grid-template-columns:1fr 1fr; }
+  .range-door { gap:8px; padding:8px; }
+}

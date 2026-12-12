@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import './style.css';
 import './ui/shelter.css';
+import './ui/workshop.css';
+import { preloadRange } from './game/range';
 import { preloadShelter, Shelter } from './game/shelter';
 import './ui/title-menu.css';
 import './ui/terminal.css';
@@ -35,7 +37,7 @@ const controls = new Controls(app, command, view.settings);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
-  preload() { preloadArt(this); preloadShelter(this); }
+  preload() { preloadArt(this); preloadShelter(this); preloadRange(this); }
   create() {
     usePixelFiltering(this);
     mobile = new MobileDisplay(app, this.game.canvas, (width, height) => this.scale.resize(width, height), () => controls.reset());
@@ -53,9 +55,9 @@ export const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.NONE, width: 440, height: 248 },
   audio: { noAudio: true },
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
-  scene: [Boot, Shelter, Run]
+  scene: [Boot, Shelter, Run, new Run('range')]
 });
-view.bind((seed, checkpoint, plan) => {
+view.bind((seed, checkpoint, plan, trial) => {
   if (view.atHome) {
     game.scene.stop('shelter');
     view.showMenu();
@@ -63,12 +65,15 @@ view.bind((seed, checkpoint, plan) => {
   if (view.run) {
     view.showMenu();
     game.scene.stop('run');
+    game.scene.stop('range');
   }
-  game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, plan, view, controls, audio, mobile });
+  if (trial) game.scene.start('range', {seed:0, trial, view, controls, audio, mobile});
+  else game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, plan, view, controls, audio, mobile });
 }, () => {
   game.scene.stop('shelter');
   view.showMenu();
   game.scene.stop('run');
+  game.scene.stop('range');
   mobile.useMetroPilot(false);
   audio.setPaused(false);
   audio.scene('menu');

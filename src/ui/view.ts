@@ -1,3 +1,5 @@
+import { Workshop } from './workshop';
+import type { Trial, Results } from '../game/range';
 import type { Arrival, Stop } from '../game/shelter';
 import { remembered } from '../game/city';
 import { attitude, bond, voices } from '../game/data/contacts';
@@ -79,9 +81,11 @@ export interface FieldChoice {
   action: () => void;
 }
 
-export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'bunk' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
+  readonly trial?: Trial;
+  readonly results?: Results;
   readonly textures: Phaser.Textures.TextureManager;
   telemetry: Telemetry;
   supplies: Pouch;
@@ -152,7 +156,8 @@ export class View {
   private hud: HTMLElement;
   private mini: HTMLCanvasElement;
   private fields: Record<string, HTMLElement>;
-  private launch = (_seed?: number, _checkpoint?: RunCheckpoint, _plan?: ExpeditionPlan) => {};
+  private readonly workshop = new Workshop();
+  private launch = (_seed?: number, _checkpoint?: RunCheckpoint, _plan?: ExpeditionPlan, _trial?: Trial) => {};
   atHome = false;
   readonly shelterHud: HTMLElement;
   private enterHome = (_arrival: Arrival) => {};
@@ -216,6 +221,7 @@ export class View {
         </div>
         <div class="hud-nav">
           <div class="nav-buttons"><button data-command="map" aria-label="Карта">⌗</button><button data-command="inventory" aria-label="Инвентарь">▤</button><button data-command="pause" aria-label="Пауза">Ⅱ</button></div>
+          <button type="button" class="range-stop" data-command="pause">Тир · Пауза</button>
           <canvas width="112" height="104" aria-label="Мини-карта"></canvas>
           <div class="hud-kicker credits">КРЕДИТЫ <strong data-field="credits"></strong></div>
           <div class="hud-kicker cargo">ЯДРА <strong data-field="cores"></strong></div>
@@ -284,7 +290,7 @@ export class View {
     this.applyPreferences();
   }
 
-  bind(launch: (seed?: number, checkpoint?: RunCheckpoint, plan?: ExpeditionPlan) => void, leave: () => void, command: (command: Command) => void,
+  bind(launch: (seed?: number, checkpoint?: RunCheckpoint, plan?: ExpeditionPlan, trial?: Trial) => void, leave: () => void, command: (command: Command) => void,
     setMix: (settings: Mix) => void, openingAudio: (active: boolean, resume?: boolean) => void,
     bindingsChanged: () => void, fullscreen: () => Promise<boolean>, enterHome: (arrival:Arrival)=>void) {
     this.enterHome = enterHome;
@@ -299,6 +305,11 @@ export class View {
     }, true);
     this.root.addEventListener('change', event => {
       const field = event.target as HTMLInputElement;
+      if (this.panel==='workshop' && field.dataset.bench) {
+        this.workshop.change(field.dataset.bench,field.value);
+        this.show('workshop');
+        this.modal.querySelector<HTMLElement>('[data-bench="'+field.dataset.bench+'"]')?.focus({preventScroll:true});
+      }
       if (field.name === 'save-file' && field.files?.[0]) void this.readBackup(field.files[0]);
     });
     this.launch = launch;
@@ -314,6 +325,24 @@ export class View {
           this.refreshProfile();
           if (!this.stats.activeRun && !this.stats.story.flags.includes('intro') && !this.stats.runs) this.playOpening(true,true);
           else this.goHome();
+          break;
+        case 'workshop':
+          if (this.atHome || this.run?.trial) this.show('workshop');
+          break;
+        case 'trial-clear':
+          if (this.panel==='workshop') {
+            this.workshop.change('clear','');
+            this.show('workshop');
+          }
+          break;
+        case 'trial-start':
+          if (this.panel==='workshop' || this.panel==='trial-pause') {
+            const trial=this.panel==='trial-pause' ? this.run?.trial : this.workshop.draft;
+            if (trial) this.launch(undefined,undefined,undefined,structuredClone(trial));
+          }
+          break;
+        case 'trial-leave':
+          if (this.run?.trial) this.goHome('bench');
           break;
         case 'loadout': this.show('loadout'); break;
         case 'credits': this.show('credits'); break;
@@ -441,7 +470,10 @@ export class View {
         case 'close': this.close(); break;
         default: {
           const [action, choice] = element.dataset.action?.split('/') ?? [];
-          if (action === 'page' && this.panel === 'bunk') {
+          if (action==='trial-toggle' && this.panel==='workshop') {
+            this.workshop.change('toggle',choice);
+            this.show('workshop');
+          } else if (action === 'page' && this.panel === 'bunk') {
             this.bunk(Number(choice));
           } else if (action === 'preferences' && Object.hasOwn(preferenceTabs, choice)) {
             this.preferenceTab = choice as PreferenceTab;
@@ -818,7 +850,8 @@ export class View {
     this.menu.hidden = true;
     this.hud.hidden = false;
     this.root.parentElement!.classList.add('in-run');
-    if (!resumed) {
+    if (run.trial) this.root.parentElement!.classList.add('in-range');
+    if (!resumed && !run.trial) {
       const current = run.checkpoint();
       updateStats(this.stats, latest => {
         if (latest.activeRun) {
@@ -839,7 +872,7 @@ export class View {
     }
     this.hidePanel();
     this.clearNotice();
-    this.updateMap();
+    if (!run.trial) this.updateMap();
   }
 
   saveActive(record?: RecordId) {
@@ -1005,7 +1038,7 @@ export class View {
     this.result = false;
     this.menu.hidden = false;
     this.hud.hidden = true;
-    this.root.parentElement!.classList.remove('in-run');
+    this.root.parentElement!.classList.remove('in-run','in-range');
     this.syncContinue();
   }
 
@@ -1513,6 +1546,9 @@ export class View {
         <h2>Верстак Марка</h2>
         <div class="shelter-balance">ЯДРА ДАННЫХ <strong>${this.stats.cores}</strong></div>
       </div>
+      <button class="range-door" data-action="workshop">
+        <b>Стрельбище</b><span>Испытай оружие и импланты бесплатно</span>${arrow}
+      </button>
       <p>Выбери оружие для следующего спуска. «Осколок» входит в каждый комплект.</p>
       <div class="starter-grid">${choices.map(id => {
         const weapon = id === 'standard' ? undefined : weapons[id];
@@ -1587,6 +1623,24 @@ export class View {
   }
 
   show(panel: Panel) {
+    if (panel==='workshop') {
+      this.open(panel,this.workshop.markup());
+      return;
+    }
+    if (this.run?.trial && this.run.results) {
+      const {trial, results}=this.run;
+      this.workshop.remember(results,trial);
+      this.open('trial-pause',`
+        <div class="dialog-kicker">МАСТЕРСКАЯ МАРКА · ПАУЗА</div><h2>Итоги серии</h2>
+        <p>${trial.guns.map(key=>weapons[key].name).join(' / ')} · ${timeString(this.run.elapsed)}</p>
+        ${this.workshop.summary(results)}
+        <p>Пик — лучший средний урон в секунду за пять секунд по всем целям. Учитывается снятое здоровье.</p>
+        <div class="dialog-actions">
+          ${button('Продолжить','close','primary')}${button('Изменить сборку','workshop')}
+          ${button('Заново','trial-start')}${button('В убежище','trial-leave','quiet')}
+        </div>`);
+      return;
+    }
     if (this.result && panel === 'pause') return;
     const close = button(text.back, 'close', 'quiet');
     if (panel === 'credits') {
@@ -1768,6 +1822,10 @@ export class View {
   }
 
   private close() {
+    if (this.panel==='workshop') {
+      this.show(this.run?.trial ? 'trial-pause' : 'loadout');
+      return;
+    }
     if (this.panel === 'guidebook') { this.show('pause'); return; }
     if (this.panel === 'weapon-compare' && this.cancelComparison) {
       const back = this.cancelComparison;
@@ -1813,7 +1871,7 @@ export class View {
     this.menu.inert = true;
     this.hud.inert = true;
     this.modal.dataset.panel = panel;
-    this.modal.classList.toggle('title-panel', !this.menu.hidden || this.atHome);
+    this.modal.classList.toggle('title-panel', !this.menu.hidden || this.atHome || !!this.run?.trial);
     this.modal.innerHTML = markup;
     this.modal.querySelector('h2')!.id = 'dialog-title';
     this.modal.parentElement!.hidden = false;

@@ -31,11 +31,11 @@ const places = {
   kira:    { x:324, y:138, label:'Кира', action:'Поговорить с Кирой', pin:[355,68], color:'#71f4ff' },
   archive: { x:448, y:131, label:'Архив', action:'Открыть архив', pin:[473,82], color:'#bfa2ff' },
   mark:    { x:130, y:156, label:'Марк', action:'Поговорить с Марком', pin:[99,119], color:'#ffb26b' },
-  gear:    { x:149, y:184, label:'Снаряжение', action:'Выбрать снаряжение', pin:[132,225], color:'#ffbf69' },
+  gear:    { x:149, y:184, label:'Мастерская', action:'Открыть верстак', pin:[132,225], color:'#ffbf69' },
   table:   { x:349, y:194, label:'Стол дайверов', action:'Присесть за стол', pin:[395,222], color:'#ff91bf' }
 } as const;
 export type Stop = keyof typeof places;
-export type Arrival = 'start' | 'recovery' | 'return';
+export type Arrival = 'start' | 'recovery' | 'return' | 'bench';
 const ids = Object.keys(places) as Stop[];
 const distance = (a:Point,b:Point) => Math.hypot(a.x-b.x,a.y-b.y);
 const clamp = Phaser.Math.Clamp;
@@ -98,7 +98,7 @@ export class Shelter extends Phaser.Scene {
     this.near=this.goal=undefined;
     this.route=[];
     this.guests=[];
-    this.feet=arrival==='recovery' ? {x:182,y:150} : arrival==='return' ? {x:256,y:131} : {x:256,y:205};
+    this.feet=arrival==='bench' ? {x:149,y:184} : arrival==='recovery' ? {x:182,y:150} : arrival==='return' ? {x:256,y:131} : {x:256,y:205};
     this.facing=arrival==='start' ? 6 : 2;
     mobile.useMetroPilot(true);
     controls.enable(true);

@@ -306,9 +306,14 @@ export class EnemyForce {
       .sort((a, b) => distance(a, point) - distance(b, point))[0] ?? center(room);
   }
 
-  private spawn(kind: EnemyId, point: Point, room: Room, elite = false) {
+  // Detached targets stay outside the sector AI and reuse the projection's sprite.
+  hologram(kind: 'gunner' | 'brute', point: Point, sprite?: Phaser.GameObjects.Image) {
+    return this.spawn(kind,point,this.metro.entry,false,sprite);
+  }
+
+  private spawn(kind: EnemyId, point: Point, room: Room, elite = false, reuse?: Phaser.GameObjects.Image) {
     const def = enemies[kind];
-    const sprite = this.scene.add.image(point.x, point.y, '__MISSING')
+    const sprite = reuse ?? this.scene.add.image(point.x, point.y, '__MISSING')
       .setDepth(10).setOrigin(.5, .61).setAlpha(0).setVisible(false);
     drawEnemyFrame(sprite, kind + '-idle', 4, 0, false);
     const enemy: Enemy = {
