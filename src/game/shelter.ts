@@ -295,6 +295,7 @@ export class Shelter extends Phaser.Scene {
     const ui=this.panel, near=this.near;
     for(const id of ids) {
       const label=this.pins[id];
+      label.classList.toggle('has-story',isCrewId(id) && view.stats.errands[id]==='waiting');
       label.classList.toggle('selected',id===(this.goal ?? near));
     }
     ui.querySelector<HTMLElement>('[data-cores]')!.textContent=String(view.stats.cores);

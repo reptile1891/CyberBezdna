@@ -179,3 +179,11 @@
 .film-strip img { width:100%; display:block; }
 .film-strip button[aria-pressed=true] { border-color:#ffbb66; }
 @media(max-height:500px) { .room-photo img { width:31%; } .room-photo,.film-strip { margin:5px 0; } }
+.dispatch-selects .line-select { grid-column:1/-1; }
+.line-job { padding:9px 13px; border-left:3px solid #ffc06d; background:#141c2b; font-size:.92em; }
+.line-job strong { color:#ffd799; }
+.line-job p { margin:5px 0; }
+.line-job b { color:#87fff3; }
+.home-pin.has-story span::before { content:'! '; color:#ffca60; }
+.room-photo img { max-height:33vh; object-fit:contain; background:#0b1523; }
+.film-strip img { height:clamp(34px,6vh,60px); object-fit:cover; }

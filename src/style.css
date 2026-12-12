@@ -965,3 +965,19 @@ button:disabled { cursor: progress; opacity: .46; }
   .shelter-wall summary { flex-wrap: wrap; justify-content: space-between; }
   .relic-rack { order: 2; flex: 1 0 100%; gap: 5px; flex-wrap: wrap; }
 }
+
+/* Keep the entire floor visible when several objectives, beacons and exits are known. */
+.modal[data-panel="map"] { width:min(100%,1100px); padding:clamp(10px,2.1vh,18px); }
+.map-area .map-tools { margin:6px 0 0; justify-content:center; }
+.map-area .map-tools [data-action=close] { margin-left:auto; }
+.map-info .map-exits { margin:6px 0; }
+.map-info h2 { font-size:calc(23px * var(--text-scale,1)); }
+.map-info [data-map-status]:empty { display:none; }
+.map-info .map-legend { justify-content:flex-start; gap:6px 12px; }
+.map-info .seed { display:block; margin-top:10px; }
+@media (min-aspect-ratio: 6/5) {
+  .modal[data-panel="map"] { display:grid; grid-template-columns:minmax(0,34fr) minmax(0,66fr); gap:14px; }
+  .map-info { min-width:0; max-height:calc((100dvh - 74px) / var(--ui-scale,1)); overflow:auto; scrollbar-width:thin; padding-right:6px; }
+  .map-area { align-self:center; min-width:0; }
+  .map-area .full-map { width:min(100%,calc((100dvh - 88px) * 1.634 / var(--ui-scale,1))); }
+}

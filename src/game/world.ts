@@ -1,3 +1,5 @@
+import { lines } from './data/metro-lines';
+import type { CrewId } from './data/shelter-story';
 import type { RoomArchitecture } from './architecture';
 import type { StationVariant } from './data/metro-station';
 import { zeroPlans } from './data/zero-rooms';
@@ -43,6 +45,7 @@ export interface Room extends Point {
 export interface Metro {
   biome: BiomeId;
   seed: number;
+  line?: CrewId;
   tiles: Tile[][];
   rooms: Room[];
   entry: Room;
@@ -115,7 +118,9 @@ function roomDistances(links: Map<number, number[]>, start: number) {
   return distances;
 }
 
-export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
+export function generateMetro(seed: number, biome: BiomeId = 'metro', line?:CrewId): Metro {
+  const branch=biome==='metro' && line ? lines[line] : undefined;
+  if (branch) seed=(seed ^ branch.salt) >>> 0;
   const slums = biome === 'slums';
   const zero = biome === 'zero';
   if (zero) seed = (seed ^ 0x593be6fd) >>> 0;
@@ -132,7 +137,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
   const corner = Math.floor(random() * 3) + GRID * Math.floor(random() * 3);
   const square = [corner, corner + 1, corner + GRID, corner + GRID + 1];
   const cells = new Map(square.map(cell => [cell, adjacent(cell).filter(next => square.includes(next))]));
-  const roomCount = 12 + Math.floor(random() * 3);
+  const roomCount = branch?.rooms ?? 12 + Math.floor(random() * 3);
   while (cells.size < roomCount - 1) {
     const frontier = [...cells.keys()].flatMap(parent => adjacent(parent)
       .filter(next => !cells.has(next)).map(next => ({ parent, next })));
@@ -140,7 +145,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
     cells.set(next, [parent]);
     cells.get(parent)!.push(next);
     for (const neighbor of adjacent(next)) {
-      if (neighbor !== parent && cells.has(neighbor) && random() < 0.35) {
+      if (neighbor !== parent && cells.has(neighbor) && random() < (branch?.loops ?? 0.35)) {
         cells.get(next)!.push(neighbor);
         cells.get(neighbor)!.push(next);
       }
@@ -172,7 +177,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
       id: cell, gx, gy, x: 1 + gx * SECTOR_W + Math.floor(SECTOR_W / 2),
       y: 1 + gy * SECTOR_H + Math.floor(SECTOR_H / 2),
       width: kind === 'boss' ? 21 : street?.w ?? plan.w, height: kind === 'boss' ? 15 : street?.h ?? plan.h,
-      name: kind === 'entry' ? (zero ? 'Шлюз за пределом карты' : data ? 'Порт нижнего спуска' : rot ? 'Карантинный спуск' : iron ? 'Грузовой спуск' : slums ? 'Затопленный спуск' : 'Шлюз экспедиции') :
+      name: kind === 'entry' ? (zero ? 'Шлюз за пределом карты' : data ? 'Порт нижнего спуска' : rot ? 'Карантинный спуск' : iron ? 'Грузовой спуск' : slums ? 'Затопленный спуск' : branch?.name ?? 'Шлюз экспедиции') :
         kind === 'boss' ? (zero ? 'Центральное ядро' : data ? 'Платформа ХОРА' : rot ? 'Ложе MATRIARCH-07' : iron ? 'Ядро ARCHITECT-01' : slums ? 'Операционная Мясника' : 'Пост WARDEN-09') :
         kind === 'secret' ? (zero ? 'Глухой архив' : data ? 'Цифровой склеп' : rot ? 'Мёртвый холодильник' : iron ? 'Запас реактора' : slums ? 'Запечатанный тайник' : 'Архив Смотрителя') : street?.name ?? plan.name,
       kind, style, distance: distances.get(cell)!, neighbors, spawns: [],
@@ -269,7 +274,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro'): Metro {
     }
   }
   return {
-    biome, seed, tiles, rooms, gate, relays,
+    biome, seed, line:branch ? line : undefined, tiles, rooms, gate, relays,
     entry: rooms.find(room => room.kind === 'entry')!,
     boss: rooms.find(room => room.kind === 'boss')!,
     secret: rooms.find(room => room.kind === 'secret')!

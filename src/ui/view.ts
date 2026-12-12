@@ -1,3 +1,4 @@
+import { lines as metroLines, isLine } from '../game/data/metro-lines';
 import { isResident, readyToTalk, residentSpeaker, residents, type ResidentId } from '../game/data/residents';
 import { residentCards } from './residents';
 import { Workshop } from './workshop';
@@ -23,7 +24,7 @@ import { boardOffers, campaign, conditions, contractBonus, contractStatus, contr
 import type { ExpeditionPlan, ExpeditionProgress } from '../game/expedition';
 import { isBiome } from '../game/biomes';
 import { hasEnding, hasReturned, recordCareer } from './career';
-import { boardMarkup, careerMarkup, replayTalk } from './expedition-board';
+import { errandStatus, boardMarkup, careerMarkup, replayTalk } from './expedition-board';
 import kiraPortrait from '../art/story/portraits/kira.webp';
 import { creditsMarkup, titleMenu } from './title-menu';
 import veraPortrait from '../art/story/portraits/vera.webp';
@@ -494,6 +495,8 @@ export class View {
             if (action==='pin-photo' && photos(this.stats).some(p=>p.id===choice))
               updateStats(this.stats,s=>s.pinnedPhoto=choice);
             this.roomPanel('album',choice);
+          } else if (action==='replay-job' && this.panel==='album' && isLine(choice) && this.stats.errands[choice]==='read') {
+            this.personalStory(choice,true);
           } else if (action === 'thing' && this.panel==='keepsakes') {
             this.inspectHome(this.things.find(id=>id===choice));
           } else if (action === 'page' && this.panel === 'bunk') {
@@ -532,6 +535,12 @@ export class View {
         else if (isBiome(input.value) && hasEnding(this.stats)) this.draft = { mode: 'dive', biome: input.value, condition: this.draft.condition };
         this.show('expeditions');
         this.modal.querySelector<HTMLSelectElement>('[name="expedition-route"]')?.focus({ preventScroll: true });
+        return;
+      }
+      if (name==='metro-line' && this.panel==='expeditions' && this.draft.mode==='campaign') {
+        this.draft.line=isLine(input.value) ? input.value : undefined;
+        this.show('expeditions');
+        this.modal.querySelector<HTMLSelectElement>('[name="metro-line"]')?.focus({preventScroll:true});
         return;
       }
       if (name === 'expedition-condition' && this.panel === 'expeditions') {
@@ -741,11 +750,24 @@ export class View {
     this.refreshProfile();
     if (isCrewId(place)) {
       if (place==='kira' && !this.stats.story.flags.includes('campaign-briefing')) { this.briefing(); return; }
+      if (this.stats.errands[place]==='waiting') {
+        this.personalStory(place);
+        return;
+      }
       const lines = shelterTalk(place,this.stats.story.discovered,this.stats.history[0]?.outcome);
       this.converse(crew[place].name,[...lines,[crew[place].name,replayTalk(place,this.stats)]],
         ()=>this.hidePanel(),{portrait:place});
     } else if (place==='bunk') this.bunk(0);
     else this.show(place==='gear' ? 'loadout' : place==='table' ? 'commons' : place==='lift' ? 'expeditions' : 'archive');
+  }
+
+  private personalStory(id:CrewId,replay=false) {
+    const job=metroLines[id];
+    this.converse(job.title,job.talk,read=>{
+      if(read && !replay) updateStats(this.stats,s=>s.errands[id]='read');
+      if(replay) this.roomPanel('album',id);
+      else this.hidePanel();
+    },{portrait:id});
   }
 
   private launchPlan() {
@@ -1133,7 +1155,7 @@ export class View {
 
   private evacuationReward(run: RunView) {
     const { contract, condition, secured } = this.returnReward(run, 'evacuation');
-    return `<ul class="dispatch-receipt" aria-label="Ядра к сохранению">
+    return errandStatus(this.stats,run.expedition,run.metro.biome==='metro')+`<ul class="dispatch-receipt" aria-label="Ядра к сохранению">
       <li><strong>Найдено ядер</strong><span>${run.cores}</span></li>
       <li><strong>Премия за контракт</strong><span>+${contract}</span></li>
       ${run.expedition.plan.condition ? `<li><strong>Премия за особое условие</strong><span>+${condition}</span></li>` : ''}
@@ -1149,6 +1171,9 @@ export class View {
           (latest.activeRun.biome ?? 'metro') !== run.metro.biome || latest.activeRun.elapsed > run.elapsed) return;
       const { plan } = run.expedition;
       const { complete, status, contracted, modified, contract, condition, secured } = this.returnReward(run, outcome);
+      const delivery=plan.line && run.expedition.parcel && (outcome==='victory' || outcome==='evacuation') &&
+        !latest.errands[plan.line] ? plan.line : undefined;
+      if(delivery) latest.errands[delivery]='waiting';
       latest.cores += secured;
       latest.kills += run.kills;
       const records: string[] = [];
@@ -1183,7 +1208,7 @@ export class View {
       recordCareer(latest, run.metro.biome, run.expedition, run.cores, run.elapsed, outcome, complete, contracted, modified, !!finale);
       latest.history = [record, ...latest.history].slice(0, HISTORY_LIMIT);
       latest.activeRun = null;
-      return { secured, contract, condition, records };
+      return { secured, contract, condition, records, delivery };
     });
     return value && { saved, ...value };
   }
@@ -1290,14 +1315,18 @@ export class View {
       dive && outcome === 'victory' ? ['Вылазка завершена', 'Марк встретил тебя у выхода. Ядра в убежище, снаряжение вылазки осталось на глубине.'] : messages[outcome];
     const died = outcome === 'death';
     const lastHit = died ? run.telemetry.incoming.at(-1) : undefined;
+    const lineId=run.expedition.plan.line;
+    const missed=lineId && !this.stats.errands[lineId] ? metroLines[lineId] : undefined;
     const markup = `
       <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : finale ? 'ГЛУБИНА −06 · ВОЗВРАЩЕНИЕ' : 'СИГНАЛ СТАБИЛЕН'}</div>
       <h2>${title}</h2><p>${description}</p>
+      ${missed ? `<p>«${missed.title}» · ${run.expedition.parcel ? 'запись потеряна' : 'запись не собрана'}. Можно повторить маршрут «${missed.name}».</p>` : ''}
       ${receipt?.saved === false ? '<p class="storage-warning" role="status">Браузер не записал результат. В этой вкладке он доступен до её закрытия.</p>' : ''}
       <div class="result-grid">
         <span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span>
         <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : receipt?.saved === false ? 'ЯДЕР В ЭТОЙ ВКЛАДКЕ' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
+      ${receipt.delivery ? `<p class="line-job">«${metroLines[receipt.delivery].title}» · запись доставлена. В убежище тебя ждёт ${metroLines[receipt.delivery].speaker}.</p>` : ''}
       ${died ? postmortem(run, receipt.records) : ''}
       ${lastHit ? '<aside class="radio-card"></aside>' : ''}
       ${progress || condition ? `<ul class="dispatch-receipt">
@@ -1813,6 +1842,7 @@ export class View {
       const condition = this.run?.expedition.plan.condition;
       const goal = this.run?.expedition.plan.mode === 'campaign' ? chapterGoals[this.run.metro.biome] : undefined;
       this.open(panel, `<div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
+        ${this.run ? errandStatus(this.stats,this.run.expedition,this.run.metro.biome==='metro') : ''}
         ${goal ? `<div class="chapter-objective"><strong>${this.lastHUD?.objective ?? 'Цель экспедиции'}</strong><p>${goal}</p></div>` : ''}
         ${progress || condition ? `<ul class="dispatch-receipt">
           ${progress ? `<li><strong>${progress.title}</strong><span>${progress.ready ? 'Готов к сдаче' : progress.text}</span></li>` : ''}
@@ -1864,27 +1894,33 @@ export class View {
       const biome = biomes[run.metro.biome];
       const discovered = run.metro.rooms.filter(room => room.discovered);
       const contract = this.contractProgress(run);
-      this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biome.depth}</div><h2>${biome.name}</h2>
+      this.open(panel, `<div class="map-info"><div class="dialog-kicker">ГЛУБИНА ${biome.depth}</div><h2>${biome.name}</h2>
         <div class="map-objective">${this.lastHUD?.objective ?? ''}${contract ? ' · ' + contract.title + ' · ' + (contract.ready ? 'Готов к сдаче' : contract.text) : ''}</div>
+        ${errandStatus(this.stats,run.expedition,run.metro.biome==='metro')}
         <p class="map-exits">${mapExits(run.metro, run.player)}</p>
         ${run.metro.rooms.filter(r=>r.beacon).map(r=>`<p class="map-exits">Маяк «!» · ${r.beacon} · сектор ${r.id}</p>`).join('')}
         ${run.metro.rooms.filter(r=>r.rescue).map(r=>`<p class="map-exits">SOS · ${r.rescue} · сектор ${r.id} · ${r.cleared?'Подойди и поговори':'Зачисти сектор'}</p>`).join('')}
         <div class="map-tools" aria-label="Управление картой">
-          <button type="button" class="btn quiet" data-map-zoom="out" aria-label="Уменьшить карту">−</button>
-          <button type="button" class="btn quiet" data-map-zoom="in" aria-label="Увеличить карту">+</button>
-          <button type="button" class="btn quiet" data-map-zoom="reset">Обзор</button>
           <button type="button" class="btn quiet" data-map-pin aria-pressed="false">Поставить отметку</button>
           <button type="button" class="btn quiet" data-map-clear>Убрать отметку</button>
           <button type="button" class="btn quiet" data-route-gate="entry">К эвакуации</button>
           ${run.metro.boss.discovered ? '<button type="button" class="btn quiet" data-route-gate="boss">К спуску</button>' : ''}
         </div><small data-route-status role="status"></small><small data-map-status role="status"></small>
-        <canvas tabindex="0" width="768" height="470" class="full-map" aria-label="Карта открытых секторов. Стрелки перемещают карту."></canvas>
         <div class="map-legend"><span>■ Зачищено</span><span>□ Угроза</span><span>◇ Реле</span>
           <span>▶ Выход из текущего сектора</span><span>┄ Проход в туман</span><span>↥ Босс и шлюз</span><span>↧ Вход и эвакуация</span>
           <span>Т Сервис</span><span>△ Торговец</span><span>+ Клиника</span><span>○ Событие</span><span>▽ Отметка</span></div>
         <details class="map-directory"><summary>Названия секторов</summary><ul>${discovered.map(room =>
           `<li><button type="button" class="btn quiet" data-room-pin="${room.id}"><b>${room.id.toString().padStart(2, '0')}</b> ${room.name}</button></li>`).join('')}</ul></details>
-        <div class="map-footer">${close}<small class="seed">SEED ${run.seed}</small></div>`);
+        <small class="seed">SEED ${run.seed}</small></div>
+        <div class="map-area">
+        <canvas tabindex="0" width="768" height="470" class="full-map" aria-label="Карта открытых секторов. Стрелки перемещают карту."></canvas>
+          <div class="map-tools">
+          <button type="button" class="btn quiet" data-map-zoom="out" aria-label="Уменьшить карту">−</button>
+          <button type="button" class="btn quiet" data-map-zoom="in" aria-label="Увеличить карту">+</button>
+          <button type="button" class="btn quiet" data-map-zoom="reset">Обзор</button>
+            ${close}
+          </div>
+        </div>`);
       linkMap(this.modal, run, () => this.updateMap());
       run.lessonAction('map');
     } else if (panel === 'inventory' && this.run) {

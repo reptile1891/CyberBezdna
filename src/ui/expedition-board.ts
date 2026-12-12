@@ -1,3 +1,5 @@
+import { lines, lineIds, lineProgress } from '../game/data/metro-lines';
+import type { ExpeditionProgress } from '../game/expedition';
 import { biomes } from '../game/biomes';
 import { weapons } from '../game/catalog';
 import { conditions, conditionIds, contractBonus, contractText, contractTitle, depths, diveKits } from '../game/expedition';
@@ -6,11 +8,21 @@ import type { CrewId } from '../game/data/shelter-story';
 import { achievements, badges, favorite, hasEnding, hasReturned } from './career';
 import type { Stats } from './storage';
 
+export function errandStatus(stats:Stats,p:ExpeditionProgress,metro:boolean) {
+  const id=p.plan.line;
+  if(!id || stats.errands[id]) return '';
+  const line=lines[id];
+  const status=p.parcel ? 'Запись получена. Вернись живым.' : !metro ? 'Метро пройдено без записи' :
+    line.goal+' · '+lineProgress(p)+'/'+line.count;
+  return `<p class="map-exits">${line.name} · ${line.speaker} · ${status}</p>`;
+}
+
 export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: ContractOffer[], portrait: string) {
   const graduated = hasEnding(stats);
   const veteran = hasReturned(stats);
   const condition = plan.condition && conditions[plan.condition];
   const kit = diveKits[plan.biome];
+  const line=plan.line && lines[plan.line];
   return `<div class="dispatch-header">
       <div><div class="dialog-kicker">УБЕЖИЩЕ · ЧАСТОТА КИРЫ</div><h2>Подготовка экспедиции</h2>
       <p>«С поверхности поступили три заявки. Берёшь одну или идёшь по своим делам».</p></div>
@@ -26,7 +38,15 @@ export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: Contract
         <option value="">Обычные условия</option>
         ${conditionIds.map(id => `<option value="${id}" ${plan.condition === id ? 'selected' : ''}>${conditions[id].name}</option>`).join('')}
       </select></label>
+      ${plan.mode==='campaign' ? `<label class="line-select">Ветка метро
+        <select name="metro-line"><option value="">Обычный спуск</option>
+          ${lineIds.map(id=>`<option value="${id}" ${plan.line===id?'selected':''}>${lines[id].name} · ${lines[id].speaker}${stats.errands[id]?' ✓':''}</option>`).join('')}
+        </select></label>` : ''}
     </div>
+    ${line && plan.line ? `<div class="line-job"><strong>${line.name} · ${line.layout}</strong>
+      ${stats.errands[plan.line] ? `<p>«${line.title}» · запись доставлена${stats.errands[plan.line]==='waiting'?' · поговори в убежище':''}.</p>` :
+        `<p>${line.speaker} · «${line.request}»</p><b>${line.goal} и вернись живым.</b> Поговори в убежище, чтобы получить снимок.`}
+      </div>` : ''}
     ${plan.mode === 'dive' ? `<p class="dispatch-note">Отдельная вылазка на один этаж. Для сдачи контракта нужны два реле, победа над боссом и эвакуация.
       Стартовый комплект — «Осколок», «${weapons[kit.gun].name}», импланты ${kit.implants.length} · аптечки ${kit.medkit} · глушилки ${kit.jammer}.</p>` :
       !graduated ? '<p class="dispatch-note">Глубинные вылазки откроются после сюжетного решения у ядра.</p>' : ''}

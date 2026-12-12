@@ -1,3 +1,7 @@
+import kira from '../art/story/portraits/kira.webp';
+import vera from '../art/story/portraits/vera.webp';
+import mark from '../art/story/portraits/mark.webp';
+import { lineIds, lines, isLine } from '../game/data/metro-lines';
 import receiver from '../art/story/intro/receiver.webp';
 import workshop from '../art/story/intro/workbench.webp';
 import station from '../art/story/intro/station.webp';
@@ -17,6 +21,14 @@ export function photos(stats:Stats) {
   if(stats.records.length>=6) pictures.push({id:'city',src:city,title:'Город наверху',note:'Нашёл в архиве чей-то снимок из окна. Мы с Лидой спорили, видно ли отсюда нашу крышу. Пожалуй, я проиграл.'});
   if(Object.values(stats.residents).some(row=>row?.place==='home'))
     pictures.push({id:'refuge',src:refuge,title:'Новая смена',note:'Пытался снять всех вместе. Пока выставлял таймер, на пульте загорелся вызов и все разбежались. Зато видно, сколько теперь у нас стульев.'});
+  const portraits={kira,vera,mark};
+  const notes={
+    kira:'Снимал, пока Кира перематывала плёнку. Потом весь вечер слышал, как она стучит карандашом по пульту.',
+    vera:'Мы ещё час сидели над расписанием. Утром Вера попросила меня распечатать для неё схему ветки.',
+    mark:'Я сказал, что пора обновить цеховую фотографию. Марк даже вымыл руки. А комбинезон, конечно, оставил.'
+  };
+  for(const id of lineIds) if(stats.errands[id]==='read')
+    pictures.push({id,src:portraits[id],title:lines[id].speaker+' · '+lines[id].title,note:notes[id]});
   return pictures;
 }
 
@@ -30,7 +42,8 @@ export function album(stats:Stats,id?:string) {
   const item=all.find(p=>p.id===id) ?? current;
   return `<h2>Снимки Рифа</h2><article class="room-photo">
     <img alt="${item.title}" src="${item.src}"><div><strong>${item.title}</strong><p>${item.note}</p>
-    <button data-action="pin-photo/${item.id}" ${item.id===current.id?'disabled':''}>${item.id===current.id?'На стене':'Повесить на стену'}</button></div></article>
+    <button class="btn quiet" data-action="pin-photo/${item.id}" ${item.id===current.id?'disabled':''}>${item.id===current.id?'На стене':'Повесить на стену'}</button>
+    ${isLine(item.id)?`<button class="btn quiet" data-action="replay-job/${item.id}">Вспомнить разговор</button>`:''}</div></article>
     <div class="film-strip">${all.map(p=>`<button data-action="photo/${p.id}" aria-pressed="${p.id===item.id}"><img src="${p.src}" alt="${p.title}"></button>`).join('')}</div>`;
 }
 

@@ -1,3 +1,4 @@
+import { lines, lineProgress } from './data/metro-lines';
 import { distress } from './data/residents';
 import { Range, rangeMap, type Trial } from './range';
 import { DistrictPulse } from './district-pulse';
@@ -222,7 +223,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.expedition = options.checkpoint?.expedition ?? options.carry?.expedition ?? expeditionProgress(options.plan ?? campaign);
     if (options.carry) this.expedition.relays = 0;
     this.past = remembered(this.dive ? [] : options.view.stats.history);
-    this.metro = options.trial ? rangeMap() : generateMetro(options.seed, options.checkpoint?.biome ?? options.biome ?? this.expedition.plan.biome);
+    this.metro = options.trial ? rangeMap() : generateMetro(options.seed, options.checkpoint?.biome ?? options.biome ?? this.expedition.plan.biome, this.expedition.plan.line);
     if (!this.dive) {
       this.telemetry.city ??= structuredClone(this.past);
       this.telemetry.city.districts[this.metro.biome] ??= {};
@@ -709,7 +710,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.heldWeapon = this.add.image(this.player.x, this.player.y, weaponAtlas, gun)
       .setOrigin(0.68, 0.53).setScale(weaponAtlas === 'gear' ? .42 : .21).setDepth(13);
     this.lootMarker = this.add.image(0, 0, 'effects', 'charge').setDepth(7).setTint(0x86ebff).setVisible(false);
-    this.terminalMarker = this.add.image(0, 0, 'rot-props', 'mark-service').setDepth(15).setVisible(false);
+    this.terminalMarker = this.add.image(0, 0, 'rot-props', 'mark-service').setDepth(8).setVisible(false);
     this.aimMark = this.add.graphics().setDepth(18);
     this.droneSprites = Array.from({ length: 2 }, () => this.add.image(0, 0, 'actors', 'drone')
       .setScale(0.65).setTint(0x79ffdb).setDepth(12).setVisible(false));
@@ -943,7 +944,7 @@ export class Run extends Phaser.Scene implements RunView {
     }
     this.loot.push(item);
     const icon = kind === 'exit' || kind === 'evac' || kind === 'gate' ? 'route' : kind;
-    this.markers.set(item, this.add.image(point.x, point.y - 20, 'rot-props', 'mark-' + icon).setDepth(15).setVisible(false));
+    this.markers.set(item, this.add.image(point.x, point.y - 20, 'rot-props', 'mark-' + icon).setDepth(8).setVisible(false));
   }
 
   get eventSites() { return this.exploration.sites; }
@@ -1182,6 +1183,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.credits += 20;
       this.cores++;
       this.expedition.relays++;
+      this.collectParcel();
       const bonus = this.encounters.complete('relay');
       this.security?.add(this.condition === 'alarm' ? 29 : 9);
       this.fx.ring(loot, 0x46ff91, 38);
@@ -1192,7 +1194,10 @@ export class Run extends Phaser.Scene implements RunView {
       audio.at('relay-online', loot, 1 + .11 * this.expedition.relays);
     } else if (loot.kind === 'core') {
       this.cores++;
-      if (loot.room === this.metro.secret) this.expedition.archives++;
+      if (loot.room === this.metro.secret) {
+        this.expedition.archives++;
+        this.collectParcel();
+      }
       loot.used = true;
       this.fx.ring(loot, 0x00e5ff, 32);
       this.options.view.notice('Ядро данных найдено · Эвакуация на входе');
@@ -1293,7 +1298,7 @@ export class Run extends Phaser.Scene implements RunView {
     const item: Loot = { x: point.x, y: point.y, kind: 'groundGun', room: this.room, sprite, frame: '', used: false, travel: 0 };
     this.setGroundGun(item, gun);
     this.loot.push(item);
-    this.markers.set(item, this.add.image(point.x, point.y, 'rot-props', 'mark-cache').setDepth(15).setVisible(false));
+    this.markers.set(item, this.add.image(point.x, point.y, 'rot-props', 'mark-cache').setDepth(8).setVisible(false));
   }
 
   private takeWeapon(weapon: WeaponId, slot = this.activeSlot, variant?: Variant, fromCache = false) {
@@ -1333,8 +1338,17 @@ export class Run extends Phaser.Scene implements RunView {
     }
   }
 
+  private collectParcel() {
+    const id=this.metro.line;
+    if(!id || this.expedition.parcel || this.options.view.stats.errands[id]) return;
+    if(lineProgress(this.expedition)<lines[id].count) return;
+    this.expedition.parcel=true;
+    this.options.view.transmit([lines[id].speaker,lines[id].received]);
+  }
+
   private finishEvent(site: ExpeditionEvent, outcome: EventOutcome) {
     this.expedition.events++;
+    this.collectParcel();
     let receipt = outcome.notice;
     for (const reward of outcome.rewards) receipt = this.eventReward(reward) ?? receipt;
     if (this.ended) return;

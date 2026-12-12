@@ -1,3 +1,5 @@
+import { isLine } from './data/metro-lines';
+import type { CrewId } from './data/shelter-story';
 import { biomes, isBiome } from './biomes';
 import type { BiomeId } from './biomes';
 import { enemies, weapons } from './catalog';
@@ -58,7 +60,7 @@ const targetEnemies: Record<BiomeId, readonly [EnemyId, EnemyId]> = {
 };
 
 export type ContractOffer = { id: ContractId; biome: BiomeId; variant: 0 | 1 };
-export type ExpeditionPlan = { mode: 'campaign' | 'dive'; biome: BiomeId; contract?: ContractOffer; condition?: ConditionId };
+export type ExpeditionPlan = { mode: 'campaign' | 'dive'; biome: BiomeId; line?: CrewId; contract?: ContractOffer; condition?: ConditionId };
 export const campaign: ExpeditionPlan = { mode: 'campaign', biome: 'metro' };
 
 export const contractTitle = (offer: ContractOffer) => contractNames[offer.id];
@@ -103,6 +105,7 @@ export function boardOffers(seed: number, runs: number, plan: ExpeditionPlan, re
 
 export type ExpeditionProgress = {
   plan: ExpeditionPlan;
+  parcel?: boolean;
   elites: number;
   targetKills: number;
   sectors: number;
@@ -132,6 +135,8 @@ export function readExpedition(value: unknown): ExpeditionProgress | undefined {
   const plan = p.plan;
   if (!object(plan) || !isBiome(plan.biome) ||
     !(plan.mode === 'dive' || plan.mode === 'campaign' && plan.biome === 'metro') ||
+    plan.line !== undefined && (plan.mode !== 'campaign' || !isLine(plan.line)) ||
+    p.parcel !== undefined && (!plan.line || typeof p.parcel !== 'boolean') ||
     plan.condition !== undefined && !isCondition(plan.condition)) return;
   const offer = plan.contract;
   if (offer !== undefined && (!isContractOffer(offer) || offer.biome !== plan.biome && (plan.mode === 'dive' || offer.id !== 'depth'))) return;

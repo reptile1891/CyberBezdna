@@ -29,6 +29,8 @@ function pickFamily(world: Metro, room: Room, facilities: readonly Facility[], t
     if (room.kind === 'secret') return 'archive';
     if (room.kind === 'entry') return 'metroSupply';
     if (room.id === trainRoom || room.style === 2) return 'depot';
+    if (world.line && room.style % 2===1)
+      return world.line==='kira' ? 'platform' : world.line==='mark' ? 'depot' : 'metroSupply';
     return ([ 'platform', 'substation', 'depot', 'substation', 'substation', 'platform',
       'metroSupply', 'substation', 'platform', 'metroSupply', 'depot', 'substation' ] as const)[room.style];
   }

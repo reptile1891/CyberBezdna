@@ -1,3 +1,5 @@
+import { lineIds } from '../game/data/metro-lines';
+import type { CrewId } from '../game/data/shelter-story';
 import { readResidents, type ResidentsLog } from '../game/data/residents';
 import { lessonLength } from '../game/entry-guide';
 import { isTip } from '../game/mechanics-guide';
@@ -45,6 +47,7 @@ export interface Stats {
   career: Career;
   residents: ResidentsLog;
   pinnedPhoto?: string;
+  errands:Partial<Record<CrewId,'waiting'|'read'>>;
 }
 
 export const HISTORY_LIMIT = 20;
@@ -55,7 +58,7 @@ const settings: Settings = {
 };
 const initialStats: Stats = {
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
-  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, tipsSeen: [], lessonProgress: 0, career: emptyCareer, residents: {}
+  starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, tipsSeen: [], lessonProgress: 0, career: emptyCareer, residents: {}, errands: {}
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -181,6 +184,8 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
   return { ...saved, cores, starter, unlockedStarters, history, records, endings,
     lessonProgress: Math.floor(bounded(lessonProgress, -1, lessonLength, 0)),
     tipsSeen: Array.isArray(saved.tipsSeen) ? [...new Set(saved.tipsSeen.filter(isTip))] : [],
+    errands: Object.fromEntries(lineIds.filter(id=>saved.errands?.[id]==='waiting' || saved.errands?.[id]==='read')
+      .map(id=>[id,saved.errands[id]])),
     pinnedPhoto: typeof saved.pinnedPhoto==='string' && saved.pinnedPhoto.length<32 ? saved.pinnedPhoto : undefined,
     residents: readResidents(saved.residents,saved.wins+saved.evacuations),
     career: readCareer(saved.career, history), story: readStory(saved.story), activeRun: readCheckpoint(saved.activeRun) };
