@@ -17,7 +17,7 @@ function assign(world: Metro, unit: Enemy, time: number, panel: Point | undefine
   const phase = Math.floor(time / 4) + unit.id;
   const drone = unit.kind === 'drone' || unit.kind === 'repair' || unit.kind === 'ironMite';
   let duty: Duty = drone ? 'scan' : phase % 3 ? 'walk' : 'watch';
-  const corpse = !unit.inspected && remains.find(({record}) => gap(unit, record) < 74 &&
+  const corpse = !unit.inspected && remains.find(({record}) => !record.summoned && gap(unit, record) < 74 &&
     gangs[record.kind as keyof typeof gangs] === unit.gang && canSee(world, unit, record));
   let focus: Point | undefined;
   if (corpse) {
@@ -46,6 +46,11 @@ export function patrol(world: Metro, unit: Enemy, time: number, dt: number, seen
   remains: readonly {record: RemainsCheckpoint}[]) {
   let task = unit.visual.post;
   if (!task || task.until <= time) task = unit.visual.post = assign(world, unit, time, panel(unit), remains);
+  if (task.duty==='service' && task.focus && !panel(unit)) {
+    task.duty='watch';
+    task.focus=undefined;
+    task.until=time+.7;
+  }
   const target = task.focus ?? task.goal;
   const working = task.focus && gap(unit, target) < unit.radius + 17 && canSee(world, unit, task.goal);
   const distance = gap(unit, task.goal);
@@ -57,8 +62,8 @@ export function patrol(world: Metro, unit: Enemy, time: number, dt: number, seen
     unit.angle += Math.sin(time * 6) * .28;
     if (seen) {
       const repair = task.duty === 'service';
-      const x = unit.x + Math.cos(unit.angle) * (unit.radius + 3);
-      const y = unit.y + Math.sin(unit.angle) * (unit.radius + 3);
+      const x = repair ? target.x : unit.x + Math.cos(unit.angle) * (unit.radius + 3);
+      const y = repair ? target.y : unit.y + Math.sin(unit.angle) * (unit.radius + 3);
       ink.lineStyle(1, repair ? 0x8eeeff : 0xf3cb8b, .8).lineBetween(unit.x, unit.y, x, y);
       if (repair && time % .8 < .32) ink.fillStyle(0xffcc88, .8).fillRect(x + 2, y - 2, 2, 1).fillRect(x - 2, y - 3, 1, 2);
     }
@@ -68,4 +73,23 @@ export function patrol(world: Metro, unit: Enemy, time: number, dt: number, seen
     ink.lineStyle(1, 0x73faff, .65).lineBetween(unit.x - 6, y, unit.x + 6, y);
   }
   return task.duty;
+}
+
+// A short, walkable sidestep behind a real corner. Called once per retreat,
+// using only the last position that the unit could actually see.
+export function findCover(world: Metro, unit: Enemy, threat: Point, others: readonly Enemy[], reach: number) {
+  const away = Math.atan2(unit.y-threat.y,unit.x-threat.x);
+  let best: Point | undefined, score = -Infinity;
+  for (const turn of [0,.48,-.48,.95,-.95,1.42,-1.42,1.85,-1.85]) {
+    const dx=Math.cos(away+turn)*4, dy=Math.sin(away+turn)*4;
+    for (let d=4; d<=reach; d+=4) {
+      const p={ x:unit.x+dx*d/4, y:unit.y+dy*d/4 };
+      if (!inRoom(unit.room,p.x,p.y,-.75) || blocked(world,p.x,p.y,unit.radius)) break;
+      if (d<12 || canSee(world,threat,p) || others.some(e=>e!==unit && e.hp>0 && gap(e,p)<e.radius+unit.radius)) continue;
+      const rank=gap(p,threat)-d*.63;
+      if (rank>score) { score=rank; best=p; }
+      break;
+    }
+  }
+  return best;
 }

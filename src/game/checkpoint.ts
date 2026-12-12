@@ -148,7 +148,7 @@ function isEnemy(value: unknown) {
     natural(e.phase) && e.phase <= maxPhase && natural(e.attackPhase) && e.attackPhase <= maxPhase &&
     [e.weakenedUntil, e.silencedUntil, e.boostUntil, e.expiresAt, e.trackUntil, e.retreatUntil].every(value => value === undefined || finite(value)) &&
     [e.searched, e.inspected, e.called].every(flag => flag === undefined || typeof flag === 'boolean') &&
-    (e.lastContact === undefined || position(e.lastContact)) &&
+    [e.lastContact, e.shelterAt, e.peekFrom].every(point => point === undefined || position(point)) &&
     (e.split === undefined || typeof e.split === 'boolean') &&
     (e.exposedUntil === undefined || finite(e.exposedUntil) && e.exposedUntil >= 0) &&
     (e.attackHit === undefined || typeof e.attackHit === 'boolean') &&

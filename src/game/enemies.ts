@@ -1,6 +1,6 @@
 import type { BiomeId } from './biomes';
 import { collapseDuration } from './last-stand';
-import { patrol, type Post } from './patrol';
+import { findCover, patrol, type Post } from './patrol';
 import type { Report } from './data/airwaves';
 import { finishPose, type Finish } from './finishes';
 import { enemyMaterial, MAX_SUMMONED_REMAINS } from './enemy-look';
@@ -41,6 +41,8 @@ export interface Enemy extends Target {
   inspected?: boolean;
   called?: boolean;
   retreatUntil?: number;
+  shelterAt?: Point;
+  peekFrom?: Point;
   exposedUntil?: number;
   angle: number;
   lockAt: number;
@@ -1162,6 +1164,9 @@ export class EnemyForce {
         enemy.state = 'chase';
         if (!boss && target === player) this.hooks.report(enemy, 'spot');
       }
+      if (enemy.peekFrom && time >= (enemy.retreatUntil ?? 0) && (seen || time >= (enemy.retreatUntil ?? 0)+.92)) {
+        enemy.peekFrom = enemy.shelterAt = undefined;
+      }
       if (enemy.state === 'recover' && time >= enemy.until) enemy.state = 'chase';
       if (enemy.state === 'chase' && !seen && time >= (enemy.trackUntil ?? 0)) {
         enemy.state = 'idle';
@@ -1202,9 +1207,17 @@ export class EnemyForce {
         }
         const sight = seen ? target : enemy.lastContact ?? enemy;
         enemy.angle = Math.atan2(sight.y - enemy.y, sight.x - enemy.x);
-        if (squad && seen && def.speed && enemy.retreatUntil === undefined && enemy.kind !== 'psycho' &&
-            enemy.hp < eliteHealth(def.hp,enemy.elite)*.28 && range < 78) enemy.retreatUntil = time + .85;
-        const retreat = squad && seen && (enemy.retreatUntil ?? 0) > time;
+        if (squad && seen && def.speed && enemy.retreatUntil === undefined && enemy.kind !== 'psycho') {
+          const injured = enemy.hp < eliteHealth(def.hp,enemy.elite)*.28 && range < 78;
+          const ranged = enemy.kind==='gunner' || enemy.kind==='sniper' || enemy.gang && def.range>100;
+          if (injured || ranged && enemy.hp < eliteHealth(def.hp,enemy.elite)*.55 && range < def.range) {
+            enemy.retreatUntil = time + .85;
+            enemy.shelterAt = findCover(this.metro, enemy, target, this.active, Math.min(42, def.speed*.7));
+            if (enemy.shelterAt) enemy.peekFrom = {x:enemy.x, y:enemy.y};
+            else if (!injured) enemy.retreatUntil = time;
+          }
+        }
+        const retreat = squad && (seen || !!enemy.shelterAt) && (enemy.retreatUntil ?? 0) > time;
         const breakerHit = enemy.kind === 'breaker' && range < 120 &&
           blocked(this.metro, enemy.x + Math.cos(enemy.angle) * 19, enemy.y + Math.sin(enemy.angle) * 19);
         const precision = aimedThreats.has(enemy.kind);
@@ -1244,9 +1257,14 @@ export class EnemyForce {
         } else {
           const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) *
             (enemy.kind === 'psycho' && ratio < .45 ? 1.28 : phase ? 1 + .21 * phase : enemy.elite ? 1.12 : 1);
-          if (speed && retreat) {
+          if (speed && retreat && enemy.shelterAt) {
+            this.chase(enemy,enemy.shelterAt,false,speed*dt,false);
+          } else if (speed && retreat) {
             const back = enemy.angle + Math.PI + (enemy.id%2 ? .4 : -.4);
             move(this.metro,enemy,Math.cos(back)*speed*dt,Math.sin(back)*speed*dt,enemy.radius);
+          } else if (speed && !seen && enemy.peekFrom && distance(enemy,enemy.peekFrom)>2 &&
+              canSee(this.metro,enemy,enemy.peekFrom) && time < (enemy.retreatUntil ?? 0)+.92) {
+            this.chase(enemy,enemy.peekFrom,false,speed*dt,false);
           } else if (speed && seen) {
             // One leads, another approaches on a tangent while both can see the target.
             const flank = squad && range > Math.max(48,def.range+12) && range < 165 &&

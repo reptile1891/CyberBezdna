@@ -7,7 +7,7 @@ export const team: CrewId[] = ['kira','mark','vera'];
 const shifts = {
   kira: { x:355, y:123, stations:[385,323,355], delay:3.3, work:6.8 },
   mark: { x:99, y:173, stations:[61,99], delay:1.6, work:7.8 },
-  vera: { x:151, y:121, stations:[183,130,151], delay:5.7, work:6.2 }
+  vera: { x:151, y:121, stations:[123,153,181,137], delay:5.7, work:6.2 }
 };
 
 export function shelterCrew(scene:Phaser.Scene) {
@@ -36,7 +36,9 @@ export function updateResident(actor:Residents[CrewId],dt:number,feet:Point,call
   if (actor.waiting>0) {
     actor.waiting-=dt;
     const remaining=actor.waiting;
-    if (remaining>1 && remaining%3.1<1.3) frame=9;
+    const busy = row===0 ? remaining%2.1<1.55 : row===1 ? remaining%1.15<.54 : remaining%3.6<2.1;
+    if (remaining>.6 && busy) frame=9;
+    actor.left=row===2 ? actor.x<154 : row===1 ? actor.x>68 : actor.x>369;
   } else {
     const diff=shift.stations[actor.index]-actor.x;
     const step=Math.min(Math.abs(diff),dt*29);
@@ -53,6 +55,7 @@ export function updateResident(actor:Residents[CrewId],dt:number,feet:Point,call
   }
   if (actor.pose!==frame) {
     actor.pose=frame;
-    sprite.setTexture('home-shift',row*10+frame).setDisplaySize(36,48).setFlipX(actor.left);
+    sprite.setTexture('home-shift',row*10+frame).setDisplaySize(36,48);
   }
+  sprite.setFlipX(actor.left);
 }

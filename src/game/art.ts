@@ -100,7 +100,7 @@ export function preloadArt(scene: Phaser.Scene) {
 export function usePixelFiltering(scene: Phaser.Scene) {
   filterMetroPilot(scene);
   filterEnemyArt(scene);
-  for (const texture of [ARCHITECTURE_TILES, 'architecture-fixtures', EREBUS_ATLAS, EREBUS_TILES, DISTRICT_TILES, ELEVATIONS]) {
+  for (const texture of ['streetlife', ARCHITECTURE_TILES, 'architecture-fixtures', EREBUS_ATLAS, EREBUS_TILES, DISTRICT_TILES, ELEVATIONS]) {
     if (scene.textures.exists(texture)) scene.textures.get(texture).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
   for (const key of ['metro-tiles', 'actors', 'motion', 'motion-color', 'props', 'gear', 'effects', 'living-effects', 'slum-tiles', 'slum-actors', 'slum-props', 'slum-motion', 'iron-tiles', 'iron-actors', 'iron-props', 'iron-motion', 'rot-tiles', 'rot-actors', 'rot-props', 'rot-motion', 'data-tiles', 'data-actors', 'data-props', 'data-motion', 'zero-tiles', 'zero-actors', 'zero-props', 'zero-motion']) {

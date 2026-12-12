@@ -434,7 +434,7 @@ export class Scenery {
       if (cycle.sprite.visible) animate(cycle.sprite, cycle.clip, elapsed * cycle.rate + i * 0.27, true);
     }
     const sign = this.signs.get(room.id);
-    living?.update(room.id, this.decor.get(room.id) ?? [], elapsed, this.lightMode, sign, flashes);
+    living?.update(room, this.decor.get(room.id) ?? [], elapsed, this.lightMode, sign, flashes);
     if (this.neon?.tick(room, elapsed, flashes && !this.lightMode)) return;
     const beat = elapsed + room.id * .61;
     // Keep an electrical flutter on the actual sign in both graphics modes.

@@ -38,6 +38,16 @@ export class Quarters extends Phaser.Scene {
     const available=stops.filter(s=>s.id!=='things'||view.things.length);
     controls.enable(true);
     this.add.image(256,144,'quarters').setDisplaySize(512,288);
+    const memory=(frame:string,x:number,y:number,width:number)=>{
+      const item=this.add.image(x,y,'streetlife',frame).setOrigin(.5,1);
+      item.setScale(width/item.width);
+    };
+    const stats=view.stats;
+    if(stats.evacuations+stats.wins) memory('pack',121,168,39);
+    if(stats.records.length) memory('books',264,95,24);
+    if(stats.errands.kira || stats.residents.nika?.read) memory('receiver',329,111,20);
+    if(stats.errands.mark || stats.residents.inga?.read) memory('tools',422,225,33);
+    if(stats.errands.vera || stats.residents.rustam?.read) memory('orchid',145,96,23);
     // Reuse the diary silhouettes in the scene so Riff can walk in front of the shelf.
     earnedRelics(view.stats).forEach(([id,,light,base,edge,core],i)=>{
       const key='home-relic-'+id;

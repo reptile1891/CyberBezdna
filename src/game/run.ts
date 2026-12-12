@@ -137,6 +137,8 @@ export class Run extends Phaser.Scene implements RunView {
   private walkAngle = 0;
   private stride = 0;
   private walking = false;
+  private resting = 0;
+  private restAim = 0;
   private firedAt = -Infinity;
   private hurtAt = -Infinity;
   private death?: { clock: number; reveal: () => void };
@@ -284,7 +286,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.maxHp = MAX_HEALTH;
     this.pouch = { medkit: 0, jammer: 0 };
     this.activeSlot = 0;
-    this.aim = 0;
+    this.aim = this.resting = this.restAim = 0;
     this.firedWeapon = undefined;
     this.walkAngle = this.stride = 0;
     this.walking = false;
@@ -350,7 +352,10 @@ export class Run extends Phaser.Scene implements RunView {
       this.scenery.reveal(this.room);
     }
     const audio = this.options.audio;
-    this.living = new LivingRoom(this, this.metro.biome, (point, shape, color, bearing) => this.fx.atmosphere(point, shape, color, bearing),
+    this.living = new LivingRoom(this, this.metro, () => this.player, () => {
+      const system=this.industry ?? this.colony;
+      return !system?.terminalPosition(true) || !!system.terminalPosition();
+    }, (point, shape, color, bearing) => this.fx.atmosphere(point, shape, color, bearing),
       (sound, point, rate) => audio.at(sound, point, rate, true));
     const emitSound = (sound: Sound, point?: Point) => {
       if (!point) audio.play(sound);
@@ -2067,25 +2072,29 @@ export class Run extends Phaser.Scene implements RunView {
 
   }
 
-  private drawPilot(reload: number, fireSpan: number) {
+  private drawPilot(reload: number, fireSpan: number, inspect: number) {
     const dashing = this.elapsed < this.dashEnd;
     const dash = 1 - (this.dashEnd - this.elapsed) / DASH_TIME;
     const hurt = this.elapsed - this.hurtAt;
     const fired = fireSpan > 0 ? this.elapsed - this.firedAt : Infinity;
     const legClip = dashing ? 'dash' : this.walking ? 'run' : 'idle';
-    const legs = dashing ? dash : this.walking ? this.stride : this.elapsed * 0.76;
-    const body = hurt < 0.21 ? 'hurt' : dashing ? 'dash' : fired < fireSpan ? 'shoot' : reload >= 0 ? 'reload' :
+    // A shorter weight transfer on the injured side. Input, speed and hitbox are unchanged.
+    const limp = this.walking && !dashing && this.hp < this.maxHp*.28;
+    const stride = limp ? this.stride + .069*Math.sin(this.stride*Math.PI*2) : this.stride;
+    const legs = dashing ? dash : this.walking ? stride : this.elapsed * 0.76;
+    const body = hurt < 0.21 ? 'hurt' : dashing ? 'dash' : fired < fireSpan ? 'shoot' : reload >= 0 || inspect > 0 ? 'reload' :
       this.walking ? 'run' : 'idle';
-    const bodyPhase = body === 'hurt' ? hurt / 0.21 : body === 'shoot' ? fired / fireSpan : body === 'reload' ? reload : legs;
+    const bodyPhase = body === 'hurt' ? hurt / 0.21 : body === 'shoot' ? fired / fireSpan : body === 'reload' ? (reload >= 0 ? reload : inspect) : legs;
     const { x, y } = this.player;
     this.pilotShadow.setPosition(Math.round(x), Math.round(y + (this.metroPilot ? 13 : 5)));
-    this.pilot.setPosition(Math.round(x), Math.round(y));
+    const dip = limp ? Math.round(2*Math.max(0, Math.sin(this.stride*Math.PI*2))) : 0;
+    this.pilot.setPosition(Math.round(x), Math.round(y)+dip);
     if (this.metroPilot) {
       const travel = facingOctant(this.walkAngle);
       const facing = facingOctant(this.aim);
       animate(this.pilotLegs, `diver-legs-${travel}-${legClip}`, legs, !dashing, true);
       animate(this.pilot, `diver-body-${facing}-${body}`, bodyPhase, body === 'idle' || body === 'run', true);
-      this.pilotLegs.setPosition(this.pilot.x, this.pilot.y);
+      this.pilotLegs.setPosition(this.pilot.x, Math.round(y));
     } else {
       animate(this.pilotLegs, 'pilot-legs-' + legClip, legs, !dashing);
       animate(this.pilot, 'pilot-' + body, bodyPhase, body === 'idle' || body === 'run');
@@ -2182,12 +2191,20 @@ export class Run extends Phaser.Scene implements RunView {
     const reload = gun.reloadAt ? 1 - (gun.reloadAt - this.elapsed) / this.combat.reloadDuration(gun.id, gun.variant) : -1;
     const firingAge = this.elapsed - this.firedAt;
     const fireSpan = this.firedWeapon === gun.id ? feel.settle : 0;
-    this.drawPilot(reload, fireSpan);
+    if (this.walking || firing || reload>=0 || previousSlot!==this.activeSlot || this.elapsed<this.battleUntil ||
+        this.elapsed<this.dashEnd || Math.abs(this.aim-this.restAim)>.02 || this.projectiles.hasHostile) {
+      this.resting=0;
+      this.restAim=this.aim;
+    } else this.resting+=dt;
+    const inspect = Phaser.Math.Clamp((this.resting%16-7)/1.55,0,1);
+    const checking = inspect<1 ? inspect : 0;
+    this.drawPilot(reload, fireSpan, checking);
     const kick = fireSpan && firingAge < fireSpan ? Math.pow(1 - firingAge / fireSpan, 2) : 0;
     const action = reload >= 0 ? reloadPose(feel.reload, reload) : undefined;
-    const reach = 9 - art.recoil * kick - (action?.back ?? 0);
+    const lift = Math.sin(Math.PI*checking);
+    const reach = 9 - art.recoil * kick - (action?.back ?? 0) - 4*lift;
     const grip = 3 + (action?.side ?? 0);
-    const rotation = this.aim + (action?.twist ?? feel.lift * kick * (feel.reload === 'spool' ? -1 : 1));
+    const rotation = this.aim - Math.sign(Math.cos(this.aim))*lift*(.84+.13*Math.sin(checking*15)) + (action?.twist ?? feel.lift * kick * (feel.reload === 'spool' ? -1 : 1));
     if (this.metroPilot) this.heldWeapon.setDepth(Math.sin(this.aim) < -.35 ? 12.5 : 13.1);
     this.heldWeapon.setPosition(
       Math.round(this.pilot.x + Math.cos(this.aim) * reach - Math.sin(this.aim) * grip),

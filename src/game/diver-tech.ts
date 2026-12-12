@@ -76,6 +76,20 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
       pixel(shoulder+10, -17, 2, 3, 0xadb9b8);
       for (let i=0;i<3;i++) pixel(shoulder+9, -13+i*4, 3, 2, i===pulse%3 ? 0xc3fffb : 0x40b697);
     }
+    if (m.fields || m.fieldPull || m.fieldRadius) {
+      // Counter-rotating purple vanes outside the belt.
+      const k = [0,1,2,2,1,0][(pulse + (sign>0 ? 3 : 0))%6];
+      pixel(8+k, 6, 3, 7, 0x221b45);
+      pixel(9+k, 7, 2, 4, 0xb273ff);
+      pixel(8+k, 8, 1, 2, 0xf2cfff);
+    }
+    if (m.nanites || m.infectionDamage || gear.has('emergencyNano')) {
+      pixel(4, 4, 4, 8, 0x172b32);
+      for (let i=0;i<3;i++) pixel(5, 5+i*2, 2, 1, pulse%3===i ? 0xe9ffab : 0x59d890);
+    }
+    if (m.cooling || m.heatBonus || m.heatReduction) {
+      for (let i=0;i<3;i++) pixel(3+i*2, -13+i, 1, 4, pulse===i ? 0xffe684 : 0xbb6348);
+    }
     if (profile.tier === 3) {
       for (let i=0;i<3;i++) {
         pixel(shoulder+4+i*3, -9+i*2, 4, 6, 0x593140);

@@ -97,6 +97,8 @@ export class Shelter extends Phaser.Scene {
   private line=0;
   private exchange=0;
   private quiet=0;
+  private patient!: Phaser.GameObjects.Image;
+  private desk!: Phaser.GameObjects.Graphics;
   private guests:Phaser.GameObjects.Image[]=[];
   private neighbor?:ResidentId;
   private tenants=new Map<ResidentId,Phaser.GameObjects.Image>();
@@ -120,6 +122,13 @@ export class Shelter extends Phaser.Scene {
     this.details=new ShelterDetails(this,view.things,view.stats.evacuations+view.stats.wins);
     this.atCat=this.approachingCat=false;
     this.staff=shelterCrew(this);
+    // Props sit on the bed, console and workbench of the painted station.
+    this.patient=this.add.image(123,91,'streetlife','patient').setOrigin(.5,1).setDisplaySize(47,20).setDepth(2);
+    this.add.image(172,77,'streetlife','ecg').setDisplaySize(18,14).setDepth(2);
+    this.add.image(66,219,'streetlife','tools').setDisplaySize(26,20).setDepth(220);
+    this.add.image(98,219,'streetlife','scout').setDisplaySize(27,19).setDepth(220);
+    this.add.image(395,76,'streetlife','receiver').setDisplaySize(18,16).setDepth(2);
+    this.desk=this.add.graphics().setDepth(221);
     this.exchange=view.stats.runs;
     this.lines=houseTalk(this.exchange,view.stats.activeRun ? undefined : view.stats.history[0],view.things);
     this.line=0;
@@ -230,6 +239,12 @@ export class Shelter extends Phaser.Scene {
       this.add.ellipse(x,y,25,6,0x080716,.62).setDepth(y-1);
       const sprite=this.add.image(x,y+1,'home-residents',frame).setOrigin(.5,1).setDisplaySize(36,48).setDepth(y);
       this.tenants.set(id,sprite);
+      const item=id==='inga' ? 'tools' : id==='rustam' ? 'books' : 'receiver';
+      this.add.image(x+13,y,'streetlife',item).setOrigin(.5,1).setDisplaySize(16,13).setDepth(y+.1);
+      const stage=stats.residents[id]!.read;
+      if (stage>=1) this.add.image(x-14,y-3,'streetlife','pack').setOrigin(.5,1).setDisplaySize(20,14).setDepth(y-1);
+      if (stage>=2) this.add.image(x-14,y-15,'streetlife',id==='inga'?'scout':id==='nika'?'books':'orchid')
+        .setOrigin(.5,1).setDisplaySize(14,12).setDepth(y-1);
     }
   }
 
@@ -465,6 +480,28 @@ export class Shelter extends Phaser.Scene {
       animate(sprite,'diver-'+part+'-'+(i<2 ? 1 : 3)+(part==='body' ? '-rest':'-idle'),t*.55+i*.01,true,true);
       sprite.setScale(.72);
     });
+    this.patient.setDisplaySize(47,low ? 20 : 20+Math.round(.7*Math.sin(t*2.15)));
+    const desk=this.desk.clear();
+    const reading=this.staff.vera.pose>=8 && this.staff.vera.x<154;
+    if(reading) {
+      const cursor=Math.floor(t*13)%8;
+      g.fillStyle(0x9dffbd,.85).fillRect(166+cursor,77-(cursor===4?3:0),1,cursor===4?4:1);
+      g.fillStyle(0x71edbf,.14).fillEllipse(132,85,32,12,12);
+    }
+    if(this.staff.kira.pose===9) {
+      for(let i=0;i<7;i++) {
+        const h=low ? 3 : 1+Math.round(5*Math.abs(Math.sin(t*8+i*2)));
+        g.fillStyle(0x95fffd,.83).fillRect(355+i*2,71-h,1,h);
+      }
+      g.fillStyle(0xffc66a,.95).fillRect(401,76,2,2);
+    }
+    if(this.staff.mark.pose===9) {
+      desk.fillStyle(0x7dffff,.84).fillRect(94,215,3,2);
+      if(!low && flashes) for(let j=0;j<4;j++) {
+        const s=(t*2+j*.24)%1;
+        desk.fillStyle(0xffcf70,1-s).fillRect(101+Math.round((j-2)*9*s),210-Math.round(10*Math.sin(s*3.1)),2,1);
+      }
+    }
     const beat=flashes && !low ? .6+.35*Math.sin(t*3) : .74;
     for(let i=0;i<3;i++) {
       const y=10+i*4;
