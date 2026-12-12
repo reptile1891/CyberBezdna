@@ -65,6 +65,7 @@ export interface Hud {
 export type Panel = 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
+  readonly textures: Phaser.Textures.TextureManager;
   telemetry: Telemetry;
   supplies: Pouch;
   portrait: (canvas: HTMLCanvasElement) => void;
@@ -201,18 +202,18 @@ export class View {
             <span data-field="load-band"></span><span class="heat" data-field="heat" hidden></span>
           </div>
         </div>
-        <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
         <div class="interact-prompt" data-field="interaction-block" hidden><kbd data-key="interact"></kbd><span data-field="interaction"></span><small data-field="interaction-detail" hidden></small></div>
-        <div class="terminal-timer" data-field="terminal-timer" hidden></div>
         <div class="notification" data-field="notice" hidden role="status"></div>
         <div class="story-hud">
-          <aside class="story-radio" data-field="radio" hidden aria-label="Радиопереговоры" aria-live="polite"><b></b><span></span></aside>
+          <div data-field="boss" class="boss-hud" hidden><div class="hud-kicker"><span data-field="boss-name">WARDEN-09</span><b data-field="boss-title">СМОТРИТЕЛЬ</b></div><div class="meter"><i data-field="bossbar"></i></div><div class="boss-attack" data-field="bossAttack"></div></div>
+          <div class="terminal-timer" data-field="terminal-timer" hidden></div>
+          <aside class="story-radio radio-card" data-field="radio" hidden aria-label="Радиопереговоры" aria-live="polite" aria-atomic="true"></aside>
+          <aside class="mechanic-tip" data-field="mechanic-tip" role="status" hidden></aside>
           <aside class="story-guide" data-field="guide" hidden aria-label="Обучение">
             <span data-field="guide-text" role="status"></span><button class="btn quiet" data-action="guide-done" hidden>Готово</button>${button('Пропустить', 'guide-skip', 'quiet')}
           </aside>
           <button type="button" class="btn quiet story-recap" data-field="scene-offer" data-action="story-recap" hidden>Открыть запись</button>
         </div>
-        <aside class="mechanic-tip" data-field="mechanic-tip" role="status" hidden></aside>
         <pre class="debug" data-field="debug" hidden></pre>
         ${livePad(this.settings.touch)}
       </section>
@@ -246,7 +247,7 @@ export class View {
     this.mini = root.querySelector('.hud-nav canvas')!;
     this.fields = Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-field]')]
       .map(node => [node.dataset.field!, node]));
-    this.radio = new StoryRadio(this.fields.radio);
+    this.radio = new StoryRadio(this.fields.radio, portraits, () => this.run?.textures);
     const warning = root.querySelector<HTMLElement>('[data-storage-banner]')!;
     const showStorageIssue = () => {
       const message = storageMessage();
@@ -720,7 +721,7 @@ export class View {
   contextTip(ids: TipId[]) {
     const now = performance.now();
     if (this.tipUntil && this.tipUntil <= now) this.clearTip();
-    if (now < this.nextTip || this.panel || !this.fields.radio.hidden || !this.fields.notice.hidden) return;
+    if (now < this.nextTip || this.panel || this.radio.busy || !this.fields.notice.hidden) return;
     const id = ids.find(candidate => !this.stats.tipsSeen.includes(candidate));
     if (!id) return;
     this.fields['mechanic-tip'].textContent = tips[id][1];
@@ -1026,12 +1027,13 @@ export class View {
     }
     const line = exchange && storyBeats[exchange].radio;
     this.open('evacuation', `<div class="dialog-kicker">ШЛЮЗ ОТКРЫТ</div><h2>Маршрут экспедиции</h2>${this.tipsMarkup('evac')}
-      ${line ? `<p class="story-airlock-line"><b>${line[0]}</b> · ${line[1]}</p>` : ''}
+      ${line ? `<aside class="radio-card"></aside>` : ''}
       <p>Эвакуация вернёт тебя живым в убежище вместе с ядрами. Если спустишься в «${next}», сохранишь и всё снаряжение этой экспедиции.</p>
       ${this.evacuationReward(this.run)}
       <div class="dialog-actions"><button class="btn primary" data-descend>Спуститься глубже</button>
       <button class="btn" data-evacuate>Эвакуироваться</button>
       ${storyBeats[report].scene ? '<button class="btn quiet" type="button" data-read-report>Перечитать разговор</button>' : ''}${button('Остаться', 'close', 'quiet')}</div>`);
+    if (line) this.radio.display(this.modal.querySelector<HTMLElement>('.radio-card')!, line);
     this.modal.querySelector('[data-read-report]')?.addEventListener('click', () => {
       this.storyScene(report, () => { this.hidePanel(); this.chooseDescent(next, evacuate, descend, exchange); });
     }, { once: true });

@@ -1,19 +1,65 @@
+import type Phaser from 'phaser';
 import type { StoryLine } from '../game/data/story';
+import { crewForSpeaker, type CrewId } from '../game/data/shelter-story';
+import { enemyPortrait } from '../game/enemy-art';
+import type { EnemyId } from '../game/catalog';
+
+const intercepts = new Map<string, EnemyId>([
+  ['WARDEN-09', 'warden'], ['Мясник', 'butcher'], ['Архитектор', 'architect'],
+  ['МАТЕРЬ', 'matriarch'], ['ХОР', 'chorus'], ['НУЛЬ', 'zeroCore']
+]);
 
 export class StoryRadio {
   private remaining = 0;
   private readonly queue: StoryLine[] = [];
-  private readonly voice: HTMLElement;
-  private readonly words: HTMLElement;
 
-  constructor(private readonly ribbon: HTMLElement) {
-    this.voice = ribbon.querySelector('b')!;
-    this.words = ribbon.querySelector('span')!;
-  }
+  constructor(private readonly ribbon: HTMLElement, private readonly portraits: Record<CrewId, string>,
+    private readonly textures: () => Phaser.Textures.TextureManager | undefined) {}
 
   get busy() { return !!this.queue.length || !this.ribbon.hidden; }
 
   push(line: StoryLine) { this.queue.push(line); }
+
+  // The airlock keeps the last transmission on screen until the player chooses a route.
+  display(card: HTMLElement, [speaker, text]: StoryLine) {
+    const crew = crewForSpeaker(speaker);
+    const enemy = intercepts.get(speaker);
+    const reef = speaker === 'Риф';
+    card.dataset.voice = crew ?? (enemy ? 'enemy' : reef ? 'reef' : 'unknown');
+    card.innerHTML = `
+      <div class="radio-avatar" aria-hidden="true"></div>
+      <div class="radio-copy">
+        <div class="radio-header"><b></b><small aria-hidden="true">${enemy ? 'Перехват' : reef ? 'Передача' : 'В эфире'}</small>
+          <i aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></i>
+        </div>
+        <span></span>
+      </div>`;
+    card.querySelector('b')!.textContent = speaker;
+    card.querySelector('span')!.textContent = text;
+    const avatar = card.querySelector('.radio-avatar')!;
+    if (crew) {
+      const photo = new Image();
+      photo.alt = '';
+      photo.src = this.portraits[crew];
+      avatar.append(photo);
+      return;
+    }
+    const textures = this.textures();
+    const frame = textures && (enemy ? enemyPortrait(textures, enemy) :
+      reef ? textures.getFrame('metro-pilot-diver', 'diver-body-2-idle/0') : undefined);
+    if (!frame) {
+      avatar.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 16h6l3-7 4 14 4-18 3 14 2-3h6"/></svg>';
+      return;
+    }
+    // Sample the loaded front-facing frame once. Boss frames are trimmed, the diver has a full 64px rig.
+    const picture = document.createElement('canvas');
+    const size = reef ? 32 : Math.min(frame.cutHeight, frame.cutWidth);
+    const x = frame.cutX + Math.floor((frame.cutWidth - size) / 2);
+    picture.width = picture.height = size;
+    picture.getContext('2d')!.drawImage(frame.source.image as HTMLImageElement,
+      x, frame.cutY + (reef ? 6 : 0), size, size, 0, 0, size, size);
+    avatar.append(picture);
+  }
 
   tick(dt: number) {
     if (!this.queue.length && this.ribbon.hidden) return;
@@ -22,8 +68,7 @@ export class StoryRadio {
     const line = this.queue.shift();
     this.ribbon.hidden = !line;
     if (line) {
-      this.voice.textContent = line[0];
-      this.words.textContent = line[1];
+      this.display(this.ribbon, line);
       this.remaining = Math.max(3.6, Math.min(7.5, 1 + line[1].length * .047));
     }
   }

@@ -35,6 +35,12 @@ export const facingOctant = (angle: number) => (Math.round(angle / (Math.PI / 4)
 // The three western silhouettes mirror the eastern sheets, with the same ground anchor.
 const angles = [0, 1, 2, 1, 0, 4, 3, 4];
 
+export function enemyPortrait(textures: Phaser.Textures.TextureManager, kind: string) {
+  const { frames, pages } = clips[kind + '-idle'];
+  const id = frames[angles[2]][0];
+  return textures.getFrame(pages[id], String(id));
+}
+
 export function drawEnemyFrame(sprite: Phaser.GameObjects.Image, clip: string, facing: number, phase: number, repeat: boolean) {
   const { frames, pages } = clips[clip];
   const sequence = frames[angles[facing]];
