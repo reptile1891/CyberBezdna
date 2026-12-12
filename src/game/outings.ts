@@ -1,3 +1,5 @@
+import { validRival, type Rival } from './city';
+import { isPlace, type PlaceId } from './data/places';
 import { isResident, type ResidentId, type Destination } from './data/residents';
 import { center, inRoom, randomFrom, TILE, type Metro, type Point, type Room } from './world';
 import { blocked } from './motion';
@@ -13,6 +15,8 @@ export type Guest = Site & {
   ready: number; met: boolean; familiar: boolean; robbed: number; escape?: number;
 };
 export interface Outing {
+  landmark?:Site & {id:PlaceId; done:boolean};
+  rival?:Rival;
   guest?: Guest;
   rescue?: Site & { id:ResidentId; called?:boolean; destination?:Destination };
   surge?: {roomId:number; age:number; stage:number; marks?:Point[]; hits?:number[]};
@@ -96,6 +100,9 @@ export function validOuting(s: Outing, position: (p: unknown) => boolean) {
   const flag = (b: boolean) => typeof b === 'boolean';
   const gang = (g?: Gang) => g === undefined || g === 'frame' || g === 'thorns';
   if (!s || !s.rep || ![s.rep.frame, s.rep.thorns].every(v => Number.isInteger(v) && Math.abs(v) <= 2)) return false;
+  if (s.rival!==undefined && (!validRival(s.rival) || s.rival.index!==s.hunter)) return false;
+  const place=s.landmark;
+  if (place!==undefined && (!place || !site(place) || !isPlace(place.id) || !flag(place.done))) return false;
   const { guest, cache, post, wave, evacuation, trophy, surge, rescue } = s;
   if (rescue!==undefined && (!rescue || !site(rescue) || !isResident(rescue.id) ||
       rescue.called!==undefined && !flag(rescue.called) ||

@@ -42,6 +42,7 @@ export interface ShotSpec {
   biotic?: boolean;
   weapon?: WeaponId;
   shooter?: EnemyId;
+  ownerId?: number;
   module?: ImplantId;
   flight?: 'homing' | 'return' | 'zigzag';
   phase?: number;
@@ -69,6 +70,7 @@ interface Projectile extends Point {
   biotic?: boolean;
   weapon?: WeaponId;
   shooter?: EnemyId;
+  ownerId?: number;
   module?: ImplantId;
   flight?: 'homing' | 'return' | 'zigzag';
   phase?: number;
@@ -86,7 +88,7 @@ interface ProjectileHandlers {
   discharge: (enemy: Target) => void;
   intercept: (point: Point, damage: number) => boolean;
   hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary'], rival?: boolean, biotic?: boolean, weapon?: WeaponId, module?: ImplantId) => void;
-  hurt: (amount: number, payload?: WeaponPayload, shooter?: EnemyId) => void;
+  hurt: (amount: number, payload?: WeaponPayload, shooter?: EnemyId, ownerId?: number) => void;
   cell: (x: number, y: number, damage: number) => boolean;
   lure: () => Point | undefined;
   impact: (x: number, y: number, tint: number, hostile: boolean, angle: number, weapon?: WeaponId) => void;
@@ -133,6 +135,7 @@ export class Projectiles {
     shot.biotic = spec.biotic;
     shot.weapon = spec.weapon;
     shot.shooter = spec.shooter;
+    shot.ownerId = spec.ownerId;
     shot.module = spec.module;
     shot.flight = spec.flight;
     shot.phase = spec.phase;
@@ -159,7 +162,7 @@ export class Projectiles {
       this.spawn(shot, {
         angle: Math.atan2(shot.vy, shot.vx), speed: Math.hypot(shot.vx, shot.vy), range: shot.left,
         damage: shot.damage, pierce: shot.pierce, bounce: shot.bounce, tint: shot.tint,
-        charged: shot.charged, hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, biotic: shot.biotic, weapon: shot.weapon, shooter: shot.shooter, module: shot.module, secondary: shot.secondary,
+        charged: shot.charged, hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, biotic: shot.biotic, weapon: shot.weapon, shooter: shot.shooter, ownerId: shot.ownerId, module: shot.module, secondary: shot.secondary,
         flight: shot.flight, phase: shot.phase, bend: shot.bend, turnAt: shot.turnAt, returning: shot.returning, gang: shot.gang
       })?.hit.push(...shot.hit);
     }
@@ -357,10 +360,10 @@ export class Projectiles {
           const dx = shot.x - player.x, dy = shot.y - player.y;
           const radius = 7 + shot.radius;
           if (dx * dx + dy * dy <= radius * radius) {
-            const { damage, payload, shooter } = shot;
+            const { damage, payload, shooter, ownerId } = shot;
             // The impact has already happened, so damage-triggered reflection cannot redirect this shot.
             this.remove(shot);
-            this.handlers.hurt(damage, payload, shooter);
+            this.handlers.hurt(damage, payload, shooter, ownerId);
             continue nextShot;
           }
           if (!shot.gang) continue;

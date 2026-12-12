@@ -1171,3 +1171,14 @@ button:disabled { cursor: progress; opacity: .46; }
 .modal .clinic-calibration > div { flex:1 1 270px; }
 .modal [data-calibrate] { flex:none; max-width:100%; }
 .modal .panel-footer [data-action="replace"] { border-color:#a34c5b; color:#ffb5bb; margin-left:auto; }
+
+.side-room {
+  display:grid; grid-template-columns:min(32%, 29vh) 1fr; gap:clamp(10px,2vw,20px);
+  align-items:center; margin-bottom:10px;
+}
+.side-room img { width:100%; display:block; image-rendering:pixelated; border:1px solid #53627a; }
+.modal .side-room p { margin:0; line-height:1.32; }
+.modal .side-room p+p {margin-top:.55em; color:#ffdfaa}
+.city-news { padding:10px; background:#0b1524; margin:8px 0; }
+.city-news summary { cursor:pointer; color:#8eeccd; }
+@media (max-width:500px) { .side-room {grid-template-columns:1fr} .side-room img {width:40%;margin:auto} }

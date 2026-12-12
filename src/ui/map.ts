@@ -67,7 +67,7 @@ function marker(ctx: CanvasRenderingContext2D, shape: string, x: number, y: numb
     ctx.font = 'bold ' + Math.round(size * 1.5) + 'px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(({ relay: 'Р', event: '!', service: 'Т', clinic: '+', exit: '↥', entry: '↧' })[shape] ?? '', x, y);
+    ctx.fillText(({ relay: 'Р', event: '!', landmark:'Ш', service: 'Т', clinic: '+', exit: '↥', entry: '↧' })[shape] ?? '', x, y);
     ctx.textBaseline = 'alphabetic';
   }
 }
@@ -152,6 +152,7 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     if (events.some(site => site.roomId === room.id && site.phase !== 'done')) {
       marker(ctx, 'event', x + w / 2 - mark, y + h / 2 - mark, mark, '#dbb9ff');
     }
+    if (room.landmark) marker(ctx,'landmark',x-w/2+mark,y-h/2+mark,mark,'#ffd3a0');
     if (pin === room.id) marker(ctx, 'pin', x, y - h / 2 - mark * .6, mark, '#f2feff');
     if (large) {
       ctx.fillStyle = '#d6dbe9';

@@ -137,7 +137,7 @@ export class Shelter extends Phaser.Scene {
     this.neighbor=undefined;
     this.syncResidents();
     // Returning contacts gather by the table. The other names remain in the table log.
-    const contacts=remembered(view.stats.history).contacts ?? [];
+    const contacts=(view.stats.city ?? remembered(view.stats.history)).contacts ?? [];
     for(const [i,index] of contacts.slice(-2).entries()) {
       const x=378+i*39, y=195-i*9;
       this.add.ellipse(x,y,24,6,0x10091d,.56).setDepth(y-1);
@@ -467,7 +467,7 @@ export class Shelter extends Phaser.Scene {
       const frame=residents[id].frame;
       if(Math.abs(dx)>10) sprite.setFlipX(dx<0);
       const working=Math.hypot(dx,this.feet.y-sprite.y)>52 && (t+frame*2)%7<4;
-      const pose=frame+(working ? 3 : 0);
+      const pose=frame+(working ? residentIds.length : 0);
       if(Number(sprite.frame.name)!==pose) sprite.setFrame(pose);
       if(readyToTalk(id,neighbors,wins+evacuations)) {
         const x=sprite.x,y=sprite.y-53;

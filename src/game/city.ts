@@ -1,3 +1,6 @@
+import { isPlace, type PlaceId } from './data/places';
+import { hunters } from './data/outcasts';
+import type { WeaponId } from './catalog';
 import { consumables, implants, weapons } from './catalog';
 import { biomes, isBiome, type BiomeId } from './biomes';
 import type { RunRecord } from './checkpoint';
@@ -12,7 +15,15 @@ export interface District {
   boss?: boolean;
   scar?: { style: number; fixture: string };
 }
+export interface Rival { index:number; gun:WeaponId; biome:BiomeId }
+export function validRival(value:Rival) {
+  return !!value && Number.isInteger(value.index) && value.index>=0 && value.index<hunters.length &&
+    typeof value.gun==='string' && Object.hasOwn(weapons,value.gun) && isBiome(value.biome);
+}
+
 export interface City {
+  places?:Partial<Record<PlaceId,0|1>>;
+  rival?:Rival;
   districts: Partial<Record<BiomeId, District>>;
   gangs: Gang[];
   contacts?: number[];
@@ -21,7 +32,10 @@ export interface City {
 }
 
 export function validCity(c: City) {
-  return !!c && (c.contacts === undefined || Array.isArray(c.contacts) && c.contacts.length <= 4 &&
+  return !!c && (c.rival===undefined || validRival(c.rival)) &&
+    (c.places===undefined || !!c.places && typeof c.places==='object' && !Array.isArray(c.places) &&
+      Object.entries(c.places).every(([key,v])=>isPlace(key) && (v===0 || v===1))) &&
+    (c.contacts === undefined || Array.isArray(c.contacts) && c.contacts.length <= 4 &&
       c.contacts.every(id => Number.isInteger(id) && id >= 0 && id < 4)) &&
     (c.bonds === undefined || Array.isArray(c.bonds) && c.bonds.length === 4 &&
       c.bonds.every(v => Number.isInteger(v) && v >= -2 && v <= 3)) &&

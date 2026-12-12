@@ -1,3 +1,4 @@
+import { isPlace, places, rescued } from '../game/data/places';
 import { lines as metroLines, isLine } from '../game/data/metro-lines';
 import { isResident, readyToTalk, residentSpeaker, residents, type ResidentId } from '../game/data/residents';
 import { residentCards } from './residents';
@@ -6,7 +7,7 @@ import type { Trial, Results } from '../game/range';
 import type { Arrival, Stop } from '../game/shelter';
 import { remembered } from '../game/city';
 import { attitude, bond, voices } from '../game/data/contacts';
-import { divers } from '../game/data/outcasts';
+import { divers, hunters } from '../game/data/outcasts';
 import type { Variant } from '../game/variants';
 import { notebook, tapeTitle } from '../game/data/home';
 import { furnished, keepsakes, type Keepsake } from '../game/data/keepsakes';
@@ -965,6 +966,15 @@ export class View {
       for (const id of current.expedition?.signals ?? []) if (!latest.records.includes(id)) latest.records.push(id);
       if (record && !latest.records.includes(record)) latest.records.push(record);
       // The guide leaves immediately. Commit both sides of the rescue in this checkpoint.
+      const place=current.outing?.landmark;
+      if(place?.done && current.expedition?.plan.mode==='campaign' && current.telemetry?.city?.places) {
+        // Even if the next dispatch replaces this run, a rescued resident cannot
+        // still be trapped downstairs. Keep unrelated run rewards provisional.
+        latest.city??=structuredClone(remembered(latest.history));
+        latest.city.places={...current.telemetry.city.places};
+        const id=rescued(place.id);
+        if(id && latest.city.places[place.id]===0) latest.residents[id] ??= {place:'home',read:0,nextAt:0};
+      }
       const rescue=current.outing?.rescue;
       if(rescue?.destination && current.expedition?.plan.mode==='campaign') {
         latest.residents[rescue.id] ??= {place:rescue.destination,read:0,nextAt:0};
@@ -1225,6 +1235,7 @@ export class View {
         contract: status && { offer: status.offer, done: contracted }
       };
       recordCareer(latest, run.metro.biome, run.expedition, run.cores, run.elapsed, outcome, complete, contracted, modified, !!finale);
+      if(record.mode==='campaign') latest.city=finale ? undefined : record.city;
       latest.history = [record, ...latest.history].slice(0, HISTORY_LIMIT);
       latest.activeRun = null;
       return { secured, contract, condition, records, delivery };
@@ -1264,12 +1275,13 @@ export class View {
     this.modal.querySelector('[data-evacuate]')!.addEventListener('click', () => choose(evacuate), { once: true });
   }
 
-  encounter(title: string, context: string, story: string, choices: FieldChoice[], speaker?: string) {
+  encounter(title: string, context: string, story: string, choices: FieldChoice[], speaker?: string, place?: {art:string;access:string}) {
     const run = this.run;
     if (!run || this.panel) return;
     this.open('expedition-event', `
       <div class="dialog-kicker">${context}</div><h2>${title}</h2>
-      ${speaker ? '<aside class="radio-card"></aside>' : `<p class="event-prompt">${story}</p>`}
+      ${place ? `<div class="side-room"><img src="${place.art}" alt=""><div><p>${place.access}</p><p>${story}</p></div></div>` :
+        speaker ? '<aside class="radio-card"></aside>' : `<p class="event-prompt">${story}</p>`}
       <div class="event-options">${choices.map(({ label, detail, gun, implant, disabled }, i) => `
         <button type="button" class="btn event-choice" data-field="${i}" ${disabled ? 'disabled' : ''}>
           <strong class="event-action">${gun ? gearIcon(gun, true) : implant ? gearIcon(`implant-${implant}`, true) : ''} ${label}</strong>
@@ -1756,10 +1768,13 @@ export class View {
 
   private commons(first?:ResidentId) {
     if(!this.atHome) return;
-    const city = remembered(this.stats.history);
+    const city = this.stats.city ?? remembered(this.stats.history);
     const guests = city.contacts ?? [];
     this.open('commons',`
       <div class="dialog-kicker">УБЕЖИЩЕ · ЗОНА ОТДЫХА</div><h2>Стол дайверов</h2>
+      ${city.rival ? `<p>Розыск · ${hunters[city.rival.index].name} · ${biomes[city.rival.biome].name}<br>У охотника твой «${weapons[city.rival.gun].name}». Жди его при угрозе 40.</p>` : ''}
+      ${city.places && Object.keys(city.places).length ? `<details class="city-news"><summary>Вести из районов</summary>
+        ${Object.keys(city.places).filter(isPlace).map(id=>`<p><b>${places[id].name}</b> · ${places[id].news[city.places![id]!]}</p>`).join('')}</details>` : ''}
       ${residentCards(this.stats,first)}
       ${guests.length ? guests.map(id => `<aside class="radio-card" data-guest="${id}"></aside>`).join('') :
         ''}
@@ -1933,6 +1948,7 @@ export class View {
         ${errandStatus(this.stats,run.expedition,run.metro.biome)}
         <p class="map-exits">${mapExits(run.metro, run.player)}</p>
         ${run.metro.rooms.filter(r=>r.beacon).map(r=>`<p class="map-exits">Маяк «!» · ${r.beacon} · сектор ${r.id}</p>`).join('')}
+        ${discovered.filter(r=>r.landmark).map(r=>`<p class="map-exits">Боковой шлюз «Ш» · ${r.landmark} · сектор ${r.id}</p>`).join('')}
         ${run.metro.rooms.filter(r=>r.rescue).map(r=>`<p class="map-exits">SOS · ${r.rescue} · сектор ${r.id} · ${r.cleared?'Подойди и поговори':'Зачисти сектор'}</p>`).join('')}
         <div class="map-tools" aria-label="Управление картой">
           <button type="button" class="btn quiet" data-map-pin aria-pressed="false">Поставить отметку</button>

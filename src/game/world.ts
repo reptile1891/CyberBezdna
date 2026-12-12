@@ -41,6 +41,7 @@ export interface Room extends Point {
   beacon?: string;
   shiftNode?: number;
   rescue?: string;
+  landmark?: string;
 }
 
 export interface Metro {

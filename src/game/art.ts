@@ -1,3 +1,4 @@
+import entrances from '../art/places/doors.webp';
 import streetlife from '../art/streetlife.png';
 import streetFrames from '../art/streetlife.json';
 import { EREBUS_ATLAS, EREBUS_TILES, DISTRICT_TILES, ELEVATIONS, loadErebusWalls } from './erebus-walls';
@@ -92,6 +93,7 @@ export function preloadArt(scene: Phaser.Scene) {
   scene.load.atlas('actors', actors, actorFrames);
   scene.load.atlas('motion', motion, motionFrames);
   scene.load.atlas('props', props, propFrames);
+  scene.load.spritesheet('passages',entrances,{frameWidth:80,frameHeight:44});
   scene.load.atlas('gear', gear, gearFrames);
   scene.load.atlas('effects', effects, effectFrames);
   scene.load.atlas('living-effects', livingEffects, livingEffectFrames);

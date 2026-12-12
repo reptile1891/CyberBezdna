@@ -1,3 +1,4 @@
+import { validCity, type City } from '../game/city';
 import { lineIds } from '../game/data/metro-lines';
 import type { CrewId } from '../game/data/shelter-story';
 import { readResidents, type ResidentsLog } from '../game/data/residents';
@@ -37,6 +38,7 @@ export interface Stats {
   starter: Starter;
   unlockedStarters: UnlockableStarter[];
   activeRun: RunCheckpoint | null;
+  city?: City;
   history: RunRecord[];
   records: RecordId[];
   story: StoryState;
@@ -163,6 +165,8 @@ export function loadStats(fallback = initialStats): Stats {
 
 function statsFrom(value: unknown, fallback = initialStats): Stats {
   const saved = merge(value, fallback);
+  // Optional fields are not present in the default profile used by merge().
+  const city=isObject(value) ? value.city as City|undefined : undefined;
   const unlockedStarters = Array.isArray(saved.unlockedStarters)
     ? [...new Set(saved.unlockedStarters.filter(isUnlockableStarter))]
     : [];
@@ -184,7 +188,7 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
   const activeRun = readCheckpoint(saved.activeRun);
   const career = readCareer(saved.career, history);
   if (activeRun) career.testedImplants = [...new Set([...career.testedImplants, ...activeRun.combat.implants])];
-  return { ...saved, cores, starter, unlockedStarters, history, records, endings,
+  return { ...saved, city:city && validCity(city) ? city : undefined, cores, starter, unlockedStarters, history, records, endings,
     lessonProgress: Math.floor(bounded(lessonProgress, -1, lessonLength, 0)),
     tipsSeen: Array.isArray(saved.tipsSeen) ? [...new Set(saved.tipsSeen.filter(isTip))] : [],
     errands: Object.fromEntries(lineIds.filter(id=>saved.errands?.[id]==='waiting' || saved.errands?.[id]==='read')
@@ -234,7 +238,7 @@ export function parseBackup(text: string): Backup | null {
         value.savedAt >= 8640000000000000 || !isObject(value.stats) || !isObject(value.settings)) return null;
     const profile = value.stats;
     if (!['runs', 'wins', 'evacuations', 'cores', 'kills'].every(key => count(profile[key])) ||
-        !Array.isArray(profile.history) || profile.history.length > HISTORY_LIMIT || !profile.history.every(isRunRecord) ||
+        (profile.city!==undefined && !validCity(profile.city as City)) || !Array.isArray(profile.history) || profile.history.length > HISTORY_LIMIT || !profile.history.every(isRunRecord) ||
         !Array.isArray(profile.records) || !profile.records.every(isRecordId) ||
         !Array.isArray(profile.unlockedStarters) || !profile.unlockedStarters.every(isUnlockableStarter) ||
         !isObject(profile.story) || !Array.isArray(profile.endings) || !profile.endings.every(isEndingId) ||

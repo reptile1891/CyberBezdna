@@ -59,8 +59,10 @@ export class FieldDeals {
     const s = this.s, hunter = hunters[s.hunter];
     if (!s.trophy || s.trophy.done) return;
     const take = () => { s.trophy!.done = true; };
-    this.view.encounter(hunter.name, 'ТРОФЕЙ · ОХОТНИК', 'Один ключ открывает один замок. Что заберёшь?',
-      [this.gun(hunter.weapon, take), this.tech(s.hunter, take)]);
+    const choices=[this.gun(hunter.weapon, take),this.tech(s.hunter,take)];
+    if(s.rival && s.rival.gun!==hunter.weapon) choices.unshift(this.gun(s.rival.gun,take));
+    this.view.encounter(hunter.name, 'ТРОФЕЙ · ОХОТНИК',
+      (s.rival ? 'Вот и твой «'+weapons[s.rival.gun].name+'». ' : '')+'Заряда ключа хватит на один замок.',choices);
   }
 
   guest(g: Guest) {

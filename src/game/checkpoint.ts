@@ -172,6 +172,7 @@ function isProjectile(value: unknown) {
     [p.phase, p.bend, p.turnAt].every(value => value === undefined || finite(value)) &&
     (p.charged === undefined || typeof p.charged === 'boolean') &&
     (p.biotic === undefined || typeof p.biotic === 'boolean') &&
+    (p.ownerId === undefined || natural(p.ownerId)) &&
     (p.shooter === undefined || inCatalog(p.shooter, enemies)) &&
     (p.module === undefined || inCatalog(p.module, implants)) &&
     (p.weapon === undefined || inCatalog(p.weapon, weapons)) &&

@@ -1,3 +1,6 @@
+import { places } from './data/places';
+import { visitPlace } from './landmarks';
+import { weapons } from './catalog';
 import { residents, type Destination } from './data/residents';
 import { bond, remember, voices } from './data/contacts';
 import type Phaser from 'phaser';
@@ -37,6 +40,8 @@ export class Encounters {
   private mark: Phaser.GameObjects.Graphics;
   private decor: Phaser.GameObjects.Graphics;
   private tag?: Phaser.GameObjects.Text;
+  private door?: { image:Image; tag:Phaser.GameObjects.Text; room:Room };
+  private hunterGun:Image;
   private hunterTag: Phaser.GameObjects.Text;
   private props: { image: Image; site: Site; label: string; done: () => boolean; action: () => void }[] = [];
   private cautioned = false;
@@ -80,7 +85,19 @@ export class Encounters {
       if (this.beaconRoom && guest.state === 'waiting' && !guest.met && (guest.call === 'marked' || guest.call === 'contact'))
         this.beaconRoom.beacon = who.name;
     }
-    this.hunterTag = label(hunters[state.hunter].name, '#ffb58a');
+    const hunter=hunters[state.hunter], gun=state.rival?.gun ?? hunter.weapon;
+    this.hunterTag = label(hunter.name+(state.rival?' · '+weapons[gun].name:''), '#ffb58a');
+    this.hunterGun = r.add.image(0,0,'gear',gun).setDepth(12).setScale(.36).setVisible(false);
+    const link=state.landmark;
+    if(link) {
+      const room=r.metro.rooms.find(room=>room.id===link.roomId);
+      if(room) {
+        const place=places[link.id];
+        const image=r.add.image(link.x,link.y-8,'passages',place.frame).setDisplaySize(48,27).setDepth(5).setOrigin(.5,1).setVisible(false);
+        if(r.surveyed(link)) room.landmark=place.name;
+        this.door={room,image,tag:label(place.name,'#ffe5b4').setPosition(link.x,link.y-35)};
+      }
+    }
     if (cache) {
       const place = enclaves[cache.index];
       r.metro.secret.name = place.name;
@@ -204,6 +221,13 @@ export class Encounters {
       const ready=this.survivor.room.cleared && this.h.safeToTalk();
       return {distance:gap(site,this.r.player), label:'SOS · '+residents[site.id].name,ready,
         detail:ready ? 'Помочь выбраться' : 'Устрани угрозу в секторе',action:()=>this.rescue()};
+    }
+    const link=this.state.landmark;
+    if(link && !link.done && this.door?.image.visible && reachable(link)) {
+      const ready=this.door.room.cleared && this.h.safeToTalk();
+      return {distance:gap(link,this.r.player),label:places[link.id].name,ready,
+        detail:ready ? 'Осмотреть за шлюзом' : 'Блокировка · зачисти подход',
+        action:()=>{if(ready) visitPlace(this.r,this.h.view,link,this.h.commit);}};
     }
     if (g && (g.state === 'waiting' || g.state === 'down') && this.body?.visible && reachable(g)) {
       return { distance: gap(g,this.r.player), label: g.robbed ? 'Вернуть ' + g.robbed + ' кр.' : divers[g.index].name, ready:true,
@@ -388,6 +412,8 @@ export class Encounters {
     const s = this.state, h = this.h, room = this.room;
     const { player, elapsed, metro } = this.r;
     const hunter = hunters[s.hunter];
+    const threshold=s.rival ? 40 : 70;
+    this.hunterGun.setVisible(false);
     this.hunterTag.setVisible(false);
     if (s.hunterId !== undefined && !s.trophy) {
       const e = h.force.active.find(unit => unit.id === s.hunterId && unit.hp > 0);
@@ -400,12 +426,20 @@ export class Encounters {
           this.mark.fillStyle(hunter.tint).fillTriangle(x+sign*(w+4),y-6,x+sign*w,y-2,x+sign*(w+4),y+1);
           this.mark.fillStyle(0x261533).fillRect(x+sign*w-1,y-4,2,2);
         }
-        // Hunters flank their ordinary attack with a slow, visible pair of bolts.
+        const aim=Math.atan2(player.y-y,player.x-x);
+        this.hunterGun.setVisible(true).setPosition(x+Math.cos(aim)*w*.67,y+Math.sin(aim)*w*.67)
+          .setRotation(aim).setFlipY(player.x<x);
+        // Keep stolen weapons on the slower, hostile projectile scale.
+        const gun=s.rival && weapons[s.rival.gun];
+        const pattern=gun ? (gun.pellets>1 ? [-.32,0,.32] : gun.interval<.17 ? [-.11,.11] : [0]) :
+          [[-.32,.32],[0],[-.2,.2],[-.42,0,.42]][s.hunter];
         if (room.kind === 'combat' && !room.safe && elapsed >= (s.hunterFire ?? 0) && gap(e,player) < 142 &&
             gap(e,player) > 46 && canSee(metro,e,player) && (e.silencedUntil ?? 0) <= elapsed) {
-          s.hunterFire = elapsed + 4.5;
-          for (const side of [-.24,.24]) h.shots.spawn(e,{ angle:Math.atan2(player.y-e.y,player.x-e.x)+side,
-            range:170, speed:93, damage:8, tint:0xff794d, hostile:true, shooter:e.kind, gang:e.gang });
+          s.hunterFire = elapsed + (gun ? 3.4+Math.min(gun.interval*3,2) : [3.8,4.6,4.5,5.3][s.hunter]);
+          for(const side of pattern) h.shots.spawn(e,{ angle:aim+side, ownerId:e.id, shooter:e.kind,
+            range:gun ? Math.min(205,gun.range) : 170, speed:pattern.length===1 ? 133 : 91,
+            damage:pattern.length===1 ? 11 : 7, tint:0xff794d, hostile:true, gang:e.gang,
+            bounce:gun ? Math.min(1,gun.bounce) : s.hunter===2 ? 1 : 0, large:pattern.length===1 });
           h.audio.at('electric',e);
         }
       }
@@ -416,7 +450,7 @@ export class Encounters {
     }
     if (s.wave) {
       const wave = s.wave;
-      if (wave.roomId !== room.id || (!wave.gang && threat < 70)) { s.wave = undefined; return; }
+      if (wave.roomId !== room.id || (!wave.gang && threat < threshold)) { s.wave = undefined; return; }
       this.mark.lineStyle(1,amber,.8).strokeCircle(wave.x,wave.y,17);
       if (elapsed < wave.when) return;
       s.wave = undefined;
@@ -431,7 +465,7 @@ export class Encounters {
       return;
     }
     if (elapsed < this.nextWave || h.force.alive >= 7) return;
-    const hunt = s.hunterId === undefined && threat >= 70;
+    const hunt = s.hunterId === undefined && threat >= threshold;
     const gang = !s.pursuit && metro.biome === 'slums' && !hunt ?
       (['frame','thorns'] as const).find(id => s.rep[id] < 0) : undefined;
     if (!hunt && !gang) return;
@@ -440,13 +474,16 @@ export class Encounters {
     this.nextWave = elapsed + 2.5;
     if (!point) return;
     s.wave = { x:point.x, y:point.y, roomId:room.id, when:elapsed+2.35, gang };
-    this.call(gang ? factions[gang] + ' выслали патруль по твою душу.' : 'За тебя назначили награду. На хвосте ' + hunter.name + '. ' + hunter.warning);
+    this.call(gang ? factions[gang] + ' выслали патруль по твою душу.' :
+      s.rival ? 'Снова '+hunter.name+'. Узнаёшь свой «'+weapons[s.rival.gun].name+'»? '+hunter.warning :
+      'За тебя назначили награду. На хвосте ' + hunter.name + '. ' + hunter.warning);
     h.fx.field(point, amber, 18, 2.35, true);
   }
 
   slain(e: Enemy) {
     if (e.id !== this.state.hunterId || this.state.trophy) return;
     const room = this.r.metro.rooms.find(room => inRoom(room,e.x,e.y)) ?? this.room;
+    if (this.state.rival && this.r.telemetry.city) delete this.r.telemetry.city.rival;
     this.state.trophy = { x:e.x, y:e.y, roomId:room.id, done:false };
     this.pack(this.state.trophy);
     this.h.view.notice('Охотник повержен · Забери трофей');
@@ -507,6 +544,32 @@ export class Encounters {
     this.room = room;
     this.mark.clear();
     this.decor.clear();
+    const link=this.state.landmark;
+    if(link && this.door) {
+      const {room,image,tag}=this.door;
+      const seen=room.discovered && this.h.seen(link);
+      const power=this.r.telemetry.city?.places?.[link.id];
+      if(seen && !room.landmark) {
+        room.landmark=places[link.id].name;
+        this.h.view.updateMap();
+      }
+      const open=seen && room.cleared && this.h.safeToTalk();
+      image.setVisible(seen);
+      if(seen) image.setTint(!open ? 0x484966 : power===1 ? 0x83788b : 0xffffff);
+      tag.setVisible(seen && open && !link.done);
+      if(seen) {
+        const color=!open ? amber : power===1 ? 0xf78862 : power===0 ? mint : places[link.id].tint;
+        const x=link.x-23, y=link.y-9;
+        if(!open) {
+          this.decor.fillStyle(0x0f1725,.96).fillRect(x,y-23,46,22);
+          for(let i=0;i<4;i++) this.decor.fillStyle(0x30374c).fillRect(x,y-22+i*6,46,3);
+          this.decor.fillStyle(amber).fillRect(link.x-5,y-13,10,2);
+        }
+        this.decor.fillStyle(color).fillRect(x,y,46,1);
+        for(let i=0;i<4;i++) this.decor.fillStyle(color,.18-i*.04).fillRect(x+i*3,y+1+i*3,46-i*6,2);
+        if(open && !link.done) this.beacon(link,color);
+      }
+    }
     const site=this.state.rescue;
     if (this.survivor && site) {
       const {room,body,tag}=this.survivor;

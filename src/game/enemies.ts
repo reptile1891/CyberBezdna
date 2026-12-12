@@ -162,7 +162,7 @@ export class EnemyForce {
     panel: (unit: Enemy) => Point | undefined;
     report: (unit: Enemy, type: Report) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
-    hurt: (amount: number, source: EnemyId) => void;
+    hurt: (amount: number, source: EnemyId, ownerId:number) => void;
     pullPlayer: (dx: number, dy: number) => void;
     collapseCover: (at: Point, radius: number) => void;
     cloud: (at: Point, radius: number, duration: number, warning?: number) => void;
@@ -497,7 +497,7 @@ export class EnemyForce {
         enemy.angle, large || enemy.radius >= 14);
     }
     this.hooks.launch(origin, { angle, damage: this.attackDamage(enemy, damage), speed, range: payload === 'acid' ? 225 : 450,
-      tint: payload ? 0xb9fb68 : 0xff794d, hostile: true, shooter: enemy.kind, gang: gangOf(enemy.kind), large, payload, bounce });
+      tint: payload ? 0xb9fb68 : 0xff794d, hostile: true, shooter: enemy.kind, ownerId:enemy.id, gang: gangOf(enemy.kind), large, payload, bounce });
   }
 
   private laser(enemy: Enemy, player: Point, damage: number, width: number) {
@@ -523,7 +523,7 @@ export class EnemyForce {
     amount = this.attackDamage(source, amount);
     if (target === this.hooks.guest()) return this.hooks.hurtGuest(amount);
     if ('kind' in target) this.hooks.rivalHit(target as Enemy, amount);
-    else if (target !== this.hooks.lure() && !this.sector?.safe) this.hooks.hurt(amount, source.kind);
+    else if (target !== this.hooks.lure() && !this.sector?.safe) this.hooks.hurt(amount, source.kind, source.id);
   }
 
   followPlayer(at: Point, player: Point, time: number) {
