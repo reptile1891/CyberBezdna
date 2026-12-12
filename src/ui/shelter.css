@@ -1,0 +1,81 @@
+/* Only the movement pad is shared with combat. All place names are live controls. */
+#app.in-shelter #game { visibility: visible; }
+.in-shelter #game canvas { cursor: pointer; }
+#app:not(.in-shelter) .home-ui,
+.in-shelter .hud > :not(.home-ui):not(.touch-controls),
+.in-shelter .touch-controls > :not([data-zone="left"]) { display:none; }
+.in-shelter .hud { zoom: 1; }
+.home-ui {
+  position:absolute; inset:0; z-index:2; pointer-events:none;
+  font: 600 clamp(12px,1.52vh,17px)/1.2 var(--mono); color:#ecf9ff;
+}
+.home-ui button {
+  pointer-events:auto;
+  border:none; background:none; padding:0;
+  font:inherit; text-shadow:0 1px 3px #010613;
+}
+.home-banner,.home-nav,.home-instructions,.home-pin { position:absolute; }
+.home-banner,.home-nav {
+  top:max(2.4vh,env(safe-area-inset-top)); display:flex; align-items:center;
+  gap:10px; height:38px;
+}
+.home-banner {
+  left:max(2vw,env(safe-area-inset-left));
+  padding:0 18px 0 11px; border-left:3px solid #61f5ff;
+  background:linear-gradient(100deg,#08101bf7 68%,#08101b95);
+  clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);
+}
+.home-banner b { letter-spacing:.12em; }
+.home-banner span { border-left:1px solid #345162; padding-left:10px; color:#98b7cf; }
+.home-banner strong { color:#82f6ff; }
+.home-nav { right:max(2vw,env(safe-area-inset-right)); }
+.home-nav button,.home-instructions button,.home-instructions span {
+  display:block; padding:10px 15px; background:#090e1df0; border:1px solid #607c92; color:#d5efff;
+}
+.home-nav button:hover,.home-instructions button:hover { color:#fff; border-color:#8eefff; }
+.home-pin {
+  transform:translate(-50%,-50%); min-height:42px; min-width:52px;
+  max-width:32vw; display:grid; align-items:center; justify-items:center;
+}
+.home-pin span {
+  position:relative; color:var(--ink); background:#060b18ec;
+  box-shadow:0 3px 7px #05021493; padding:5px 9px; white-space:nowrap;
+  border:1px solid color-mix(in srgb,var(--ink) 57%,transparent);
+  border-left:3px solid var(--ink);
+}
+.home-pin span::after {
+  content:''; position:absolute; top:100%; left:50%; transform:translateX(-50%);
+  border:4px solid transparent; border-top-color:var(--ink);
+}
+.home-pin[data-place="lift"] span {
+  padding:7px 12px; font-weight:800; letter-spacing:.045em;
+  color:#ffeeb6; background:#281711f5; border:1px solid #ffbd51;
+  box-shadow:0 0 15px #ff940044, inset 0 0 8px #f960282e;
+}
+.home-pin:is(:hover,:focus-visible,.selected) span {
+  color:#101220; text-shadow:none; background:var(--ink); border-color:var(--ink);
+}
+.home-pin[data-place="archive"] { left:min(91%,calc(100% - 46px - env(safe-area-inset-right)))!important; }
+.home-instructions {
+  bottom:max(3vh,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  white-space:pre; text-align:center;
+}
+.home-instructions span { color:#c2d5ec; border:none; background:#080f1dd9; }
+.home-instructions button { color:#83f9ff; border-color:#4dccdb; min-height:43px; }
+@media (max-height:510px),(max-width:760px) {
+  .home-ui { font-size:12px; }
+  .home-pin span,.home-pin[data-place="lift"] span { padding:4px 6px; }
+  .home-banner,.home-nav { height:32px; gap:5px; }
+  .home-banner { padding:0 12px 0 6px; }
+  .home-banner span { padding-left:5px; }
+  .home-nav button { padding:9px; }
+  .home-instructions { bottom:max(5px,env(safe-area-inset-bottom)); }
+  .home-instructions span { padding:6px; }
+  .home-instructions button { padding:6px 12px; min-height:37px; }
+}
+@media (max-width:690px) {
+  .home-banner span { display:none; }
+  .home-ui { font-size:11px; }
+  .home-pin[data-place="archive"] { left:92%!important; }
+  .home-instructions span { white-space:normal; }
+}

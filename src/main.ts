@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import './style.css';
+import './ui/shelter.css';
+import { preloadShelter, Shelter } from './game/shelter';
 import './ui/title-menu.css';
 import './ui/terminal.css';
 import { preloadArt, usePixelFiltering } from './game/art';
@@ -18,6 +20,11 @@ const audio = new Audio();
 audio.setMix(view.settings);
 
 const command = (action: Command) => {
+  if (view.atHome) {
+    if (action === 'interact' && !view.panel) controls.queue(action);
+    else view.homeCommand(action);
+    return;
+  }
   if (['pause', 'map', 'inventory', 'debug'].includes(action)) {
     view.toggle(action);
     if (action !== 'debug') audio.play('ui');
@@ -28,7 +35,7 @@ const controls = new Controls(app, command, view.settings);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
-  preload() { preloadArt(this); }
+  preload() { preloadArt(this); preloadShelter(this); }
   create() {
     usePixelFiltering(this);
     mobile = new MobileDisplay(app, this.game.canvas, (width, height) => this.scale.resize(width, height), () => controls.reset());
@@ -46,15 +53,20 @@ export const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.NONE, width: 440, height: 248 },
   audio: { noAudio: true },
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
-  scene: [Boot, Run]
+  scene: [Boot, Shelter, Run]
 });
 view.bind((seed, checkpoint, plan) => {
+  if (view.atHome) {
+    game.scene.stop('shelter');
+    view.showMenu();
+  }
   if (view.run) {
     view.showMenu();
     game.scene.stop('run');
   }
   game.scene.start('run', { seed: checkpoint?.seed ?? seed ?? newSeed(), checkpoint, plan, view, controls, audio, mobile });
 }, () => {
+  game.scene.stop('shelter');
   view.showMenu();
   game.scene.stop('run');
   mobile.useMetroPilot(false);
@@ -63,7 +75,9 @@ view.bind((seed, checkpoint, plan) => {
 }, command, settings => audio.setMix(settings), (active, resume = true) => {
   if (!active && !resume) audio.scene();
   audio.setCinematic(active);
-}, () => controls.applyBindings(), fullscreen);
+}, () => controls.applyBindings(), fullscreen, arrival => {
+  game.scene.start('shelter', { view, controls, audio, mobile, arrival });
+});
 
 app.addEventListener('pointerdown', event => { if (event.isTrusted && event.pointerType === 'mouse') audio.unlock(); });
 app.addEventListener('pointerup', event => { if (event.isTrusted && event.pointerType !== 'mouse') audio.unlock(); });

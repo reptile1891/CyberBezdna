@@ -2,7 +2,7 @@ import stationArt from '../art/title/station.webp';
 import wordmark from '../art/title/wordmark.png';
 
 const actions = [
-  ['continue', 'Продолжить экспедицию'], ['start', 'Новая экспедиция'], ['shelter', 'Убежище'],
+  ['continue', 'Продолжить экспедицию'], ['start', 'Начать игру'],
   ['archive', 'Архив Эребуса'], ['statistics', 'Досье дайвера'], ['settings', 'Настройки'], ['credits', 'Авторы']
 ] as const;
 
@@ -24,7 +24,7 @@ export function titleMenu() {
       <div class="title-content">
         <h1 class="title-logo"><img src="${wordmark}" alt="NEON DIVE" width="248" height="112"></h1>
         <nav class="title-actions" aria-label="Разделы игры">
-          ${actions.map(([id, label], index) => `<button type="button" class="title-choice" data-action="${id}" style="--glyph:${index}"
+          ${actions.map(([id, label], index) => `<button type="button" class="title-choice" data-action="${id}" style="--glyph:${index > 1 ? index+1 : index}"
             ${id === 'continue' || id === 'start' ? 'disabled' : ''}${id === 'continue' ? ' hidden' : ''}>
             <i aria-hidden="true"></i><span>${label}</span>
           </button>`).join('')}
@@ -39,7 +39,7 @@ export function creditsMarkup(version: string) {
     <img class="credits-mark" src="${wordmark}" alt="NEON DIVE" width="248" height="112">
     <dl class="title-credits">
       <div><dt>Разработка и мир</dt><dd>Проект CyberBezdna</dd></div>
-      <div><dt>Иллюстрация станции</dt><dd>ImageGen и обработка для NEON DIVE</dd></div>
+      <div><dt>Станция и убежище</dt><dd>ImageGen и обработка для NEON DIVE</dd></div>
       <div><dt>Музыка и звуки</dt><dd>Оригинальный синтез для NEON DIVE</dd></div>
     </dl>
     <div class="dialog-actions"><button class="btn quiet" data-action="close">Назад</button><small>Версия ${version}</small></div>`;

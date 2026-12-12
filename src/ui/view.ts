@@ -1,3 +1,4 @@
+import type { Arrival, Stop } from '../game/shelter';
 import { remembered } from '../game/city';
 import { attitude, bond, voices } from '../game/data/contacts';
 import { divers } from '../game/data/outcasts';
@@ -20,7 +21,7 @@ import kiraPortrait from '../art/story/portraits/kira.webp';
 import { creditsMarkup, titleMenu } from './title-menu';
 import veraPortrait from '../art/story/portraits/vera.webp';
 import markPortrait from '../art/story/portraits/mark.webp';
-import { briefing, crew, crewForSpeaker, firstRecovery, isCrewId, recoveryTalk, shelterTalk } from '../game/data/shelter-story';
+import { briefing, crew, crewForSpeaker, firstRecovery, isCrewId, recoveryTalk, shelterBriefing, shelterTalk } from '../game/data/shelter-story';
 import type { CrewId } from '../game/data/shelter-story';
 import { StoryRadio } from './story-radio';
 import { showOpening } from './opening';
@@ -77,7 +78,7 @@ export interface FieldChoice {
   action: () => void;
 }
 
-export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   readonly textures: Phaser.Textures.TextureManager;
@@ -151,6 +152,9 @@ export class View {
   private mini: HTMLCanvasElement;
   private fields: Record<string, HTMLElement>;
   private launch = (_seed?: number, _checkpoint?: RunCheckpoint, _plan?: ExpeditionPlan) => {};
+  atHome = false;
+  readonly shelterHud: HTMLElement;
+  private enterHome = (_arrival: Arrival) => {};
   private draft: ExpeditionPlan = { ...campaign };
   private pendingLaunch?: ExpeditionPlan;
   private leave = () => {};
@@ -232,6 +236,7 @@ export class View {
           <button type="button" class="btn quiet story-recap" data-field="scene-offer" data-action="story-recap" hidden>Открыть запись</button>
         </div>
         <pre class="debug" data-field="debug" hidden></pre>
+        <section class="home-ui" aria-label="Убежище"></section>
         ${livePad(this.settings.touch)}
       </section>
       <section class="modal-layer" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title"></div></section>
@@ -239,6 +244,7 @@ export class View {
     `;
     this.menu = root.querySelector('#menu')!;
     this.hud = root.querySelector('#hud')!;
+    this.shelterHud = this.hud.querySelector('.home-ui')!;
     this.modal = root.querySelector('.modal')!;
     const activationTarget = (target: EventTarget | null) => target instanceof Element
       ? target.closest('button, a, summary') ?? target.closest('label') ?? target.closest('select') ?? target : undefined;
@@ -279,7 +285,8 @@ export class View {
 
   bind(launch: (seed?: number, checkpoint?: RunCheckpoint, plan?: ExpeditionPlan) => void, leave: () => void, command: (command: Command) => void,
     setMix: (settings: Mix) => void, openingAudio: (active: boolean, resume?: boolean) => void,
-    bindingsChanged: () => void, fullscreen: () => Promise<boolean>) {
+    bindingsChanged: () => void, fullscreen: () => Promise<boolean>, enterHome: (arrival:Arrival)=>void) {
+    this.enterHome = enterHome;
     this.bindingsChanged = bindingsChanged;
     window.addEventListener('keydown', event => {
       this.captureBinding(event);
@@ -304,10 +311,10 @@ export class View {
         case 'start':
           this.pendingLaunch = undefined;
           this.refreshProfile();
-          this.draft = { ...campaign };
-          this.show('expeditions');
+          if (!this.stats.activeRun && !this.stats.story.flags.includes('intro') && !this.stats.runs) this.playOpening(true,true);
+          else this.goHome();
           break;
-        case 'loadout': this.showShelter(true); break;
+        case 'loadout': this.show('loadout'); break;
         case 'credits': this.show('credits'); break;
         case 'opening': this.playOpening(false); break;
         case 'endings':
@@ -318,16 +325,9 @@ export class View {
           if (this.panel === 'new-line' && !this.stats.activeRun) this.playOpening(true);
           break;
         case 'expeditions':
-          if (this.run) this.leave();
+          if (this.run) this.goHome('return');
           this.refreshProfile();
           this.show('expeditions');
-          break;
-        case 'dives':
-          this.refreshProfile();
-          if (hasEnding(this.stats)) {
-            this.draft = { mode: 'dive', biome: 'metro' };
-            this.show('expeditions');
-          }
           break;
         case 'dispatch':
           if (this.panel !== 'expeditions') break;
@@ -379,10 +379,7 @@ export class View {
           this.show('archive');
           break;
         case 'briefing':
-          if (this.panel === 'shelter') this.converse('Перед спуском', briefing, () => {
-            this.storyFlag('briefing');
-            this.show('shelter');
-          }, { portrait: 'kira' });
+          if (this.atHome) this.briefing();
           break;
         case 'story-recap':
           if (!this.panel && this.scenePrompt) this.storyScene(this.scenePrompt, () => this.hidePanel());
@@ -395,18 +392,9 @@ export class View {
           this.refreshProfile();
           this.show('history');
           break;
-        case 'restart':
-          this.pendingLaunch = undefined;
-          this.refreshProfile();
-          if (this.stats.activeRun) {
-            this.leave();
-            this.show('replace-run');
-          } else this.startNew();
-          break;
         case 'menu': this.leave(); break;
         case 'shelter':
-          if (this.run) this.leave();
-          this.show('shelter');
+          this.goHome(this.stats.history[0]?.outcome === 'death' ? 'recovery' : 'return');
           break;
         case 'settings': this.settingsFromPause = this.panel === 'pause'; this.show('settings'); break;
         case 'controls': this.settingsFromPause = this.panel === 'pause'; this.show('controls'); break;
@@ -467,14 +455,10 @@ export class View {
             this.playFinale(choice, () => {
               if (panel === 'history' || panel === 'endings') this.show(panel);
             });
-          } else if (action === 'talk' && this.panel === 'shelter' && isCrewId(choice)) {
-            const lines = shelterTalk(choice, this.stats.story.discovered, this.stats.history[0]?.outcome);
-            this.converse(crew[choice].name, [...lines, [crew[choice].name, replayTalk(choice, this.stats)]],
-              () => this.show('shelter'), { portrait: choice });
-          } else if (action === 'starter' && this.panel === 'shelter' && (choice === 'standard' || isUnlockableStarter(choice))) {
+          } else if (action === 'starter' && this.panel === 'loadout' && (choice === 'standard' || isUnlockableStarter(choice))) {
             selectStarter(this.stats, choice);
             this.syncContinue();
-            this.show('shelter');
+            this.show('loadout');
           } else if (action === 'equip' && choice && Object.hasOwn(weapons, choice)) {
             this.run?.equip(choice as WeaponId);
             this.hidePanel();
@@ -636,13 +620,57 @@ export class View {
     for (const id of ['start', 'continue']) {
       this.menu.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!.disabled = false;
     }
-    if (this.stats.story.flags.includes('recovery-pending')) this.showRecovery(() => this.show('shelter'));
+    if (this.stats.story.flags.includes('recovery-pending')) this.showRecovery(() => this.goHome('recovery'));
   }
 
   private startNew() {
     if (this.pendingLaunch?.mode === 'dive') { this.launchPlan(); return; }
     if (this.stats.nextLine && !this.stats.activeRun) { this.show('new-line'); return; }
-    this.playOpening(true);
+    if (!this.stats.story.flags.includes('intro')) this.playOpening(true);
+    else this.launchPlan();
+  }
+
+  private goHome(arrival: Arrival = 'start') {
+    if (this.atHome) return;
+    if (this.run) this.leave();
+    this.refreshProfile();
+    this.pendingLaunch = undefined;
+    this.draft = { ...campaign };
+    this.hidePanel();
+    this.clearNotice();
+    this.clearTip();
+    this.menu.hidden = true;
+    this.hud.hidden = false;
+    this.atHome = true;
+    this.root.parentElement!.classList.add('in-shelter');
+    this.enterHome(arrival);
+  }
+
+  homeCommand(action: Command) {
+    if (action === 'pause') {
+      if (this.panel) this.close();
+      else this.leave();
+    } else if (!this.panel && (action === 'inventory' || action === 'map')) {
+      this.visit(action === 'inventory' ? 'gear' : 'lift');
+    }
+  }
+
+  private briefing() {
+    this.converse('Перед спуском', shelterBriefing, read => {
+      if (read) { this.storyFlag('briefing'); this.storyFlag('campaign-briefing'); }
+      this.hidePanel();
+    },{portrait:'kira'});
+  }
+
+  visit(place: Stop) {
+    if (!this.atHome || this.panel) return;
+    this.refreshProfile();
+    if (isCrewId(place)) {
+      if (place==='kira' && !this.stats.story.flags.includes('campaign-briefing')) { this.briefing(); return; }
+      const lines = shelterTalk(place,this.stats.story.discovered,this.stats.history[0]?.outcome);
+      this.converse(crew[place].name,[...lines,[crew[place].name,replayTalk(place,this.stats)]],
+        ()=>this.hidePanel(),{portrait:place});
+    } else this.show(place==='gear' ? 'loadout' : place==='table' ? 'commons' : place==='lift' ? 'expeditions' : 'archive');
   }
 
   private launchPlan() {
@@ -663,14 +691,15 @@ export class View {
   }
 
 
-  private playOpening(startCampaign: boolean) {
+  private playOpening(startCampaign: boolean, toHome=false) {
     this.openingAudio(true);
     showOpening(this.root, this.settings, startCampaign, seen => {
-      this.openingAudio(false, !(seen && startCampaign));
+      this.openingAudio(false, toHome || !(seen && startCampaign));
       if (!seen) return;
       this.storyFlag('intro');
       this.discoverStory('signal');
-      if (startCampaign) this.launchPlan();
+      if (toHome) this.goHome();
+      else if (startCampaign) this.launchPlan();
     });
   }
 
@@ -763,6 +792,8 @@ export class View {
   }
 
   private syncContinue() {
+    this.menu.querySelector<HTMLElement>('[data-action="start"] span')!.textContent =
+      this.stats.runs || this.stats.story.flags.includes('intro') ? 'Войти в убежище' : 'Начать игру';
     this.menu.querySelector<HTMLButtonElement>('[data-action="continue"]')!.hidden = !this.stats.activeRun;
   }
 
@@ -959,6 +990,8 @@ export class View {
   }
 
   showMenu() {
+    this.atHome = false;
+    this.root.parentElement!.classList.remove('in-shelter');
     this.saveActive();
     this.hidePanel();
     this.clearNotice();
@@ -1191,8 +1224,7 @@ export class View {
       </ul>` : ''}
       <p class="seed">SEED ${seed}${outcome === 'victory' && !finale ? ' · РЕКОРД ' + timeString(this.stats.best) : ''}</p>
       <div class="dialog-actions">
-        ${dive ? button('К доске контрактов' + arrow, 'expeditions', 'primary') :
-          button((this.stats.nextLine ? 'Новая линия экспедиции' : text.restart) + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
+        ${button('В убежище' + arrow, 'shelter', 'primary')}${button(dive ? 'К доске контрактов' : 'Сразу к лифту', 'expeditions')}${button(text.menu, 'menu', 'quiet')}
       </div>
     `;
     const reveal = () => {
@@ -1470,27 +1502,13 @@ export class View {
     }
   }
 
-  private showShelter(expandLoadout = this.panel === 'shelter' && !!this.modal.querySelector('.shelter-loadout[open]')) {
-    const city = remembered(this.stats.history);
-    const guests = city.contacts ?? [];
+  private showLoadout() {
     const choices: Starter[] = ['standard', ...Object.keys(starterCosts).filter(isUnlockableStarter)];
-    this.open('shelter', `
+    this.open('loadout', `
       <div class="shelter-header">
-        <h2>Убежище</h2>
+        <h2>Верстак Марка</h2>
         <div class="shelter-balance">ЯДРА ДАННЫХ <strong>${this.stats.cores}</strong></div>
       </div>
-      <section class="story-crew" aria-label="Люди убежища">
-        ${(Object.keys(crew) as CrewId[]).map(id => `<button type="button" data-action="talk/${id}" class="crew-card">
-          <img alt="" src="${portraits[id]}" width="400" height="400"><span><strong>${crew[id].name}</strong><small>${crew[id].role}</small></span>
-        </button>`).join('')}
-      </section>
-      <div class="dispatch-shelter"><div><strong>Доска контрактов</strong><small>Контракты и маршруты на глубину</small></div>
-        <div class="shelter-route-actions">${button('К подготовке', 'expeditions', 'primary')}
-        ${hasEnding(this.stats) ? button('Глубинные вылазки', 'dives') : ''}</div></div>
-      ${guests.length ? `<details class="shelter-wall"><summary>Стол дайверов · ${guests.length}</summary>
-        ${guests.map(id => `<aside class="radio-card" data-guest="${id}"></aside>`).join('')}</details>` : ''}
-      ${shelterWall(this.stats)}
-      <details class="shelter-loadout" ${expandLoadout ? 'open' : ''}><summary>Стартовое снаряжение</summary>
       <p>Выбери оружие для следующего спуска. «Осколок» входит в каждый комплект.</p>
       <div class="starter-grid">${choices.map(id => {
         const weapon = id === 'standard' ? undefined : weapons[id];
@@ -1507,13 +1525,24 @@ export class View {
           <button class="btn ${selected ? '' : 'primary'}" data-action="starter/${id}"
             ${selected || (!unlocked && this.stats.cores < price) ? 'disabled' : ''}>${label}</button>
         </article>`;
-      }).join('')}</div></details>
+      }).join('')}</div>
       <div class="dialog-actions shelter-footer">
-        ${button(this.stats.story.flags.includes('briefing') ? 'Первый разговор' : 'Поговорить перед спуском', 'briefing', 'quiet')}
-        ${this.stats.activeRun ? button('Продолжить экспедицию', 'continue') : ''}
-        ${button('В главное меню', 'close', 'quiet')}
-      </div>
-    `);
+        ${button('К подготовке', 'expeditions', 'primary')}${button('Назад', 'close', 'quiet')}
+      </div>`);
+  }
+
+  private commons() {
+    const city = remembered(this.stats.history);
+    const guests = city.contacts ?? [];
+    this.open('commons',`
+      <div class="dialog-kicker">УБЕЖИЩЕ · ЗОНА ОТДЫХА</div><h2>Стол дайверов</h2>
+      ${guests.length ? guests.map(id => `<aside class="radio-card" data-guest="${id}"></aside>`).join('') :
+        '<p>На столе ещё тёплый чай. Сюда заходят дайверы, с которыми ты познакомишься внизу.</p>'}
+      ${shelterWall(this.stats)}
+      <div class="dialog-actions">
+        ${button('Журнал экспедиций', 'history')}${button('Досье', 'statistics')}
+        ${button('Первый разговор', 'briefing', 'quiet')}${button('Встать', 'close', 'quiet')}
+      </div>`);
     for (const id of guests) {
       const rep = bond(city,id);
       const card = this.modal.querySelector<HTMLElement>(`[data-guest="${id}"]`)!;
@@ -1527,8 +1556,10 @@ export class View {
     const close = button(text.back, 'close', 'quiet');
     if (panel === 'credits') {
       this.open(panel, creditsMarkup(version));
-    } else if (panel === 'shelter') {
-      this.showShelter();
+    } else if (panel === 'loadout') {
+      this.showLoadout();
+    } else if (panel === 'commons') {
+      this.commons();
     } else if (panel === 'expeditions') {
       if (!this.stats.career.boardSeed) updateStats(this.stats, () => {});
       const offers = this.offers();
@@ -1747,7 +1778,7 @@ export class View {
     this.menu.inert = true;
     this.hud.inert = true;
     this.modal.dataset.panel = panel;
-    this.modal.classList.toggle('title-panel', !this.menu.hidden);
+    this.modal.classList.toggle('title-panel', !this.menu.hidden || this.atHome);
     this.modal.innerHTML = markup;
     this.modal.querySelector('h2')!.id = 'dialog-title';
     this.modal.parentElement!.hidden = false;
