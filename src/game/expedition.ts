@@ -1,3 +1,4 @@
+import { isShiftKey, type ShiftKey } from './data/second-shift';
 import { isLine } from './data/metro-lines';
 import type { CrewId } from './data/shelter-story';
 import { biomes, isBiome } from './biomes';
@@ -60,7 +61,7 @@ const targetEnemies: Record<BiomeId, readonly [EnemyId, EnemyId]> = {
 };
 
 export type ContractOffer = { id: ContractId; biome: BiomeId; variant: 0 | 1 };
-export type ExpeditionPlan = { mode: 'campaign' | 'dive'; biome: BiomeId; line?: CrewId; contract?: ContractOffer; condition?: ConditionId };
+export type ExpeditionPlan = { mode: 'campaign' | 'dive'; biome: BiomeId; extended?: boolean; line?: CrewId; contract?: ContractOffer; condition?: ConditionId };
 export const campaign: ExpeditionPlan = { mode: 'campaign', biome: 'metro' };
 
 export const contractTitle = (offer: ContractOffer) => contractNames[offer.id];
@@ -106,6 +107,7 @@ export function boardOffers(seed: number, runs: number, plan: ExpeditionPlan, re
 export type ExpeditionProgress = {
   plan: ExpeditionPlan;
   parcel?: boolean;
+  signals?: ShiftKey[];
   elites: number;
   targetKills: number;
   sectors: number;
@@ -135,6 +137,9 @@ export function readExpedition(value: unknown): ExpeditionProgress | undefined {
   const plan = p.plan;
   if (!object(plan) || !isBiome(plan.biome) ||
     !(plan.mode === 'dive' || plan.mode === 'campaign' && plan.biome === 'metro') ||
+    plan.extended !== undefined && (typeof plan.extended !== 'boolean' || plan.mode !== 'campaign' || plan.line !== undefined) ||
+    p.signals !== undefined && (!plan.extended || !Array.isArray(p.signals) || p.signals.length > 24 ||
+      !p.signals.every(isShiftKey) || new Set(p.signals).size !== p.signals.length) ||
     plan.line !== undefined && (plan.mode !== 'campaign' || !isLine(plan.line)) ||
     p.parcel !== undefined && (!plan.line || typeof p.parcel !== 'boolean') ||
     plan.condition !== undefined && !isCondition(plan.condition)) return;
@@ -144,7 +149,7 @@ export function readExpedition(value: unknown): ExpeditionProgress | undefined {
     p.peakTier > 3 || typeof p.rare !== 'boolean' || !Array.isArray(p.bosses) || p.bosses.length > 6 ||
     !p.bosses.every(isBiome) || !object(p.shots) ||
     !Object.entries(p.shots).every(([gun, count]) => keyOf(weapons, gun) && natural(count))) return;
-  return { ...p, plan: { ...p.plan, contract: offer && { ...offer } }, bosses: [...new Set(p.bosses)], shots: { ...p.shots } };
+  return { ...p, signals: p.signals?.slice(), plan: { ...p.plan, contract: offer && { ...offer } }, bosses: [...new Set(p.bosses)], shots: { ...p.shots } };
 }
 
 export function contractStatus(p: ExpeditionProgress, biome: BiomeId, cores: number, credits: number, guns: readonly WeaponId[]) {

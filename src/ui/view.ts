@@ -19,7 +19,7 @@ import { lessonLength } from '../game/entry-guide';
 import type { LessonAction } from '../game/entry-guide';
 import { depthTip, terminalGuide, tips } from '../game/mechanics-guide';
 import type { TipId } from '../game/mechanics-guide';
-import { implantSynergies, weaponComparison, weaponInfo } from './gear-info';
+import { fieldBook, implantSynergies, weaponComparison, weaponInfo } from './gear-info';
 import { boardOffers, campaign, conditions, contractBonus, contractStatus, contractTitle, depthOf, isCondition } from '../game/expedition';
 import type { ExpeditionPlan, ExpeditionProgress } from '../game/expedition';
 import { isBiome } from '../game/biomes';
@@ -531,7 +531,7 @@ export class View {
       const input = event.target as HTMLInputElement | HTMLSelectElement;
       const name = input.name;
       if (name === 'expedition-route' && this.panel === 'expeditions') {
-        if (input.value === 'campaign') this.draft = { ...campaign, condition: this.draft.condition };
+        if (input.value === 'campaign' || input.value === 'extended') this.draft = { ...campaign, extended: input.value === 'extended' || undefined, condition: this.draft.condition };
         else if (isBiome(input.value) && hasEnding(this.stats)) this.draft = { mode: 'dive', biome: input.value, condition: this.draft.condition };
         this.show('expeditions');
         this.modal.querySelector<HTMLSelectElement>('[name="expedition-route"]')?.focus({ preventScroll: true });
@@ -945,6 +945,7 @@ export class View {
       if (biomes[active.biome ?? 'metro'].depth > biomes[current.biome ?? 'metro'].depth || active.elapsed > current.elapsed) return;
       latest.activeRun = current;
       latest.career.deepest = Math.max(latest.career.deepest, depthOf(current.biome ?? 'metro'));
+      for (const id of current.expedition?.signals ?? []) if (!latest.records.includes(id)) latest.records.push(id);
       if (record && !latest.records.includes(record)) latest.records.push(record);
       // The guide leaves immediately. Commit both sides of the rescue in this checkpoint.
       const rescue=current.outing?.rescue;
@@ -1155,7 +1156,7 @@ export class View {
 
   private evacuationReward(run: RunView) {
     const { contract, condition, secured } = this.returnReward(run, 'evacuation');
-    return errandStatus(this.stats,run.expedition,run.metro.biome==='metro')+`<ul class="dispatch-receipt" aria-label="Ядра к сохранению">
+    return errandStatus(this.stats,run.expedition,run.metro.biome)+`<ul class="dispatch-receipt" aria-label="Ядра к сохранению">
       <li><strong>Найдено ядер</strong><span>${run.cores}</span></li>
       <li><strong>Премия за контракт</strong><span>+${contract}</span></li>
       ${run.expedition.plan.condition ? `<li><strong>Премия за особое условие</strong><span>+${condition}</span></li>` : ''}
@@ -1169,6 +1170,7 @@ export class View {
     const { value, saved } = updateStats(this.stats, latest => {
       if (latest.activeRun?.id !== run.expeditionId ||
           (latest.activeRun.biome ?? 'metro') !== run.metro.biome || latest.activeRun.elapsed > run.elapsed) return;
+      latest.career.testedImplants = [...new Set([...latest.career.testedImplants, ...run.implants])];
       const { plan } = run.expedition;
       const { complete, status, contracted, modified, contract, condition, secured } = this.returnReward(run, outcome);
       const delivery=plan.line && run.expedition.parcel && (outcome==='victory' || outcome==='evacuation') &&
@@ -1533,6 +1535,7 @@ export class View {
     this.cancelComparison = back;
     this.open('weapon-compare', `<h2>Сравнение оружия</h2>
       <p>${price === undefined ? 'Выбери слот для найденного оружия.' : 'Цена · ' + price + ' кр. Выбери слот для замены.'} Прежнее оружие можно забрать с пола до выхода из комнаты.</p>
+      ${!this.stats.career.shots[id] && !run.expedition.shots[id] ? '<small>Ещё не испытано в экспедиции</small>' : ''}
       ${weaponComparison(id, run.gunIds, run.selectedSlot, run.implants, run.gunVariants, variant)}
       ${button('Отмена', 'close', 'quiet')}`);
     this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
@@ -1597,7 +1600,7 @@ export class View {
       ${cyberSummary(run.cyber)}
       <div class="implant-grid" aria-label="Доступные импланты">${options.map(id => {
         const item = implants[id];
-        return `<button class="implant" data-implant="${id}" style="--implant:${item.color}"><small>${gearIcon(`implant-${id}`, true)}${item.family}</small>
+        return `<button class="implant" data-implant="${id}" style="--implant:${item.color}"><small>${gearIcon(`implant-${id}`, true)}${item.family}${!this.stats.career.testedImplants.includes(id) ? ' · Новый' : ''}</small>
           <b>${item.name}</b><span>${item.text}</span><em>+${item.load} к исходной нагрузке</em>
           ${loadPreview(run.cyber, run.implantPreview(id))}${implantSynergies(id, run.implants)}</button>`;
       }).join('')}</div>
@@ -1793,6 +1796,7 @@ export class View {
         <h2>Архив Эребуса</h2><div class="shelter-balance">НАЙДЕНО <strong>${owned.length} / ${Object.keys(records).length}</strong></div>
         </div>
         <div class="dialog-actions">${button('История', 'story')}${this.stats.endings.length ? button('Концовки', 'endings') : ''}${button('Смотреть вступление', 'opening')}${close}</div>
+        ${fieldBook(this.stats)}
         ${entries ? '<div class="record-list">' + entries + '</div>' : '<p>Здесь появятся записи, найденные в экспедициях.</p>'}`);
     } else if (panel === 'story') {
       const owned = this.stats.story.discovered;
@@ -1842,7 +1846,7 @@ export class View {
       const condition = this.run?.expedition.plan.condition;
       const goal = this.run?.expedition.plan.mode === 'campaign' ? chapterGoals[this.run.metro.biome] : undefined;
       this.open(panel, `<div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
-        ${this.run ? errandStatus(this.stats,this.run.expedition,this.run.metro.biome==='metro') : ''}
+        ${this.run ? errandStatus(this.stats,this.run.expedition,this.run.metro.biome) : ''}
         ${goal ? `<div class="chapter-objective"><strong>${this.lastHUD?.objective ?? 'Цель экспедиции'}</strong><p>${goal}</p></div>` : ''}
         ${progress || condition ? `<ul class="dispatch-receipt">
           ${progress ? `<li><strong>${progress.title}</strong><span>${progress.ready ? 'Готов к сдаче' : progress.text}</span></li>` : ''}
@@ -1896,7 +1900,7 @@ export class View {
       const contract = this.contractProgress(run);
       this.open(panel, `<div class="map-info"><div class="dialog-kicker">ГЛУБИНА ${biome.depth}</div><h2>${biome.name}</h2>
         <div class="map-objective">${this.lastHUD?.objective ?? ''}${contract ? ' · ' + contract.title + ' · ' + (contract.ready ? 'Готов к сдаче' : contract.text) : ''}</div>
-        ${errandStatus(this.stats,run.expedition,run.metro.biome==='metro')}
+        ${errandStatus(this.stats,run.expedition,run.metro.biome)}
         <p class="map-exits">${mapExits(run.metro, run.player)}</p>
         ${run.metro.rooms.filter(r=>r.beacon).map(r=>`<p class="map-exits">Маяк «!» · ${r.beacon} · сектор ${r.id}</p>`).join('')}
         ${run.metro.rooms.filter(r=>r.rescue).map(r=>`<p class="map-exits">SOS · ${r.rescue} · сектор ${r.id} · ${r.cleared?'Подойди и поговори':'Зачисти сектор'}</p>`).join('')}

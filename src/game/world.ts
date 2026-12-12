@@ -39,6 +39,7 @@ export interface Room extends Point {
   relay?: 'offline' | 'online';
   discovered: boolean;
   beacon?: string;
+  shiftNode?: number;
   rescue?: string;
 }
 
@@ -118,7 +119,25 @@ function roomDistances(links: Map<number, number[]>, start: number) {
   return distances;
 }
 
-export function generateMetro(seed: number, biome: BiomeId = 'metro', line?:CrewId): Metro {
+// Spread receivers away from the mandatory route and each other. Use only
+// immutable level data here: revisiting a saved floor must yield the same trio.
+export function shiftSites(metro: Metro): Room[] {
+  const links = new Map(metro.rooms.map(room => [room.id, room.neighbors]));
+  const sources = [metro.entry, ...metro.relays, metro.boss].map(r => roomDistances(links, r.id));
+  const candidates = metro.rooms.filter(r => r.kind === 'combat' && !r.safe && !r.relay);
+  const separation = (room:Room) => Math.min(...sources.map(d => d.get(room.id)!));
+  const selected: Room[] = [];
+  while (selected.length < 3 && candidates.length) {
+    candidates.sort((a,b) => separation(b) - separation(a) || a.neighbors.length - b.neighbors.length || a.id - b.id);
+    const next = candidates.shift()!;
+    selected.push(next);
+    sources.push(roomDistances(links, next.id));
+  }
+  return selected.sort((a,b) => a.distance - b.distance);
+}
+
+export function generateMetro(seed: number, biome: BiomeId = 'metro', line?:CrewId, extended = false): Metro {
+  if (extended) seed = (seed ^ 0x531ae094) >>> 0;
   const branch=biome==='metro' && line ? lines[line] : undefined;
   if (branch) seed=(seed ^ branch.salt) >>> 0;
   const slums = biome === 'slums';
@@ -137,7 +156,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro', line?:Crew
   const corner = Math.floor(random() * 3) + GRID * Math.floor(random() * 3);
   const square = [corner, corner + 1, corner + GRID, corner + GRID + 1];
   const cells = new Map(square.map(cell => [cell, adjacent(cell).filter(next => square.includes(next))]));
-  const roomCount = branch?.rooms ?? 12 + Math.floor(random() * 3);
+  const roomCount = extended ? 15 : branch?.rooms ?? 12 + Math.floor(random() * 3);
   while (cells.size < roomCount - 1) {
     const frontier = [...cells.keys()].flatMap(parent => adjacent(parent)
       .filter(next => !cells.has(next)).map(next => ({ parent, next })));
@@ -145,7 +164,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro', line?:Crew
     cells.set(next, [parent]);
     cells.get(parent)!.push(next);
     for (const neighbor of adjacent(next)) {
-      if (neighbor !== parent && cells.has(neighbor) && random() < (branch?.loops ?? 0.35)) {
+      if (neighbor !== parent && cells.has(neighbor) && random() < (branch?.loops ?? (extended ? 0.16 : 0.35))) {
         cells.get(next)!.push(neighbor);
         cells.get(neighbor)!.push(next);
       }
@@ -170,7 +189,7 @@ export function generateMetro(seed: number, biome: BiomeId = 'metro', line?:Crew
     const gx = cell % GRID;
     const gy = Math.floor(cell / GRID);
     const kind = cell === start ? 'entry' : cell === bossCell ? 'boss' : cell === secretCell ? 'secret' : 'combat';
-    const style = kind === 'combat' ? templates[combatIndex++] : kind === 'boss' ? 0 : kind === 'secret' ? 7 : 6;
+    const style = kind === 'combat' ? templates[combatIndex++ % templates.length] : kind === 'boss' ? 0 : kind === 'secret' ? 7 : 6;
     const plan = plans[style % plans.length];
     const street = zero ? zeroPlans[style] : data ? dataPlans[style] : rot ? rotPlans[style] : iron ? ironPlans[style] : slums ? slumPlans[style] : undefined;
     const room: Room = {

@@ -181,6 +181,9 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
   const legacyStep = isObject(value) && typeof value.lessonProgress !== 'number'
     ? Math.floor(bounded(value.lessonStep, -1, lessonLength + 1, 0)) : undefined;
   const lessonProgress = legacyStep === undefined ? saved.lessonProgress : legacyStep > 4 ? legacyStep - 1 : legacyStep;
+  const activeRun = readCheckpoint(saved.activeRun);
+  const career = readCareer(saved.career, history);
+  if (activeRun) career.testedImplants = [...new Set([...career.testedImplants, ...activeRun.combat.implants])];
   return { ...saved, cores, starter, unlockedStarters, history, records, endings,
     lessonProgress: Math.floor(bounded(lessonProgress, -1, lessonLength, 0)),
     tipsSeen: Array.isArray(saved.tipsSeen) ? [...new Set(saved.tipsSeen.filter(isTip))] : [],
@@ -188,7 +191,7 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
       .map(id=>[id,saved.errands[id]])),
     pinnedPhoto: typeof saved.pinnedPhoto==='string' && saved.pinnedPhoto.length<32 ? saved.pinnedPhoto : undefined,
     residents: readResidents(saved.residents,saved.wins+saved.evacuations),
-    career: readCareer(saved.career, history), story: readStory(saved.story), activeRun: readCheckpoint(saved.activeRun) };
+    career, story: readStory(saved.story), activeRun };
 }
 
 export const saveSettings = (value: Settings) => write('settings', value);

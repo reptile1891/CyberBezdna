@@ -1,3 +1,4 @@
+import { shift, shiftKey, shiftRewards } from './data/second-shift';
 import { lines, lineProgress } from './data/metro-lines';
 import { distress } from './data/residents';
 import { Range, rangeMap, type Trial } from './range';
@@ -55,7 +56,7 @@ import { facingOctant } from './enemy-art';
 import { Effects } from './fx';
 import { blocked, canSee, move } from './motion';
 import { Scenery } from './scenery';
-import { center, generateMetro, inRoom, randomFrom, solid, TILE, Tile } from './world';
+import { center, generateMetro, shiftSites, inRoom, randomFrom, solid, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
 import type { Hud, RunView, View } from '../ui/view';
 import type { RunCheckpoint, RunOutcome } from './checkpoint';
@@ -225,7 +226,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.expedition = options.checkpoint?.expedition ?? options.carry?.expedition ?? expeditionProgress(options.plan ?? campaign);
     if (options.carry) this.expedition.relays = 0;
     this.past = remembered(this.dive ? [] : options.view.stats.history);
-    this.metro = options.trial ? rangeMap() : generateMetro(options.seed, options.checkpoint?.biome ?? options.biome ?? this.expedition.plan.biome, this.expedition.plan.line);
+    this.metro = options.trial ? rangeMap() : generateMetro(options.seed, options.checkpoint?.biome ?? options.biome ?? this.expedition.plan.biome, this.expedition.plan.line, this.expedition.plan.extended);
     if (!this.dive) {
       this.telemetry.city ??= structuredClone(this.past);
       this.telemetry.city.districts[this.metro.biome] ??= {};
@@ -243,6 +244,12 @@ export class Run extends Phaser.Scene implements RunView {
     options.mobile.useMetroPilot(this.metroPilot);
     this.facilities = options.trial ? [] : options.checkpoint ? copyFacilities(options.checkpoint.facilities ?? []) : planFacilities(this.metro);
     for (const room of this.metro.rooms) prepareFacilityRoom(room, this.facilities);
+    if (this.expedition.plan.extended) {
+      const known = this.expedition.signals ??= [];
+      shiftSites(this.metro).forEach((room,i) => {
+        if (!known.includes(shiftKey(this.metro.biome, i))) room.shiftNode = i;
+      });
+    }
     this.trains.clear();
     const sites = options.trial ? [] : options.checkpoint ? copyEvents(options.checkpoint.events ?? []) : planEvents(this.metro);
     const trainRoom = sites.find(site => site.id === 'last-train')?.roomId;
@@ -768,7 +775,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.range || !this.sceneReady || this.ended) return null;
     this.sampleExpedition();
     return {
-      format: 1, balance: 1, expedition: { ...this.expedition, bosses: [...this.expedition.bosses], shots: { ...this.expedition.shots } }, id: this.expeditionId, seed: this.options.seed, biome: this.metro.biome, station: this.station, architecture: this.architecture, player: { ...this.player },
+      format: 1, balance: 1, expedition: { ...this.expedition, signals: this.expedition.signals?.slice(), bosses: [...this.expedition.bosses], shots: { ...this.expedition.shots } }, id: this.expeditionId, seed: this.options.seed, biome: this.metro.biome, station: this.station, architecture: this.architecture, player: { ...this.player },
       roomId: this.room.id, mapPin: this.mapPin, routeGate: this.routeGate, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
       facilities: copyFacilities(this.facilities), events: copyEvents(this.eventSites), elapsed: this.elapsed, credits: this.credits, cores: this.cores,
       kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, abilityDuration: this.abilityDuration,
@@ -979,8 +986,51 @@ export class Run extends Phaser.Scene implements RunView {
     return this.metro.relays.reduce((count, room) => count + Number(room.relay === 'online'), 0);
   }
 
+  private get pendingSignals() {
+    return this.expedition.plan.extended ? this.metro.rooms.reduce((n,r) => n + Number(r.shiftNode !== undefined), 0) : 0;
+  }
+
+  private receiveSignal() {
+    const room = this.room;
+    if (room.shiftNode === undefined || !room.cleared || !room.discovered || this.ended ||
+        !inRoom(room, this.player.x, this.player.y)) return;
+    const chapter = shift[this.metro.biome];
+    const index = room.shiftNode;
+    const id = shiftKey(this.metro.biome, index);
+    room.shiftNode = undefined;
+    this.expedition.signals!.push(id);
+    const view = this.options.view;
+    view.transmit([chapter.speaker, chapter.messages[index]]);
+    view.notice(chapter.title + ' · В архиве ' + (3 - this.pendingSignals) + '/3');
+    this.options.audio.play('terminal');
+    this.refreshLoot();
+    view.updateMap();
+    view.saveActive();
+  }
+
+  private shiftDecision() {
+    const known = this.expedition.signals;
+    const biome = this.metro.biome;
+    if (!known || known.includes(shiftKey(biome, 3)) || known.includes(shiftKey(biome, 4))) return false;
+    const chapter = shift[biome], view = this.options.view;
+    view.encounter(chapter.title, 'ВТОРАЯ СМЕНА · СВЯЗЬ СО ШЛЮЗОМ', chapter.question,
+      chapter.offers.map(([label, reward, reply], i) => ({
+        label, detail: shiftRewards[reward],
+        action: () => {
+          known.push(shiftKey(biome, 3 + i));
+          if (reward === 'cores') this.cores += 2;
+          else if (reward === 'credits') this.credits += 45;
+          else this.pouch[reward]++;
+          view.saveActive();
+          view.encounter('Ответ принят', 'ВТОРАЯ СМЕНА · ' + shiftRewards[reward], reply,
+            [{ label: 'К управлению шлюзом', detail: 'Ответ сохранён в архиве', action: () => this.openRoute() }], chapter.speaker);
+        }
+      })), chapter.speaker);
+    return true;
+  }
+
   private get exitReady() {
-    return this.bossDown && this.relaysOnline === this.metro.relays.length;
+    return this.bossDown && this.relaysOnline === this.metro.relays.length && !this.pendingSignals;
   }
 
   private refreshLoot() {
@@ -1148,15 +1198,7 @@ export class Run extends Phaser.Scene implements RunView {
           this.options.view.notice('Открой управление, когда сектор затихнет.');
           return;
         }
-        if (next) {
-          this.story('victory', false);
-          const airlock = this.story('airlock', false);
-          this.options.view.chooseDescent(biomes[next].name, () => this.finish('evacuation'), () => this.descend(next), airlock);
-        } else {
-          this.options.view.discoverStory('zero.victory');
-          this.story('airlock', false);
-          this.options.view.openFinale(id => this.finish('victory', id));
-        }
+        if (!this.shiftDecision()) this.openRoute();
       } else this.options.view.notice(this.gateStatus());
     } else if (!loot.room?.cleared) {
       this.options.view.notice('Устрани угрозу в секторе');
@@ -1863,6 +1905,19 @@ export class Run extends Phaser.Scene implements RunView {
       DISTANCE(enemy, this.player) < 150 && canSee(this.metro, this.player, enemy));
   }
 
+  private openRoute() {
+    const next = biomes[this.metro.biome].next;
+    if (next) {
+      this.story('victory', false);
+      const airlock = this.story('airlock', false);
+      this.options.view.chooseDescent(biomes[next].name, () => this.finish('evacuation'), () => this.descend(next), airlock);
+    } else {
+      this.options.view.discoverStory('zero.victory');
+      this.story('airlock', false);
+      this.options.view.openFinale(id => this.finish('victory', id));
+    }
+  }
+
   private descend(biome: BiomeId) {
     if (!this.exitReady || biomes[this.metro.biome].next !== biome) return;
     const carry = this.checkpoint();
@@ -2433,6 +2488,7 @@ export class Run extends Phaser.Scene implements RunView {
         this.options.view.notice(event ? 'Сектор зачищен · ' + eventDefinition(event).title : 'Сектор зачищен · Добыча доступна');
       }
     }
+    if (this.room.shiftNode !== undefined) this.receiveSignal();
     this.drawReticle();
     if (this.elapsed >= this.nextSave) {
       this.nextSave = this.elapsed + SAVE_INTERVAL;
@@ -2489,7 +2545,7 @@ export class Run extends Phaser.Scene implements RunView {
     const count = this.relaysOnline;
     const power = count === 2 ? 'Оба реле в сети.' : count === 1 ? 'В сети одно реле. Включи второе.' : 'Включи два реле доступа.';
     const security = this.bossDown ? 'Охрана снята.' : 'Блокировку держит ' + enemies[biomes[this.metro.biome].boss].name + '.';
-    return power + ' ' + security;
+    return power + ' ' + security + (this.pendingSignals ? ' Сигналов осталось ' + this.pendingSignals + '.' : '');
   }
 
   private interactionPrompt(): { label: string; ready: boolean; detail: string; terminal?: Hud['interactionTerminal'] } {
@@ -2565,10 +2621,12 @@ export class Run extends Phaser.Scene implements RunView {
       boss: boss ? Math.round(boss.hp * 100 / enemies[boss.kind].hp) : -1,
       bossPhase: boss && boss.kind !== 'warden' ? boss.phase + 1 : 0,
       bossAttack: boss?.state === 'windup' ? (boss.kind === 'zeroCore' ? ['Луч ядра', 'Развёртка залпа', 'Сдвиг пространства', 'Аварийный сброс'] : boss.kind === 'chorus' ? ['Луч ХОРА', 'Залп проекций', 'Слияние процессов'] : boss.kind === 'matriarch' ? ['Удар щупальцами', 'Выброс кислоты', boss.attackPhase ? 'Выводок и залп' : 'Органический залп'] : boss.kind === 'architect' ? ['Лазерный рез', 'Удар манипуляторов', boss.attackPhase === 1 ? 'Печать дронов' : 'Аварийный сброс'] : boss.kind === 'butcher' ? ['Кинжальный рывок', 'Хирургический разрез', 'Шов разрыва'] : ['Веерный залп', 'Лазер', 'Вызов дронов'])[boss.attack] : boss && bossExposed(boss, this.elapsed) ? 'Открыт для контратаки · Урон +22%' : '',
-      objective: this.range ? 'Урон '+Math.round(this.range.results.total)+' · Сбито '+this.range.results.kills : !allRelaysOnline ? 'Активируй реле доступа' :
+      objective: this.range ? 'Урон '+Math.round(this.range.results.total)+' · Сбито '+this.range.results.kills :
+        this.room.shiftNode !== undefined ? 'Зачисти узел связи' :
+        !allRelaysOnline ? 'Активируй реле доступа' : this.pendingSignals ? 'Зачисти узлы ◉ на карте' :
         this.bossDown ? (!this.dive && biomes[this.metro.biome].next ? 'Выбери маршрут у шлюза' : 'Эвакуируйся через шлюз') :
           'Найди и отключи ' + enemies[biomes[this.metro.biome].boss].name,
-      progress: this.range ? 'За 5 с · '+this.range.rate+' урона/с' : 'РЕЛЕ ' + relaysOnline + ' / ' + this.metro.relays.length,
+      progress: this.range ? 'За 5 с · '+this.range.rate+' урона/с' : this.expedition.plan.extended ? `РЕЛЕ ${relaysOnline}/2 · ◉ ${3-this.pendingSignals}/3` : 'РЕЛЕ ' + relaysOnline + ' / ' + this.metro.relays.length,
       threat: this.security ? Math.floor(this.security.score) : -1,
       threatLevel: this.security?.level ?? 0,
       debug: debug ? this.diagnostic : ''

@@ -233,6 +233,21 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     const [x, y] = position(room.gx, room.gy);
     marker(ctx, 'relay', x, y, large ? 9 : 3.4, room.relay === 'online' ? '#46ff91' : '#ffb629');
   }
+  for (const room of metro.rooms) {
+    if (room.shiftNode === undefined) continue;
+    const [cx, cy] = position(room.gx, room.gy);
+    const radius = large ? 7 : 3.2;
+    const x = cx + cell * .24, y = cy - cell * .21;
+    ctx.fillStyle = '#190c26';
+    ctx.strokeStyle = '#ff86d9';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffb1e6';
+    ctx.beginPath();
+    ctx.arc(x, y, radius * .44, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const [x, y] = mapPoint(player);
   ctx.fillStyle = '#f2feff';
   ctx.fillRect(x - 2, y - 2, 4, 4);

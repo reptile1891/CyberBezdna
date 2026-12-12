@@ -217,3 +217,8 @@
 .title-credits div { padding: 8px 0; border-top: 1px solid #3b5d65; }
 .title-credits dt { color: #fae2ad; font-weight: 700; }
 .title-credits dd { margin: 3px 0 0; color: #c1cdd2; }
+
+.field-notes { margin-top: 6px; border-left: 2px solid #45c8d8; background: #101927; }
+.field-notes summary { cursor: pointer; color: #a7faff; padding: 11px 12px; font: bold 14px var(--mono); }
+.field-notes summary:is(:hover, :focus-visible) { background: #173144; }
+.field-notes .record-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); }

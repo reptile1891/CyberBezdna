@@ -1,3 +1,5 @@
+import { gearIcon } from './gear-art';
+import type { Stats } from './storage';
 import { variants, capacity, reloadTime, interval, reach, type Variant } from '../game/variants';
 import { implants, weapons } from '../game/catalog';
 import type { ImplantId, WeaponId } from '../game/catalog';
@@ -58,4 +60,24 @@ export function implantSynergies(id: ImplantId, installed: ReadonlySet<ImplantId
     return peers.length ? [`<span class="implant-pair"><b>С ${peers.map(peer => implants[peer].name).join(', ')}</b> · ${rule.description}</span>`] : [];
   });
   return matches.slice(0, 2).join('');
+}
+
+// Only real expeditions contribute. The practice range has no active checkpoint.
+export function fieldBook({ career, activeRun }: Stats) {
+  const weaponsList = Object.keys(weapons) as WeaponId[];
+  const fired = weaponsList.filter(id => career.shots[id] || activeRun?.expedition?.shots[id]);
+  const installed = career.testedImplants;
+  const entry = (title:string, contents:string) =>
+    `<details class="field-notes"><summary>${title}</summary><div class="record-list">${contents}</div></details>`;
+  return entry(`Оружие в деле · ${fired.length} / ${weaponsList.length}`, fired.map(id =>
+    `<article><small>${weapons[id].type}</small><h3>${gearIcon(id)} ${weapons[id].name}</h3>
+      <p>${weapons[id].description}</p>${weaponInfo(id)}</article>`).join('') || '<p>Здесь появится оружие, из которого ты стрелял в экспедициях.</p>') +
+    entry(`Испытанные импланты · ${installed.length} / ${Object.keys(implants).length}`,
+      [...installed].reverse().map(id => {
+        const part = implants[id];
+        const partners = fired.filter(gun => weaponPartners(gun).includes(id)).map(gun => weapons[gun].name);
+        return `<article><small>${part.family} · нагрузка ${part.load}</small>
+          <h3>${gearIcon(`implant-${id}`)} ${part.name}</h3><p>${part.text}</p>
+          ${partners.length ? `<small>Попробуй вместе с «${partners.slice(0,3).join('», «')}»</small>` : ''}</article>`;
+      }).join('') || '<p>Установи имплант в экспедиции, чтобы сохранить его описание.</p>');
 }

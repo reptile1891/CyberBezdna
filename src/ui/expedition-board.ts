@@ -1,3 +1,5 @@
+import { shift, shiftKey } from '../game/data/second-shift';
+import type { BiomeId } from '../game/biomes';
 import { lines, lineIds, lineProgress } from '../game/data/metro-lines';
 import type { ExpeditionProgress } from '../game/expedition';
 import { biomes } from '../game/biomes';
@@ -8,7 +10,17 @@ import type { CrewId } from '../game/data/shelter-story';
 import { achievements, badges, favorite, hasEnding, hasReturned } from './career';
 import type { Stats } from './storage';
 
-export function errandStatus(stats:Stats,p:ExpeditionProgress,metro:boolean) {
+export function errandStatus(stats:Stats,p:ExpeditionProgress,biome:BiomeId) {
+  if (p.plan.extended) {
+    const chapter = shift[biome];
+    const received = chapter.messages.filter((_, i) => p.signals?.includes(shiftKey(biome,i)));
+    const decision = chapter.offers.find((_, i) => p.signals?.includes(shiftKey(biome,i+3)));
+    const task = decision ? decision[0] : received.length === 3 ? 'Прими вызов у шлюза спуска' : 'Зачисти узлы ◉ в любом порядке';
+    return `<p class="map-exits">Вторая смена · ${chapter.title} · ${received.length}/3 · ${task}</p>
+      ${received.length ? `<details class="dispatch-note"><summary>Прослушано · ${chapter.speaker}</summary>
+        ${received.map(text=>`<p>${text}</p>`).join('')}</details>` : ''}`;
+  }
+  const metro = biome === 'metro';
   const id=p.plan.line;
   if(!id || stats.errands[id]) return '';
   const line=lines[id];
@@ -30,7 +42,8 @@ export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: Contract
     </div>
     <div class="dispatch-selects">
       <label>Маршрут <select name="expedition-route">
-        <option value="campaign" ${plan.mode === 'campaign' ? 'selected' : ''}>Кампания · Мёртвое метро</option>
+        <option value="campaign" ${plan.mode === 'campaign' && !plan.extended ? 'selected' : ''}>Кампания · Мёртвое метро</option>
+        <option value="extended" ${plan.extended ? 'selected' : ''}>Длинная кампания · Вторая смена</option>
         ${depths.map(id => `<option value="${id}" ${plan.mode === 'dive' && plan.biome === id ? 'selected' : ''} ${graduated ? '' : 'disabled'}>
           Вылазка · ${biomes[id].depth} ${biomes[id].name}</option>`).join('')}
       </select></label>
@@ -38,11 +51,14 @@ export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: Contract
         <option value="">Обычные условия</option>
         ${conditionIds.map(id => `<option value="${id}" ${plan.condition === id ? 'selected' : ''}>${conditions[id].name}</option>`).join('')}
       </select></label>
-      ${plan.mode==='campaign' ? `<label class="line-select">Ветка метро
+      ${plan.mode==='campaign' && !plan.extended ? `<label class="line-select">Ветка метро
         <select name="metro-line"><option value="">Обычный спуск</option>
           ${lineIds.map(id=>`<option value="${id}" ${plan.line===id?'selected':''}>${lines[id].name} · ${lines[id].speaker}${stats.errands[id]?' ✓':''}</option>`).join('')}
         </select></label>` : ''}
     </div>
+    ${plan.extended ? `<div class="line-job"><strong>Вторая смена · 6 глубин по 15 секторов</strong>
+      <p>В день Обрыва двенадцать железнодорожников вернулись на станцию за детьми. Помоги Кире выяснить, куда ушёл их поезд.</p>
+      Помимо двух реле и босса, на каждом этаже зачисти три узла ◉ на карте. У шлюза реши, кому помочь. Записи останутся в архиве даже после гибели.</div>` : ''}
     ${line && plan.line ? `<div class="line-job"><strong>${line.name} · ${line.layout}</strong>
       ${stats.errands[plan.line] ? `<p>«${line.title}» · запись доставлена${stats.errands[plan.line]==='waiting'?' · поговори в убежище':''}.</p>` :
         `<p>${line.speaker} · «${line.request}»</p><b>${line.goal} и вернись живым.</b> Поговори в убежище, чтобы получить снимок.`}

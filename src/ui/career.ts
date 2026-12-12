@@ -1,5 +1,5 @@
-import { weapons } from '../game/catalog';
-import type { WeaponId } from '../game/catalog';
+import { implants, weapons } from '../game/catalog';
+import type { ImplantId, WeaponId } from '../game/catalog';
 import type { BiomeId } from '../game/biomes';
 import { depthOf, depths, isCondition } from '../game/expedition';
 import type { ConditionId, ExpeditionProgress } from '../game/expedition';
@@ -41,6 +41,7 @@ export type Career = {
   grossCores: number;
   contracts: number;
   conditions: Partial<Record<ConditionId, number>>;
+  testedImplants: ImplantId[];
   shots: Partial<Record<WeaponId, number>>;
   bestReturn: number;
   bestCampaign: number;
@@ -51,7 +52,7 @@ export type Career = {
 export const emptyCareer: Career = {
   bestKills: 0, bestHaul: 0,
   boardSeed: 0, deepest: 0, bosses: 0, grossCores: 0, contracts: 0,
-  conditions: {}, shots: {}, bestReturn: 0, bestCampaign: 0, bestDives: {}, badges: []
+  conditions: {}, testedImplants: [], shots: {}, bestReturn: 0, bestCampaign: 0, bestDives: {}, badges: []
 };
 
 const known = (obj: object, key: unknown) => typeof key === 'string' && Object.hasOwn(obj, key);
@@ -72,6 +73,8 @@ export function readCareer(value: Career | null, history: RunRecord[]): Career {
     grossCores: historical ? prior.reduce((total, r) => total + r.secured, 0) : count(value?.grossCores),
     contracts: count(value?.contracts),
     conditions: Object.fromEntries(entries(value?.conditions).filter(([id]) => isCondition(id)).map(([id, n]) => [id, count(n)])),
+    testedImplants: Array.isArray(value?.testedImplants)
+      ? [...new Set(value.testedImplants.filter(key => known(implants, key)))] : [],
     shots: Object.fromEntries(entries(value?.shots).filter(([id]) => known(weapons, id)).map(([id, n]) => [id, count(n)])),
     bestReturn: prior.filter(r => r.secured > 0 && (r.outcome === 'evacuation' || r.outcome === 'victory')).reduce((n, r) => best(n, r.elapsed), time(value?.bestReturn)),
     bestCampaign: prior.filter(r => r.finale && r.finale !== 'surface-return').reduce((n, r) => best(n, r.elapsed), time(value?.bestCampaign)),
