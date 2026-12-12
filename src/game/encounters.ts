@@ -248,7 +248,7 @@ export class Encounters {
   }
 
   private call(text: string) {
-    if (!this.h.view.crewCall('Кира',text)) this.h.view.notice('Кира · ' + text, 3800);
+    this.h.view.transmit(['Кира', text], 'urgent');
     this.h.audio.play('threat');
   }
 

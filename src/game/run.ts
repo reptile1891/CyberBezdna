@@ -1253,7 +1253,11 @@ export class Run extends Phaser.Scene implements RunView {
     this.syncHud();
     this.options.view.updateMap();
     this.options.view.saveActive(site.record);
-    this.options.view.notice(site.id === 'unknown-signal' ? records[site.record].text : receipt, 3700);
+    if (site.id === 'unknown-signal') {
+      const { source, text } = records[site.record];
+      this.options.view.transmit([source, text]);
+    }
+    this.options.view.notice(receipt, 3700);
     this.options.audio.play(site.id === 'unknown-signal' ? 'terminal' : 'pickup');
   }
 

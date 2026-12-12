@@ -12,6 +12,7 @@ const intercepts = new Map<string, EnemyId>([
 export class StoryRadio {
   private remaining = 0;
   private incidental = false;
+  private resumable?: StoryLine;
   private readonly queue: StoryLine[] = [];
 
   constructor(private readonly ribbon: HTMLElement, private readonly portraits: Record<CrewId, string>,
@@ -30,6 +31,20 @@ export class StoryRadio {
     this.queue.push(line);
   }
 
+  urgent(line: StoryLine) {
+    // Keep dialogue in order. Intercepts and older alerts expire with the action.
+    if (this.resumable) this.queue.unshift(this.resumable);
+    this.play(line, false);
+  }
+
+  private play(line: StoryLine, resumable: boolean) {
+    this.incidental = false;
+    this.resumable = resumable ? line : undefined;
+    this.ribbon.hidden = false;
+    this.display(this.ribbon, line);
+    this.remaining = Math.max(3.6, Math.min(7.5, 1 + line[1].length * .047));
+  }
+
   broadcast(line: StoryLine, enemy?: EnemyId) {
     if (this.busy) return false;
     this.incidental = true;
@@ -41,6 +56,7 @@ export class StoryRadio {
 
   boss(line: StoryLine, title: string) {
     this.incidental = false;
+    this.resumable = undefined;
     this.ribbon.hidden = false;
     this.display(this.ribbon, line);
     this.ribbon.classList.add('boss-call');
@@ -94,18 +110,15 @@ export class StoryRadio {
     if (!this.queue.length && this.ribbon.hidden) return;
     this.remaining -= dt;
     if (this.remaining > 0) return;
-    this.incidental = false;
     const line = this.queue.shift();
-    this.ribbon.hidden = !line;
-    if (line) {
-      this.display(this.ribbon, line);
-      this.remaining = Math.max(3.6, Math.min(7.5, 1 + line[1].length * .047));
-    }
+    if (line) this.play(line, true);
+    else this.clear();
   }
 
   clear() {
     this.remaining = 0;
     this.incidental = false;
+    this.resumable = undefined;
     this.queue.length = 0;
     this.ribbon.hidden = true;
   }

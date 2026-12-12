@@ -44,7 +44,7 @@ export function fieldLog(run: RunView) {
   </section>`;
 }
 
-function vera(from: Attacker) {
+export function medicDebrief(from: Attacker) {
   switch (from) {
     case 'sniper': case 'laserDeck':
       return 'Риф, я видела, как по тебе прошёл луч. Если заметишь прицел, сразу уходи вбок.';
@@ -78,7 +78,7 @@ export function postmortem(run: RunView, records: string[]) {
   }).join(' → ');
   return `<section class="last-signal">
     ${last ? `<strong>Последний удар · ${attackerName(last.from)}</strong>
-      <div>${hits}</div><p>Вера: «${vera(last.from)}»</p>` : ''}
+      <div>${hits}</div>` : ''}
     ${gun ? `<div>Больше всего прямого урона · <b>${weapons[gun].name} / ${Math.round(guns[gun]!)}</b></div>` : ''}
     ${implant ? `<div>Самый результативный имплант · <b>${implants[implant].name} / ${Math.round(modules[implant]!)}</b>
       <small>Лидер по сумме учтённого урона, лечения и ремонта брони. Совместные эффекты делятся поровну.</small></div>` : ''}

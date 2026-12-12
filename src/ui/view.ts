@@ -1,6 +1,6 @@
 import { shelterWall } from './shelter-wall';
 import { bossTitles } from '../game/data/airwaves';
-import { attackerName, fieldLog, postmortem } from './field-log';
+import { attackerName, fieldLog, medicDebrief, postmortem } from './field-log';
 import type { Telemetry } from '../game/telemetry';
 import { lessonLength } from '../game/entry-guide';
 import type { LessonAction } from '../game/entry-guide';
@@ -735,9 +735,13 @@ export class View {
     if (now < this.nextTip || this.panel || this.radio.busy || !this.fields.notice.hidden) return;
     const id = ids.find(candidate => !this.stats.tipsSeen.includes(candidate));
     if (!id) return;
-    this.fields['mechanic-tip'].textContent = tips[id][1];
-    this.fields['mechanic-tip'].hidden = false;
-    this.tipUntil = now + 7400;
+    const [, text, speaker] = tips[id];
+    if (speaker) this.transmit([speaker, text]);
+    else {
+      this.fields['mechanic-tip'].textContent = text;
+      this.fields['mechanic-tip'].hidden = false;
+      this.tipUntil = now + 7400;
+    }
     this.nextTip = now + 14000;
     this.rememberTips([id]);
   }
@@ -836,9 +840,15 @@ export class View {
       : 'Это запись с прошлого спуска, Риф. Отойди от него, пожалуйста. Я побуду с тобой на линии.']);
   }
 
-  relayStory(id: StoryId) { this.radio.push(storyBeats[id].radio); }
+  transmit(line: StoryLine, priority: 'normal' | 'urgent' = 'normal') {
+    this.clearTip();
+    if (priority === 'urgent') this.radio.urgent(line);
+    else this.radio.push(line);
+  }
+
+  relayStory(id: StoryId) { this.transmit(storyBeats[id].radio); }
   lidaCall() {
-    this.radio.push(['Лида', 'Риф? Как же тихо стало. Я слышу, как ты дышишь. Подойди к пульту, я здесь.']);
+    this.transmit(['Лида', 'Риф? Как же тихо стало. Я слышу, как ты дышишь. Подойди к пульту, я здесь.']);
   }
 
   bossCall(biome: BiomeId) {
@@ -853,7 +863,7 @@ export class View {
 
   crewCall(name: string, text: string) {
     if (this.panel || !this.fields.notice.hidden || !this.fields.guide.hidden || !this.fields['mechanic-tip'].hidden || this.radio.busy) return false;
-    this.radio.push([name, text]);
+    this.transmit([name, text]);
     return true;
   }
   tickRadio(dt: number) { this.radio.tick(dt); }
@@ -1156,6 +1166,7 @@ export class View {
     const [title, description] = finale ? [finales[finale].title, finales[finale].message] :
       dive && outcome === 'victory' ? ['Вылазка завершена', 'Марк встретил тебя у выхода. Ядра в убежище, снаряжение вылазки осталось на глубине.'] : messages[outcome];
     const died = outcome === 'death';
+    const lastHit = died ? run.telemetry.incoming.at(-1) : undefined;
     const markup = `
       <div class="dialog-kicker ${died ? 'danger' : ''}">${died ? 'СИГНАЛ ПОТЕРЯН' : finale ? 'ГЛУБИНА −06 · ВОЗВРАЩЕНИЕ' : 'СИГНАЛ СТАБИЛЕН'}</div>
       <h2>${title}</h2><p>${description}</p>
@@ -1165,6 +1176,7 @@ export class View {
         <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : receipt?.saved === false ? 'ЯДЕР В ЭТОЙ ВКЛАДКЕ' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
       ${died ? postmortem(run, receipt.records) : ''}
+      ${lastHit ? '<aside class="radio-card"></aside>' : ''}
       ${progress || condition ? `<ul class="dispatch-receipt">
         ${progress ? `<li><strong>${progress.title}</strong><span>${receipt?.contract ? 'Выполнен · +' + receipt.contract + ' ядра' : 'Не выполнен'}</span></li>` : ''}
         ${condition ? `<li><strong>${conditions[condition].name}</strong><span>${receipt?.condition ? 'Пройдено · +' + receipt.condition + ' ядра' : 'Бонус не получен'}</span></li>` : ''}
@@ -1175,7 +1187,11 @@ export class View {
           button((this.stats.nextLine ? 'Новая линия экспедиции' : text.restart) + arrow, 'restart', 'primary')}${button('Убежище', 'shelter')}${button(text.menu, 'menu', 'quiet')}
       </div>
     `;
-    const reveal = () => { if (this.run === run && this.result) this.open('result', markup); };
+    const reveal = () => {
+      if (this.run !== run || !this.result) return;
+      this.open('result', markup);
+      if (lastHit) this.radio.display(this.modal.querySelector<HTMLElement>('.radio-card')!, ['Вера', medicDebrief(lastHit.from)]);
+    };
     if (finale && receipt?.saved === false) {
       this.open('result', `<h2>Браузер не записал результат</h2>
         <p>Решение и награда сейчас доступны только в этой вкладке.</p>
