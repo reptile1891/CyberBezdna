@@ -87,6 +87,12 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
       pixel(shoulder, -6, 4, 2, 0xff9233);
     }
   }
+  if (integrity < .8) {
+    const seam = side && facing === 4 ? -7 : 6;
+    ink(seam,-4,3,2,0x211c2c);
+    ink(seam+1,-2,2,3,0x9996a3);
+    ink(seam,1,2,1,0xd78e55);
+  }
   if (integrity < .55) {
     // Split shoulder plate, exposed copper and torn lining.
     const x = side ? (facing === 0 ? -8 : 3) : -11;
@@ -117,15 +123,15 @@ export class DiverTech {
   hide() { this.layer.setVisible(false); }
   draw(pilot: Phaser.GameObjects.Image, gear: ReadonlySet<ImplantId>, profile: CyberProfile,
     facing: number, time: number, active: boolean, fx: Effects, integrity: number) {
-    if (!gear.size && integrity >= .55 && !this.damaged) return;
+    if (!gear.size && integrity >= .8 && !this.damaged) return;
     this.layer.setPosition(pilot.x, pilot.y);
     if (time < this.next && this.direction === facing) return;
     this.next = time + (fx.light ? .22 : .12);
     this.direction = facing;
-    this.damaged = integrity < .55;
+    this.damaged = integrity < .8;
     this.layer.clear();
     paint((x, y, w, h, color) => this.layer.fillStyle(color).fillRect(x, y, w, h), gear, profile, facing, Math.floor(time * 7), active, integrity);
-    if (this.damaged && gear.size && fx.flashes && !fx.light && time > this.sparkAt) {
+    if (integrity < .55 && fx.flashes && !fx.light && time > this.sparkAt) {
       fx.atmosphere({x: pilot.x + (facing === 4 ? 3 : -4), y: pilot.y - 3}, 'spark', 0xffbc53, -2);
       this.sparkAt = time + (integrity < .28 ? 1.65 : 3.8);
     }

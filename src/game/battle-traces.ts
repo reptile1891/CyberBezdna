@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import type { Point } from './world';
 
 export interface BattleTrace extends Point {
-  kind: 'chip' | 'brass' | 'shell' | 'drop' | 'burn' | 'wet' | 'red';
+  kind: 'chip' | 'brass' | 'shell' | 'drop' | 'burn' | 'wet' | 'red' | 'oil' | 'blood';
   angle: number;
 }
 
@@ -17,6 +17,14 @@ export class BattleTraces {
   constructor(private readonly scene: Phaser.Scene) {
     if (!scene.textures.exists('boot-print')) {
       scene.textures.generate('boot-print', { data: ['.FF.','FFFF','.FF.','FFFF','....','.FF.','FFFF'], pixelWidth: 1 });
+      for (const kind of ['blood','oil']) {
+        const [dark,body,glint] = kind === 'blood' ? ['#320f25','#7e1934','#cb4044'] : ['#06091a','#10152e','#387180'];
+        scene.textures.generate(kind+'-spill', {
+          data:['......1.......2..','...0.10...11.....','....0110000110...','..01011111110..1.',
+            '00111111001110...','..01221111111100.','0..011111112110..','.....001110000..0','..1....011..1....'],
+          palette:{...Phaser.Create.Palettes.ARNE16,0:dark,1:body,2:glint}, pixelWidth:1
+        });
+      }
       scene.textures.generate('plasma-burn', {
         data: ['.....0....','..10000...','..0100100.','.00122100.','0012332100','..0012210.','...01010..','....00....'],
         palette: { ...Phaser.Create.Palettes.ARNE16, 0:'#170f1c',1:'#522835',2:'#b55138',3:'#e88449' }, pixelWidth: 1
@@ -35,7 +43,7 @@ export class BattleTraces {
   }
 
   inBlood(at: Point) {
-    return this.marks.some(({trace}) => trace.kind === 'drop' && Math.hypot(trace.x-at.x, trace.y-at.y)<10);
+    return this.marks.some(({trace}) => (trace.kind === 'drop' || trace.kind === 'blood') && Math.hypot(trace.x-at.x, trace.y-at.y)<10);
   }
 
   stamp(trace: BattleTrace, light: boolean) {
@@ -47,6 +55,10 @@ export class BattleTraces {
     sprite.clearTint().setPosition(Math.round(trace.x), Math.round(trace.y)).setRotation(trace.angle)
       .setScale(1).setDepth(5.1).setAlpha(.88);
     this.marks.push({ trace, sprite });
+    if (trace.kind === 'oil' || trace.kind === 'blood') {
+      sprite.setTexture(trace.kind+'-spill').setDepth(4.95);
+      return;
+    }
     if (trace.kind === 'burn') {
       sprite.setTexture('plasma-burn');
       return;

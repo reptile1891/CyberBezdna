@@ -16,12 +16,15 @@ export interface City {
   districts: Partial<Record<BiomeId, District>>;
   gangs: Gang[];
   contacts?: number[];
+  bonds?: number[];
   rep?: Record<Gang, number>;
 }
 
 export function validCity(c: City) {
   return !!c && (c.contacts === undefined || Array.isArray(c.contacts) && c.contacts.length <= 4 &&
       c.contacts.every(id => Number.isInteger(id) && id >= 0 && id < 4)) &&
+    (c.bonds === undefined || Array.isArray(c.bonds) && c.bonds.length === 4 &&
+      c.bonds.every(v => Number.isInteger(v) && v >= -2 && v <= 3)) &&
     (c.rep === undefined || !!c.rep && [c.rep.frame, c.rep.thorns].every(v => Number.isInteger(v) && Math.abs(v) <= 2)) &&
     Array.isArray(c.gangs) && c.gangs.length <= 2 && c.gangs.every(g => g === 'frame' || g === 'thorns') &&
     !!c.districts && typeof c.districts === 'object' && !Array.isArray(c.districts) &&

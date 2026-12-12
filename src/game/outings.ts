@@ -6,10 +6,14 @@ import type { Gang } from './data/slum-gear';
 export type Site = Point & { roomId: number };
 export type Guest = Site & {
   index: number; hp: number; state: 'waiting' | 'ally' | 'down' | 'gone';
+  call?: 'pending' | 'marked' | 'contact' | 'sold' | 'declined';
+  job?: 'relay' | 'exit' | 'done';
+  betrayed?: boolean;
   ready: number; met: boolean; familiar: boolean; robbed: number; escape?: number;
 };
 export interface Outing {
   guest?: Guest;
+  surge?: {roomId:number; age:number; stage:number; marks?:Point[]; hits?:number[]};
   cache?: Site & { index: number; prize: number; done: boolean };
   post?: Site & { sided: boolean; rested: boolean; bought: boolean };
   rep: Record<Gang, number>;
@@ -72,11 +76,17 @@ export function validOuting(s: Outing, position: (p: unknown) => boolean) {
   const flag = (b: boolean) => typeof b === 'boolean';
   const gang = (g?: Gang) => g === undefined || g === 'frame' || g === 'thorns';
   if (!s || !s.rep || ![s.rep.frame, s.rep.thorns].every(v => Number.isInteger(v) && Math.abs(v) <= 2)) return false;
-  const { guest, cache, post, wave, evacuation, trophy } = s;
+  const { guest, cache, post, wave, evacuation, trophy, surge } = s;
+  if (surge !== undefined && (!surge || !count(surge.roomId,16) || !time(surge.age) || surge.age > 12 ||
+      !count(surge.stage,4) || surge.marks !== undefined && (!Array.isArray(surge.marks) || surge.marks.length > 2 ||
+      !surge.marks.every(position)) || surge.hits !== undefined && (!Array.isArray(surge.hits) ||
+      surge.hits.length > 64 || !surge.hits.every(id=>id===-1 || count(id))))) return false;
   return (s.hunterFire === undefined || time(s.hunterFire)) && count(s.hunter, hunters.length) && (s.hunterId === undefined || count(s.hunterId)) && gang(s.pursuit) &&
     (guest === undefined || site(guest) && count(guest.index, divers.length) && time(guest.hp) && guest.hp <= 72 &&
       ['waiting','ally','down','gone'].includes(guest.state) && time(guest.ready) && count(guest.robbed, 16) &&
-      flag(guest.met) && flag(guest.familiar) && (guest.escape === undefined || time(guest.escape))) &&
+      (guest.call === undefined || ['pending','marked','contact','sold','declined'].includes(guest.call)) &&
+      (guest.job === undefined || ['relay','exit','done'].includes(guest.job)) &&
+      (guest.betrayed === undefined || flag(guest.betrayed)) && flag(guest.met) && flag(guest.familiar) && (guest.escape === undefined || time(guest.escape))) &&
     (cache === undefined || site(cache) && count(cache.index, enclaves.length) && flag(cache.done) &&
       count(cache.prize, Math.min(legendIds.length, curseIds.length))) &&
     (post === undefined || site(post) && flag(post.rested) && flag(post.bought) && flag(post.sided)) &&

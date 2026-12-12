@@ -1,3 +1,4 @@
+import { bond, remember, voices } from './data/contacts';
 import type { Run } from './run';
 import type { View, FieldChoice } from '../ui/view';
 import { weapons, type WeaponId } from './catalog';
@@ -82,20 +83,23 @@ export class FieldDeals {
     }
     const city = r.telemetry.city;
     if (!g.met && city) {
-      const known = city.contacts ??= [];
-      g.familiar = known.includes(g.index);
-      if (!g.familiar) known.push(g.index);
+      g.familiar = g.call !== 'contact' && !!city.contacts?.includes(g.index);
+      remember(city,g.index,0);
     }
     g.met = true;
     const ally = g.index === 0 || g.index === 3;
-    const price = g.familiar ? 15 : 25;
+    const price = bond(city,g.index) < 0 ? 35 : g.call === 'contact' || g.familiar ? 15 : 25;
+    const job = r.metro.relays.some(room => room.relay !== 'online') ? 'relay' : 'exit';
+    const where = job === 'relay' ? 'у следующего реле' : 'у открытого шлюза спуска';
     const join: FieldChoice = {
       label: ally ? 'Перевязать рану и идти вместе' : 'Нанять для прикрытия',
-      detail: (ally ? '−1 аптечка' : '−' + price + ' кр.') + ' · Прикрывает до следующей глубины. Может погибнуть.',
+      detail: (ally ? '−1 аптечка' : '−' + price + ' кр.') + ' · Прикрывает до следующей глубины. ' +
+        voices[g.index].task + ' Если напарник выживет, получишь ядро ' + where + '.',
       disabled: ally ? !r.supplies.medkit : r.credits < price,
       action: () => {
         if (ally) r.supplies.medkit--; else r.credits -= price;
-        g.state = 'ally'; g.hp = 72;
+        g.state = 'ally'; g.hp = 72; g.job = job;
+        remember(city,g.index,1);
         this.services.commit(who.name + ' прикрывает тебя до шлюза');
       }
     };
@@ -112,7 +116,7 @@ export class FieldDeals {
         [this.tech((r.seed >>> 4) % 4, () => { r.credits -= 35; leave(); })])
     } : offer;
     this.view.encounter(who.name, 'ДАЙВЕР · ' + who.role + ' · ' + r.credits + ' кр.',
-      (g.familiar ? who.again : who.line) + (ally ? ' Руку задело. Поможешь с перевязкой?' : ' Выбирай, потом ухожу.'), [join, trade]);
+      (g.call === 'contact' ? 'Узнаю голос. Спасибо, что ответил на вызов.' : g.familiar ? who.again : who.line) + (ally ? ' Руку задело. Поможешь с перевязкой?' : ' Выбирай, потом ухожу.'), [join, trade],who.name);
   }
 
   side(gang?: Gang) {

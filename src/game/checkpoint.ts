@@ -1,3 +1,4 @@
+import { validVariant, type Variant } from './variants';
 import { validOuting, type Outing } from './outings';
 import { validCity, type City } from './city';
 import { validFinish } from './finishes';
@@ -94,7 +95,7 @@ export interface RunCheckpoint {
   outing?: Outing;
   battleTraces?: BattleTrace[];
   groundGuns?: (Point & { gun: Gun })[];
-  cacheDrops?: { roomId: number; weapon: WeaponId }[];
+  cacheDrops?: { roomId: number; weapon: WeaponId; variant?: Variant }[];
   weaponEffects?: WeaponEffectsCheckpoint;
   security?: SecurityCheckpoint;
   industry?: IndustryCheckpoint;
@@ -134,7 +135,7 @@ function isSignal(signal: DeathSignal) {
 
 function isGun(value: unknown) {
   const g = asObject<Gun>(value);
-  return !!g && inCatalog(g.id, weapons) && natural(g.rounds) && g.rounds <= 40 &&
+  return !!g && inCatalog(g.id, weapons) && validVariant(g.variant) && natural(g.rounds) && g.rounds <= 40 &&
     [g.ready, g.reloadAt, g.heat].every(finite);
 }
 
@@ -145,7 +146,8 @@ function isEnemy(value: unknown) {
     (e.elite === undefined || typeof e.elite === 'boolean') &&
     ['idle', 'chase', 'windup', 'attack', 'recover', 'dead'].some(state => state === e.state) &&
     natural(e.phase) && e.phase <= maxPhase && natural(e.attackPhase) && e.attackPhase <= maxPhase &&
-    [e.weakenedUntil, e.silencedUntil, e.boostUntil, e.expiresAt, e.trackUntil].every(value => value === undefined || finite(value)) &&
+    [e.weakenedUntil, e.silencedUntil, e.boostUntil, e.expiresAt, e.trackUntil, e.retreatUntil].every(value => value === undefined || finite(value)) &&
+    [e.searched, e.inspected, e.called].every(flag => flag === undefined || typeof flag === 'boolean') &&
     (e.lastContact === undefined || position(e.lastContact)) &&
     (e.split === undefined || typeof e.split === 'boolean') &&
     (e.exposedUntil === undefined || finite(e.exposedUntil) && e.exposedUntil >= 0) &&
@@ -168,6 +170,7 @@ function isProjectile(value: unknown) {
     (p.gang === undefined || p.gang === 'thorns' || p.gang === 'frame') &&
     (p.flight === undefined || p.flight === 'return' || p.flight === 'homing' || p.flight === 'zigzag') &&
     [p.phase, p.bend, p.turnAt].every(value => value === undefined || finite(value)) &&
+    (p.charged === undefined || typeof p.charged === 'boolean') &&
     (p.biotic === undefined || typeof p.biotic === 'boolean') &&
     (p.shooter === undefined || inCatalog(p.shooter, enemies)) &&
     (p.module === undefined || inCatalog(p.module, implants)) &&
@@ -309,11 +312,11 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (c.broken !== undefined && !list(c.broken, 128, natural)) return null;
   if (c.battleTraces !== undefined && !list(c.battleTraces, TRACE_LIMIT, value => {
     const mark = asObject<BattleTrace>(value);
-    return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell', 'drop', 'wet', 'red', 'burn'].some(kind => kind === mark?.kind);
+    return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell', 'drop', 'wet', 'red', 'burn', 'oil', 'blood'].some(kind => kind === mark?.kind);
   })) return null;
   if (c.cacheDrops !== undefined && !list(c.cacheDrops, 16, item => {
     const drop = asObject<NonNullable<RunCheckpoint['cacheDrops']>[number]>(item);
-    return !!drop && roomId(drop.roomId) && inCatalog(drop.weapon, weapons);
+    return !!drop && roomId(drop.roomId) && validVariant(drop.variant) && inCatalog(drop.weapon, weapons);
   })) return null;
   if (c.weaponEffects !== undefined && !isWeaponEffects(c.weaponEffects)) return null;
   if (c.security !== undefined && !isSecurity(c.security)) return null;

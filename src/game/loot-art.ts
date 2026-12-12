@@ -10,6 +10,7 @@ export interface Loot extends Point {
   kind: LootKind;
   room?: Room;
   weapon?: WeaponId;
+  variant?: Gun['variant'];
   gun?: Gun;
   accessPanel?: Phaser.GameObjects.Graphics;
   sprite: Phaser.GameObjects.Image;

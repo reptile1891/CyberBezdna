@@ -1,3 +1,4 @@
+import { diverPortrait } from './diver-portrait';
 import type Phaser from 'phaser';
 import type { StoryLine } from '../game/data/story';
 import { crewForSpeaker, type CrewId } from '../game/data/shelter-story';
@@ -87,6 +88,12 @@ export class StoryRadio {
       photo.alt = '';
       photo.src = this.portraits[crew];
       avatar.append(photo);
+      return;
+    }
+    const mask = diverPortrait(speaker);
+    if (mask) {
+      card.dataset.voice = 'diver';
+      avatar.innerHTML = mask;
       return;
     }
     const textures = this.textures();

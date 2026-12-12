@@ -37,9 +37,14 @@ export class Incidents {
   private strange?: Oddity;
   private empty = false;
   private listener?: Point;
+  private emergency: Phaser.GameObjects.Graphics;
+  private failure?: { room:Room; at:Point; start:number; frame:number };
+  private powerAt: number;
 
   constructor(scene: Phaser.Scene, private world: Metro, elapsed: number) {
     this.ink = scene.add.graphics().setDepth(5.04);
+    this.emergency = scene.add.graphics().setDepth(5.02);
+    this.powerAt = elapsed + 9 + world.seed % 19;
     this.next = elapsed + 15 + world.seed % 13;
   }
 
@@ -64,6 +69,43 @@ export class Incidents {
     this.ink.setPosition(at.x, at.y);
     this.next = time + 53 + (room.id * 17 + this.world.seed) % 29;
     return !!strange;
+  }
+
+  power(room:Room, player:Point, time:number, fx:Effects, audio:Audio, known:(p:Point)=>boolean) {
+    const g = this.emergency;
+    if (!this.failure && time >= this.powerAt && room.kind === 'combat' && !room.safe) {
+      this.powerAt = time + 3;
+      const at = frontage(this.world,room,player,known);
+      if (!at) return;
+      this.failure = {room,at,start:time,frame:-1};
+      this.powerAt = time + 31 + (room.id*13+this.world.seed)%23;
+      audio.at('electric',at,.68,true);
+    }
+    const cut = this.failure;
+    if (!cut) return;
+    const t=time-cut.start, frame=Math.floor(t*(fx.light ? 6 : 12));
+    if (room!==cut.room || t>4.5) { g.clear(); this.failure=undefined; return; }
+    if (frame===cut.frame) return;
+    cut.frame=frame;
+    const {x,y}=cut.at, cx=room.x*TILE+8, cy=room.y*TILE+8;
+    const width=room.width*TILE, height=room.height*TILE;
+    const power=fx.flashes ? .65+.32*Math.sin(5*t) : .8;
+    g.clear().setAlpha(Math.min(1,t*3,(4.5-t)*2)).fillStyle(0x04031b,fx.light ? .22 : .35)
+      .fillRect(cx-width/2,cy-height/2,width,height);
+    if (!fx.light) {
+      // The shutter sweeps over the floor, below actors, decals and attack warnings.
+      const shift=Math.round(Math.sin(t*1.6)*23);
+      for (let n=-1;n<=1;n++) {
+        const dx=n*11;
+        g.fillStyle(0x02041a,.26).fillTriangle(x+dx,y+9,x+shift+dx*2-5,y+70,x+shift+dx*2+5,y+70);
+      }
+    }
+    for (const dx of [-10,10]) {
+      g.fillStyle(0xff492b,.11*power).fillEllipse(x+dx,y+5,40,27,10)
+        .fillStyle(0xff4222,power).fillRect(x+dx-4,y,8,4)
+        .fillStyle(0xffdc83).fillRect(x+dx-2,y+1,4,1);
+    }
+    if (fx.flashes && frame%13===1) fx.atmosphere(cut.at,'spark',0xffcc88,1.3);
   }
 
   tick(room: Room, time: number, fx: Effects, fighting: boolean) {

@@ -37,6 +37,10 @@ export interface Enemy extends Target {
   expiresAt?: number;
   lastContact?: Point;
   trackUntil?: number;
+  searched?: boolean;
+  inspected?: boolean;
+  called?: boolean;
+  retreatUntil?: number;
   exposedUntil?: number;
   angle: number;
   lockAt: number;
@@ -502,6 +506,7 @@ export class EnemyForce {
     return this.flow.next(at);
   }
 
+  gangWar = false;
   private opponent(enemy: Enemy, player: Point): Point {
     const guest = this.hooks.guest();
     if (guest && enemy.room.kind === 'combat' && distance(enemy, guest) < Math.min(150, distance(enemy, player)) &&
@@ -512,10 +517,11 @@ export class EnemyForce {
       return lure && distance(enemy, lure) < distance(enemy, player) * 1.25 && canSee(this.metro, enemy, lure) ? lure : player;
     }
     let nearest: Point = player;
-    let range = Math.min(115, distance(enemy, player) * 0.86);
+    const fighting = this.gangWar && enemy.room === this.sector;
+    let range = fighting ? 180 : Math.min(115, distance(enemy, player) * 0.86);
     for (const other of this.active) {
       const rival = gangOf(other.kind);
-      if (other.hp <= 0 || !rival || rival === gang) continue;
+      if (other.hp <= 0 || !rival || rival === gang || fighting && other.room !== enemy.room) continue;
       const gap = distance(enemy, other);
       if (gap < range && canSee(this.metro, enemy, other)) {
         range = gap;
@@ -1085,6 +1091,7 @@ export class EnemyForce {
       if (seen) {
         if (target === player) {
           const last = enemy.lastContact ??= { x: player.x, y: player.y };
+          enemy.searched = false;
           last.x = player.x;
           last.y = player.y;
         }
@@ -1141,16 +1148,45 @@ export class EnemyForce {
           inRoom(enemy.room, enemy.x, enemy.y, -.5) && !enemy.knockX && !enemy.knockY) {
         const previous = enemy.visual.post;
         const duty = patrol(this.metro, enemy, time, dt, playerVisible, this.bars, this.hooks.panel, this.remains);
+        if (duty === 'inspect' && previous !== enemy.visual.post) {
+          enemy.inspected = true;
+          if (range < 155) this.hooks.report(enemy, 'body');
+          const body = enemy.visual.post?.focus;
+          if (body) this.alertAlly(enemy, body, time);
+        }
         if (duty === 'watch' && previous !== enemy.visual.post && enemy.room === this.sector &&
             range < 155 && target === player) this.hooks.report(enemy, 'watch');
       }
       if (enemy.state === 'chase') {
-        enemy.angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
+        const squad = !boss && enemy.room.kind === 'combat' && target === player && !this.sector?.safe;
+        if (squad && seen && !enemy.called && enemy.hp <= eliteHealth(def.hp,enemy.elite)*.65 &&
+            (enemy.silencedUntil ?? 0) <= time) {
+          enemy.called = true;
+          if (this.alertAlly(enemy,player,time)) this.hooks.report(enemy,'backup');
+        }
+        if (squad && def.speed && !seen && !enemy.searched && enemy.lastContact && distance(enemy,enemy.lastContact) < 12) {
+          enemy.searched = true;
+          // Sweep one side of the last sighting. No knowledge of the hidden player's new position.
+          for (const turn of [1,-1,0]) {
+            const a = enemy.angle + turn * (enemy.id%2 ? 1.15 : -1.15);
+            const p = {x:enemy.x+Math.cos(a)*32, y:enemy.y+Math.sin(a)*32};
+            if (inRoom(enemy.room,p.x,p.y,-.5) && !blocked(this.metro,p.x,p.y,enemy.radius) && canSee(this.metro,enemy,p)) {
+              enemy.lastContact = p;
+              enemy.trackUntil = time + 1.25;
+              break;
+            }
+          }
+        }
+        const sight = seen ? target : enemy.lastContact ?? enemy;
+        enemy.angle = Math.atan2(sight.y - enemy.y, sight.x - enemy.x);
+        if (squad && seen && def.speed && enemy.retreatUntil === undefined && enemy.kind !== 'psycho' &&
+            enemy.hp < eliteHealth(def.hp,enemy.elite)*.28 && range < 78) enemy.retreatUntil = time + .85;
+        const retreat = squad && seen && (enemy.retreatUntil ?? 0) > time;
         const breakerHit = enemy.kind === 'breaker' && range < 120 &&
           blocked(this.metro, enemy.x + Math.cos(enemy.angle) * 19, enemy.y + Math.sin(enemy.angle) * 19);
         const precision = aimedThreats.has(enemy.kind);
-        if (seen && range <= def.range && (!precision || aimedAttacks < aimedLimit) ||
-            breakerHit && !this.sector?.safe && this.onScreen(enemy)) {
+        if (!retreat && (seen && range <= def.range && (!precision || aimedAttacks < aimedLimit) ||
+            breakerHit && !this.sector?.safe && this.onScreen(enemy))) {
           if (precision) aimedAttacks++;
           if (zero) {
             enemy.laserEnd = { x: target.x, y: target.y };
@@ -1185,8 +1221,19 @@ export class EnemyForce {
         } else {
           const speed = def.speed * (enemy.slowUntil > time ? 0.58 : 1) *
             (enemy.kind === 'psycho' && ratio < .45 ? 1.28 : phase ? 1 + .21 * phase : enemy.elite ? 1.12 : 1);
-          const destination = seen ? target : enemy.lastContact;
-          if (speed && destination) this.chase(enemy, destination, seen, speed * dt, boss);
+          if (speed && retreat) {
+            const back = enemy.angle + Math.PI + (enemy.id%2 ? .4 : -.4);
+            move(this.metro,enemy,Math.cos(back)*speed*dt,Math.sin(back)*speed*dt,enemy.radius);
+          } else if (speed && seen) {
+            // One leads, another approaches on a tangent while both can see the target.
+            const flank = squad && range > Math.max(48,def.range+12) && range < 165 &&
+              this.active.some(e => e.id < enemy.id && e.room === enemy.room && e.gang === enemy.gang &&
+                e.hp > 0 && e.state !== 'idle' && distance(e,enemy) < 85);
+            const a = enemy.angle + (enemy.id%2 ? .65 : -.65);
+            const side = flank && { x:enemy.x+Math.cos(a)*22, y:enemy.y+Math.sin(a)*22 };
+            this.chase(enemy,side && !blocked(this.metro,side.x,side.y,enemy.radius) && canSee(this.metro,enemy,side) ?
+              side : target, true, speed * dt, boss);
+          } else if (speed && enemy.lastContact) this.chase(enemy,enemy.lastContact,false,speed*dt,boss);
         }
       }
       if (enemy.state === 'windup') {
@@ -1247,6 +1294,20 @@ export class EnemyForce {
     }
   }
 
+  private alertAlly(source: Enemy, point: Point, time: number) {
+    if ((source.silencedUntil ?? 0) > time || this.sector?.safe) return false;
+    const ally = this.active.find(e => e !== source && e.hp > 0 && e.room === source.room && e.gang === source.gang &&
+      e.state === 'idle' && enemies[e.kind].speed && distance(source,e) < 148 && canSee(this.metro,e,source));
+    if (!ally) return false;
+    ally.visual.post = undefined;
+    ally.state = 'chase';
+    const contact = canSee(this.metro,ally,point) ? point : source;
+    ally.lastContact = {x:contact.x,y:contact.y};
+    ally.trackUntil = time + 3;
+    ally.searched = false;
+    return true;
+  }
+
   private chase(enemy: Enemy, target: Point, seen: boolean, step: number, confined: boolean) {
     const direct = (point: Point) => {
       const length = distance(enemy, point);
@@ -1257,13 +1318,13 @@ export class EnemyForce {
       return Math.hypot(enemy.x - x, enemy.y - y);
     };
     if (confined && !inRoom(enemy.room, target.x, target.y)) return;
-    if (!seen && !canSee(this.metro, enemy, target)) return;
-    const flow = enemy.radius > 8 ? this.heavyFlow : this.flow;
-    if (seen) {
-      // A clear shot can pass along edges that a large chassis cannot clear.
-      const distance = direct(target);
-      if (distance > .01) return;
+    if (!seen) {
+      if (canSee(this.metro,enemy,target)) direct(target);
+      return;
     }
+    const flow = enemy.radius > 8 ? this.heavyFlow : this.flow;
+    // A clear shot can pass along edges that a large chassis cannot clear.
+    if (direct(target) > .01) return;
     const next = flow.next(enemy);
     if (next && direct(next) > .01) return;
     // Recenter inside a tile to turn past the outside corner of an obstacle.

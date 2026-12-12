@@ -78,6 +78,7 @@ export class NetworkGrid {
   }
 
   enter(room: Room, time: number) {
+    this.faulty=false;
     for (const node of this.active) {
       node.sprite.setVisible(false);
       if (node.kind === 'barrier' && node.expires) this.barrier(node, false);
@@ -108,18 +109,30 @@ export class NetworkGrid {
     return terminal && range(player, terminal) <= 23;
   }
 
+  private faulty = false;
+  fault(active:boolean) {
+    if (this.faulty === active) return;
+    this.faulty=active;
+    // Drop old target locks and give a full telegraph when the network recovers.
+    this.resetLocks();
+  }
+
   capture() {
     const room = this.room;
     if (!room || !this.terminalPosition()) return;
     if (room.kind === 'boss') this.arenaUntil = this.time + terminalDurations.network;
     else this.captured.add(room.id);
+    this.resetLocks();
+    this.consoles.get(room.id)?.setTint(0x9df5ff);
+    this.hooks.sound('data-capture');
+  }
+
+  private resetLocks() {
     for (const node of this.active) {
       if (node.kind === 'barrier') this.barrier(node, false);
       node.expires = node.firesAt = 0;
       node.next = this.time + .7;
     }
-    this.consoles.get(room.id)?.setTint(0x9df5ff);
-    this.hooks.sound('data-capture');
   }
 
   private trace(node: Device, target: Point) {
@@ -147,7 +160,7 @@ export class NetworkGrid {
     const room = this.room;
     if (!room) return;
     const arena = room.kind === 'boss';
-    const captured = this.captured.has(room.id) || arena && time < this.arenaUntil;
+    const captured = this.faulty || this.captured.has(room.id) || arena && time < this.arenaUntil;
     if (arena && !captured) this.consoles.get(room.id)?.clearTint();
     for (const node of this.active) {
       const { kind, x, y, sprite } = node;

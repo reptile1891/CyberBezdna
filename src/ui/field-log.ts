@@ -40,6 +40,7 @@ export function fieldLog(run: RunView) {
     <div>Вампиризм <b>+${t.vampire} HP</b></div>
     <div>Уничтожено дронами <b>${t.droneKills}</b></div>
     <div>Урон цепной молнии <b>${Math.round(t.chain)}</b></div></div>
+    ${run.assignment ? '<p><strong>Напарник</strong> · ' + run.assignment + '</p>' : ''}
     ${links ? '<p><strong>Связки</strong> · ' + links + '</p>' : ''}
   </section>`;
 }

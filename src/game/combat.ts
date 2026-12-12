@@ -1,3 +1,4 @@
+import { capacity, interval, reach, reloadTime, type Variant } from './variants';
 import { weaponFeel } from './weapon-feel';
 import Phaser from 'phaser';
 import { implants, weapons } from './catalog';
@@ -9,7 +10,7 @@ import { blocked, canSee } from './motion';
 import { solid, TILE, Tile } from './world';
 import type { Metro, Point } from './world';
 
-export interface Gun { id: WeaponId; rounds: number; ready: number; reloadAt: number; heat: number }
+export interface Gun { id: WeaponId; variant?: Variant; rounds: number; ready: number; reloadAt: number; heat: number }
 
 export const isBeamWeapon = (id: WeaponId) => id === 'rail' || id === 'cutter' || id === 'disintegrator' || id === 'absolute';
 
@@ -48,6 +49,7 @@ export interface ShotSpec {
   turnAt?: number;
   returning?: boolean;
   gang?: Gang;
+  charged?: boolean;
   secondary?: 'echo' | 'support';
 }
 
@@ -74,12 +76,14 @@ interface Projectile extends Point {
   turnAt?: number;
   returning?: boolean;
   gang?: Gang;
+  charged?: boolean;
   secondary?: 'echo' | 'support';
 }
 
 export type ProjectileCheckpoint = Omit<Projectile, 'sprite'>;
 
 interface ProjectileHandlers {
+  discharge: (enemy: Target) => void;
   intercept: (point: Point, damage: number) => boolean;
   hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary'], rival?: boolean, biotic?: boolean, weapon?: WeaponId, module?: ImplantId) => void;
   hurt: (amount: number, payload?: WeaponPayload, shooter?: EnemyId) => void;
@@ -122,6 +126,7 @@ export class Projectiles {
     shot.pierce = spec.pierce ?? 0;
     shot.bounce = spec.bounce ?? 0;
     shot.tint = spec.tint;
+    shot.charged = spec.charged;
     shot.hostile = spec.hostile ?? false;
     shot.radius = spec.large ? 4 : 2;
     shot.payload = spec.payload;
@@ -154,7 +159,7 @@ export class Projectiles {
       this.spawn(shot, {
         angle: Math.atan2(shot.vy, shot.vx), speed: Math.hypot(shot.vx, shot.vy), range: shot.left,
         damage: shot.damage, pierce: shot.pierce, bounce: shot.bounce, tint: shot.tint,
-        hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, biotic: shot.biotic, weapon: shot.weapon, shooter: shot.shooter, module: shot.module, secondary: shot.secondary,
+        charged: shot.charged, hostile: shot.hostile, large: shot.radius === 4, payload: shot.payload, biotic: shot.biotic, weapon: shot.weapon, shooter: shot.shooter, module: shot.module, secondary: shot.secondary,
         flight: shot.flight, phase: shot.phase, bend: shot.bend, turnAt: shot.turnAt, returning: shot.returning, gang: shot.gang
       })?.hit.push(...shot.hit);
     }
@@ -365,6 +370,10 @@ export class Projectiles {
           const dx = shot.x - target.x, dy = shot.y - target.y;
           const radius = target.radius + shot.radius;
           if (dx * dx + dy * dy > radius * radius || shot.hit.includes(target.id)) continue;
+          if (shot.charged) {
+            shot.charged = false;
+            this.handlers.discharge(target);
+          }
           this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload, shot.secondary, shot.hostile, shot.biotic, shot.weapon, shot.module);
           shot.hit.push(target.id);
           if ((shot.payload === 'recursive' || shot.weapon === 'lullaby') && !shot.secondary) {
@@ -887,29 +896,29 @@ export class Combat {
   }
   get dashCooldown() { return (this.has('phase') ? 0.7 : 1.3) * this.cyber.dashFactor; }
 
-  magazine(id: WeaponId) {
-    return Math.ceil(weapons[id].magazine * (this.has('chamber') ? 1.35 : 1));
+  magazine(id: WeaponId, variant?: Variant) {
+    return capacity(id, this.has('chamber'), variant);
   }
 
-  makeGun(id: WeaponId): Gun {
-    return { id, rounds: this.magazine(id), ready: 0, reloadAt: 0, heat: 0 };
+  makeGun(id: WeaponId, variant?: Variant): Gun {
+    return { id, variant, rounds: this.magazine(id, variant), ready: 0, reloadAt: 0, heat: 0 };
   }
 
   reload(gun: Gun) {
-    if (gun.reloadAt || gun.rounds >= this.magazine(gun.id)) return false;
-    gun.reloadAt = this.time + this.reloadDuration(gun.id);
+    if (gun.reloadAt || gun.rounds >= this.magazine(gun.id, gun.variant)) return false;
+    gun.reloadAt = this.time + this.reloadDuration(gun.id, gun.variant);
     return true;
   }
 
-  reloadDuration(id: WeaponId) {
-    return weapons[id].reload * (this.has('loader') ? 0.7 : 1);
+  reloadDuration(id: WeaponId, variant?: Variant) {
+    return reloadTime(id, this.has('loader'), variant);
   }
 
   tickGun(gun: Gun, dt: number) {
     gun.heat = Math.max(0, gun.heat - dt * (gun.id === 'cyclone' ? .61 : 1.8));
     if (!gun.reloadAt || gun.reloadAt > this.time) return;
     gun.reloadAt = 0;
-    gun.rounds = this.magazine(gun.id);
+    gun.rounds = this.magazine(gun.id, gun.variant);
     this.emit('reload', { gun });
   }
 
@@ -919,18 +928,20 @@ export class Combat {
     const melee = gun.id === 'mono' || gun.id === 'bone';
     const beam = isBeamWeapon(gun.id);
     if (!blood) gun.rounds--;
-    gun.ready = this.time + def.interval * (gun.id === 'cyclone' ? 1 - gun.heat * .66 : 1);
+    if (gun.variant === 'vent') this.changeHeat(-2);
+    gun.ready = this.time + interval(gun.id, gun.variant) * (gun.id === 'cyclone' ? 1 - gun.heat * .66 : 1);
     gun.heat = Math.min(1, gun.heat + (gun.id === 'cyclone' ? .22 : .24));
     const spec: ShotSpec = {
       angle, speed: def.speed, damage: this.has('cascade') ? Math.ceil(def.damage * 1.25) : def.damage,
-      range: def.range, tint: def.tint, weapon: gun.id,
-      bounce: def.bounce + Number(this.has('mirror')), pierce: def.pierce + Number(this.has('needle')),
+      range: reach(gun.id, gun.variant), tint: def.tint, weapon: gun.id,
+      bounce: def.bounce + Number(this.has('mirror')) + Number(gun.variant === 'rebound'),
+      pierce: def.pierce + Number(this.has('needle')) + Number(gun.variant === 'sabot'),
       flight: 'flight' in def ? def.flight : undefined,
       phase: 'phase' in def ? def.phase : undefined,
       large: gun.id === 'forge' || gun.id === 'magnetar' || gun.id === 'overloader' || gun.id === 'rift' || gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined, biotic: livingArms(gun.id)
     };
-    if (gun.id === 'verdict' && (blood ? ordinal % this.magazine(gun.id) === 0 : !gun.rounds)) {
+    if (gun.id === 'verdict' && (blood ? ordinal % this.magazine(gun.id, gun.variant) === 0 : !gun.rounds)) {
       spec.damage *= 3;
       spec.pierce = (spec.pierce ?? 0) + 2;
       spec.large = true;
@@ -1043,7 +1054,8 @@ export class Combat {
     for (let i = 0; i < (melee || beam ? 0 : def.pellets); i++) {
       const offset = def.pellets > 1 ? i / (def.pellets - 1) - 0.5 : Math.random() - 0.5;
       const spread = def.spread + (gun.id === 'nerve' ? gun.heat * 0.22 : gun.id === 'cyclone' ? gun.heat * .17 : 0);
-      this.hooks.launch(origin, { ...spec, angle: angle + offset * spread });
+      const charged = gun.variant === 'capacitor' && i === Math.floor(def.pellets / 2);
+      this.hooks.launch(origin, { ...spec, charged, tint: charged ? 0x66ffff : spec.tint, angle: angle + offset * spread });
     }
     this.emit('shot', { origin, spec, serial: ++this.serial, gun: gun.id });
     return true;

@@ -2,7 +2,7 @@ import type { BiomeId } from '../biomes';
 import type { Enemy } from '../enemies';
 import type { StoryLine } from './story';
 
-export type Report = 'spot' | 'lost' | 'backup' | 'watch';
+export type Report = 'spot' | 'lost' | 'backup' | 'watch' | 'body' | 'murmur';
 const bands = {
   metro: ['Охрана метро', 'Дайвер на линии! Перекрыть проход.', 'Цель потеряна. Проверяю переход.', 'Диспетчер, пришлите резерв!', 'Третий пост, слышишь? У меня опять шум на пути.'],
   thorns: ['Шипы', 'Чужой! Заходи с той стороны!', 'Ушёл за угол. Смотри у дверей.', 'Шипы, все сюда! Живо!', 'У прилавка тихо. Сменишь меня к утру?'],
@@ -15,6 +15,15 @@ const bands = {
 
 export function intercept(biome: BiomeId, enemy: Enemy | undefined, report: Report): StoryLine {
   const band = bands[biome === 'slums' ? enemy?.gang ?? 'frame' : biome];
+  if (report === 'body') return [band[0], enemy?.gang ? 'Это наш! Прикрой, я проверю за углом.' : 'Пост не отвечает. Вижу следы боя. Проверяю проход.'];
+  if (report === 'murmur') return [band[0], {
+    metro:'— Дежурный, что гудит в тоннеле? — Грузовой идёт. Стой подальше от края.',
+    slums:'— Ты дверь запер? — Тише, за стеной шаги.',
+    iron:'— Кто принял смену? — Уже третий день никто не приходит.',
+    rot:'— Слышишь, как он дышит? — Это за стеной. Не открывай.',
+    data:'— Запрос на восстановление. — Отказано. Ваш голос уже занят.',
+    zero:'— Назови время на посту. — У меня часы пошли назад.'
+  }[biome]];
   return [band[0], band[({spot: 1, lost: 2, backup: 3, watch: 4} as const)[report]]];
 }
 

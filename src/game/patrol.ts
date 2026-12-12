@@ -1,3 +1,4 @@
+import { gangs } from './data/slum-gear';
 import type Phaser from 'phaser';
 import type { Enemy, RemainsCheckpoint } from './enemies';
 import { enemies } from './catalog';
@@ -16,7 +17,8 @@ function assign(world: Metro, unit: Enemy, time: number, panel: Point | undefine
   const phase = Math.floor(time / 4) + unit.id;
   const drone = unit.kind === 'drone' || unit.kind === 'repair' || unit.kind === 'ironMite';
   let duty: Duty = drone ? 'scan' : phase % 3 ? 'walk' : 'watch';
-  const corpse = unit.gang && remains.find(({record}) => gap(unit, record) < 52 && canSee(world, unit, record));
+  const corpse = !unit.inspected && remains.find(({record}) => gap(unit, record) < 74 &&
+    gangs[record.kind as keyof typeof gangs] === unit.gang && canSee(world, unit, record));
   let focus: Point | undefined;
   if (corpse) {
     focus = corpse.record;

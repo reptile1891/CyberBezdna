@@ -1,3 +1,4 @@
+import { bond, remember, voices } from './data/contacts';
 import type Phaser from 'phaser';
 import type { Run } from './run';
 import type { View } from '../ui/view';
@@ -18,6 +19,7 @@ interface Hooks extends Services {
   view: View; audio: Audio; fx: Effects; force: EnemyForce; shots: Projectiles;
   seen: (p: Point) => boolean;
   hit: () => void;
+  alarm: (n:number) => void;
   evacuate: () => void;
 }
 
@@ -41,6 +43,7 @@ export class Encounters {
   private lastShot = -2;
   private hitUntil = 0;
   private room: Room;
+  private beaconRoom?: Room;
   private nextWave = 0;
   private nextAlarm = 0;
 
@@ -60,6 +63,9 @@ export class Encounters {
       this.legs = r.add.image(0,0,'metro-pilot-diver','diver-legs-0-idle/0').setScale(.5).setDepth(9).setTint(who.tint).setVisible(false);
       this.gun = r.add.image(0,0,'gear',who.gun).setScale(.42).setDepth(11).setVisible(false);
       this.tag = label(who.name, '#aaffdc');
+      this.beaconRoom = r.metro.rooms.find(room=>room.id===guest.roomId);
+      if (this.beaconRoom && guest.state === 'waiting' && !guest.met && (guest.call === 'marked' || guest.call === 'contact'))
+        this.beaconRoom.beacon = who.name;
     }
     this.hunterTag = label(hunters[state.hunter].name, '#ffb58a');
     if (cache) {
@@ -78,6 +84,72 @@ export class Encounters {
   }
   private pack(trophy: Site) {
     this.prop(trophy, 'pack', 'Трофей · ' + hunters[this.state.hunter].name, () => !!this.state.trophy?.done, () => this.deals.trophy());
+  }
+
+  get assignment() {
+    const g = this.state.guest;
+    if (!g || g.state !== 'ally' || !g.job) return '';
+    const where = g.job === 'relay' ? 'Включи реле' : 'Открой шлюз спуска';
+    return divers[g.index].name + ' · ' + (g.job === 'done' ? 'Задание выполнено. Получено ядро.' :
+      voices[g.index].task + ' ' + where + ', пока напарник жив. Награда — ядро.');
+  }
+
+  get pending() {
+    const g = this.state.guest;
+    return g?.state === 'waiting' && !g.met && !g.robbed && g.call === 'pending';
+  }
+
+  hail() {
+    const g = this.state.guest;
+    if (g && g.state === 'waiting' && !g.call && !g.met && !g.robbed && !this.body?.visible &&
+        this.h.view.broadcast(['Кира','Риф, ловлю слабый сигнал с аварийного маяка дайвера. Будешь проверять?'])) g.call = 'pending';
+  }
+
+  answer() {
+    const g = this.state.guest;
+    if (!g || !this.pending) return;
+    const who = divers[g.index], room = this.beaconRoom;
+    if (!room) return;
+    const decide = (answer: Guest['call']) => {
+      if (!this.pending) return;
+      g.call = answer;
+      const city = this.r.telemetry.city;
+      if (answer === 'sold') {
+        this.r.credits += 15;
+        remember(city,g.index,-2);
+        this.h.commit('Переданы координаты · +15 кр. · Дайвер знает твой позывной');
+        return;
+      }
+      if (answer === 'declined') {
+        this.h.commit('Вызов отклонён');
+        return;
+      }
+      room.beacon = who.name;
+      this.h.view.updateMap();
+      if (answer === 'contact') {
+        remember(city,g.index,0);
+        this.h.view.transmit([who.name,voices[g.index].reply]);
+      } else this.h.view.transmit(['Кира','Отметила источник на карте. Жив ли там кто-нибудь, сказать не могу.']);
+      this.h.commit('Аварийный маяк · Ищи знак «!» на карте');
+    };
+    this.h.view.encounter('Слабый сигнал','ЭФИР · АВАРИЙНАЯ ЧАСТОТА',
+      'Сигнал то появляется, то пропадает. Могу сразу дать тебе координаты или попробую вызвать дайвера по открытому каналу.', [
+      {label:'Передай координаты',detail:'Тихо отметить сектор на карте.',action:()=>decide('marked')},
+      {label:'Попробуй связаться',detail:'Метка и знакомство до встречи. Охрана услышит передачу · +8 угрозы.',
+        action:()=>{ this.h.alarm(8); decide('contact'); }},
+      {label:'Продать сигнал охотникам',detail:'+15 кр. Дайвер может выдать тебя патрулю.',action:()=>decide('sold')},
+      {label:'Сейчас слишком опасно',detail:'Отклонить вызов. Встретиться по пути всё ещё можно.',action:()=>decide('declined')}
+    ],'Кира');
+  }
+
+  complete(job: 'relay'|'exit') {
+    const g = this.state.guest;
+    if (!g || g.state !== 'ally' || g.job !== job) return false;
+    g.job = 'done';
+    remember(this.r.telemetry.city,g.index,1);
+    this.r.cores++;
+    this.h.view.transmit([divers[g.index].name,voices[g.index].done]);
+    return true;
   }
 
   nearby() {
@@ -104,6 +176,9 @@ export class Encounters {
     g.hp = Math.max(0, g.hp - amount);
     this.h.fx.burst(g, divers[g.index].tint, 4, 48);
     if (!g.hp) {
+      const city=this.r.telemetry.city;
+      if (g.state === 'ally') remember(city,g.index,-1);
+      if (city?.contacts) city.contacts = city.contacts.filter(i=>i!==g.index);
       g.state = 'down';
       this.h.view.notice(divers[g.index].name + ' · Пульса нет. Проверь снаряжение.');
       this.h.audio.at('hit-flesh', g);
@@ -169,11 +244,18 @@ export class Encounters {
       this.beacon(g, amber);
       return;
     }
-    if (!this.cautioned && g.index === 2 && !g.met && !g.robbed && gap(player,g) < 108) {
+    if (g.state === 'waiting' && !g.betrayed && (g.call === 'sold' || bond(this.r.telemetry.city,g.index) < 0)) {
+      g.betrayed = true;
+      this.h.alarm(25);
+      this.h.view.transmit([who.name,voices[g.index].hostile],'urgent');
+      this.h.commit('Патруль получил твою частоту · +25 угрозы');
+    }
+    const thief = g.index === 2 && g.call !== 'contact' && bond(this.r.telemetry.city,g.index) < 1;
+    if (!this.cautioned && thief && !g.met && !g.robbed && gap(player,g) < 108) {
       this.cautioned = true;
       this.h.view.notice('Сыч тянется к кошельку. Заговори с ним с расстояния.');
     }
-    if (g.index === 2 && !g.met && !g.robbed && this.r.credits && gap(player,g) < 16 && canSee(metro,g,player)) {
+    if (thief && !g.met && !g.robbed && this.r.credits && gap(player,g) < 16 && canSee(metro,g,player)) {
       g.robbed = Math.min(15, this.r.credits);
       this.r.credits -= g.robbed;
       g.escape = elapsed + 6;
@@ -375,7 +457,15 @@ export class Encounters {
     this.room = room;
     this.mark.clear();
     this.decor.clear();
-    if (this.state.guest) this.diver(this.state.guest,dt);
+    const guest = this.state.guest;
+    if (guest) {
+      this.diver(guest,dt);
+      const site = this.beaconRoom;
+      if (site?.beacon && (guest.met || guest.state !== 'waiting')) {
+        delete site.beacon;
+        this.h.view.updateMap();
+      }
+    }
     for (const prop of this.props) {
       const visible = this.h.seen(prop.site);
       const done = prop.done();

@@ -168,6 +168,20 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
       ctx.lineWidth = 2;
     }
   }
+  // The beacon gives one position, never the floor plan or links of an unseen room.
+  const signal = metro.rooms.find(r => r.beacon);
+  if (signal) {
+    const [x,y] = position(signal.gx, signal.gy);
+    const radius = large ? 9 : 4;
+    ctx.fillStyle = '#09111e';
+    ctx.strokeStyle = '#63ffd6';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI*2);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#63ffd6';
+    ctx.fillRect(x-1, y-radius*.65, 2, radius*.86);
+    ctx.fillRect(x-1, y+radius*.42, 2, 2);
+  }
   if (path.length) {
     ctx.save();
     ctx.lineJoin = 'round';

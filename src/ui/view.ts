@@ -1,3 +1,7 @@
+import { remembered } from '../game/city';
+import { attitude, bond, voices } from '../game/data/contacts';
+import { divers } from '../game/data/outcasts';
+import type { Variant } from '../game/variants';
 import { shelterWall } from './shelter-wall';
 import { bossTitles } from '../game/data/airwaves';
 import { attackerName, fieldLog, medicDebrief, postmortem } from './field-log';
@@ -102,6 +106,8 @@ export interface RunView {
   cyber: CyberProfile;
   implantPreview: (id?: ImplantId, calibrate?: boolean) => CyberProfile;
   gunIds: WeaponId[];
+  gunVariants: (Variant | undefined)[];
+  assignment: string;
   equip: (id: WeaponId) => void;
   elapsed: number;
   credits: number;
@@ -1099,18 +1105,20 @@ export class View {
     this.modal.querySelector('[data-evacuate]')!.addEventListener('click', () => choose(evacuate), { once: true });
   }
 
-  encounter(title: string, context: string, story: string, choices: FieldChoice[]) {
+  encounter(title: string, context: string, story: string, choices: FieldChoice[], speaker?: string) {
     const run = this.run;
     if (!run || this.panel) return;
     this.open('expedition-event', `
-      <div class="dialog-kicker">${context}</div><h2>${title}</h2><p class="event-prompt">${story}</p>
+      <div class="dialog-kicker">${context}</div><h2>${title}</h2>
+      ${speaker ? '<aside class="radio-card"></aside>' : `<p class="event-prompt">${story}</p>`}
       <div class="event-options">${choices.map(({ label, detail, gun, implant, disabled }, i) => `
         <button type="button" class="btn event-choice" data-field="${i}" ${disabled ? 'disabled' : ''}>
           <strong class="event-action">${gun ? gearIcon(gun, true) : implant ? gearIcon(`implant-${implant}`, true) : ''} ${label}</strong>
           <span>${detail}</span>
           ${implant && !disabled ? loadPreview(run.cyber, run.implantPreview(implant)) : ''}
         </button>`).join('')}</div>
-      <div class="event-footer">${button('Уйти', 'close', 'quiet')}</div>`, false);
+      <div class="event-footer">${button(speaker === 'Кира' ? 'Ответить позже' : 'Уйти', 'close', 'quiet')}</div>`, false);
+    if (speaker) this.radio.display(this.modal.querySelector<HTMLElement>('.radio-card')!, [speaker,story]);
     for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-field]')) {
       option.addEventListener('click', () => {
         if (this.panel !== 'expedition-event' || option.disabled || !this.modal.contains(option)) return;
@@ -1376,13 +1384,13 @@ export class View {
     }, { once: true });
   }
 
-  compareWeapon(id: WeaponId, receive: (slot: number) => void, back?: () => void, price?: number) {
+  compareWeapon(id: WeaponId, receive: (slot: number) => void, back?: () => void, price?: number, variant?: Variant) {
     const run = this.run;
     if (!run || (this.panel && this.panel !== 'merchant')) return;
     this.cancelComparison = back;
     this.open('weapon-compare', `<h2>Сравнение оружия</h2>
       <p>${price === undefined ? 'Выбери слот для найденного оружия.' : 'Цена · ' + price + ' кр. Выбери слот для замены.'} Прежнее оружие можно забрать с пола до выхода из комнаты.</p>
-      ${weaponComparison(id, run.gunIds, run.selectedSlot, run.implants)}
+      ${weaponComparison(id, run.gunIds, run.selectedSlot, run.implants, run.gunVariants, variant)}
       ${button('Отмена', 'close', 'quiet')}`);
     this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-replace-slot]')) {
@@ -1463,6 +1471,8 @@ export class View {
   }
 
   private showShelter(expandLoadout = this.panel === 'shelter' && !!this.modal.querySelector('.shelter-loadout[open]')) {
+    const city = remembered(this.stats.history);
+    const guests = city.contacts ?? [];
     const choices: Starter[] = ['standard', ...Object.keys(starterCosts).filter(isUnlockableStarter)];
     this.open('shelter', `
       <div class="shelter-header">
@@ -1477,6 +1487,8 @@ export class View {
       <div class="dispatch-shelter"><div><strong>Доска контрактов</strong><small>Контракты и маршруты на глубину</small></div>
         <div class="shelter-route-actions">${button('К подготовке', 'expeditions', 'primary')}
         ${hasEnding(this.stats) ? button('Глубинные вылазки', 'dives') : ''}</div></div>
+      ${guests.length ? `<details class="shelter-wall"><summary>Стол дайверов · ${guests.length}</summary>
+        ${guests.map(id => `<aside class="radio-card" data-guest="${id}"></aside>`).join('')}</details>` : ''}
       ${shelterWall(this.stats)}
       <details class="shelter-loadout" ${expandLoadout ? 'open' : ''}><summary>Стартовое снаряжение</summary>
       <p>Выбери оружие для следующего спуска. «Осколок» входит в каждый комплект.</p>
@@ -1502,6 +1514,12 @@ export class View {
         ${button('В главное меню', 'close', 'quiet')}
       </div>
     `);
+    for (const id of guests) {
+      const rep = bond(city,id);
+      const card = this.modal.querySelector<HTMLElement>(`[data-guest="${id}"]`)!;
+      this.radio.display(card, [divers[id].name, rep < 0 ? voices[id].hostile : voices[id].shelter]);
+      card.querySelector('small')!.textContent = attitude(rep);
+    }
   }
 
   show(panel: Panel) {
@@ -1631,6 +1649,7 @@ export class View {
       this.open(panel, `<div class="dialog-kicker">ГЛУБИНА ${biome.depth}</div><h2>${biome.name}</h2>
         <div class="map-objective">${this.lastHUD?.objective ?? ''}${contract ? ' · ' + contract.title + ' · ' + (contract.ready ? 'Готов к сдаче' : contract.text) : ''}</div>
         <p class="map-exits">${mapExits(run.metro, run.player)}</p>
+        ${run.metro.rooms.filter(r=>r.beacon).map(r=>`<p class="map-exits">Маяк «!» · ${r.beacon} · сектор ${r.id}</p>`).join('')}
         <div class="map-tools" aria-label="Управление картой">
           <button type="button" class="btn quiet" data-map-zoom="out" aria-label="Уменьшить карту">−</button>
           <button type="button" class="btn quiet" data-map-zoom="in" aria-label="Увеличить карту">+</button>
@@ -1657,7 +1676,7 @@ export class View {
           return `<div class="starter-card ${chosen ? 'selected' : ''}">
             <button type="button" class="btn gear-label" aria-pressed="${chosen}" data-action="equip/${id}">
               ${gearIcon(id, true)}<span>${i + 1} · ${gun.name}</span></button>
-            ${weaponInfo(id, this.run?.implants)}
+            ${weaponInfo(id, this.run?.implants, this.run?.gunVariants[i])}
             <p>${gun.description}</p></div>`;
         }).join('')}</div>
         <div class="inventory-list">${[...this.run.implants].map(id => `<div><b class="gear-label" style="color:${implants[id].color}">${gearIcon(`implant-${id}`)}${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);
