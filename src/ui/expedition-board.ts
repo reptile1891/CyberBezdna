@@ -29,7 +29,7 @@ export function errandStatus(stats:Stats,p:ExpeditionProgress,biome:BiomeId) {
   return `<p class="map-exits">${line.name} · ${line.speaker} · ${status}</p>`;
 }
 
-export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: ContractOffer[], portrait: string) {
+export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: ContractOffer[], portrait: string, tip: string) {
   const graduated = hasEnding(stats);
   const veteran = hasReturned(stats);
   const condition = plan.condition && conditions[plan.condition];
@@ -37,15 +37,17 @@ export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: Contract
   const line=plan.line && lines[plan.line];
   return `<div class="dispatch-header">
       <div><div class="dialog-kicker">УБЕЖИЩЕ · ЧАСТОТА КИРЫ</div><h2>Подготовка экспедиции</h2>
-      <p>«С поверхности поступили три заявки. Берёшь одну или идёшь по своим делам».</p></div>
+      <p>«Выбери маршрут. Если хочешь, возьми ещё и контракт».</p></div>
       <img src="${portrait}" alt="Кира" width="72" height="72">
     </div>
     <div class="dispatch-selects">
       <label>Маршрут <select name="expedition-route">
-        <option value="campaign" ${plan.mode === 'campaign' && !plan.extended ? 'selected' : ''}>Кампания · Мёртвое метро</option>
-        <option value="extended" ${plan.extended ? 'selected' : ''}>Длинная кампания · Вторая смена</option>
+        <option value="campaign" ${plan.mode === 'campaign' && !plan.extended ? 'selected' : ''}>Кампания</option>
+        <option value="extended" ${plan.extended ? 'selected' : ''}>Вторая смена · длинная</option>
+        <optgroup label="Глубинные вылазки">
         ${depths.map(id => `<option value="${id}" ${plan.mode === 'dive' && plan.biome === id ? 'selected' : ''} ${graduated ? '' : 'disabled'}>
-          Вылазка · ${biomes[id].depth} ${biomes[id].name}</option>`).join('')}
+          ${biomes[id].depth} · ${biomes[id].name}</option>`).join('')}
+        </optgroup>
       </select></label>
       <label>Особое условие <select name="expedition-condition" ${veteran ? '' : 'disabled'}>
         <option value="">Обычные условия</option>
@@ -68,19 +70,22 @@ export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: Contract
       !graduated ? '<p class="dispatch-note">Глубинные вылазки откроются после сюжетного решения у ядра.</p>' : ''}
     ${condition ? `<p class="dispatch-note dispatch-risk">${condition.risk} <b>+${condition.bonus} ядра</b> за возвращение после победы над боссом и активации обоих реле на текущей глубине.</p>` :
       !veteran ? '<p class="dispatch-note">Особые условия откроются после первого успешного возвращения.</p>' : ''}
+    <div class="contract-heading"><h3>Контракты</h3>
+      <button class="btn quiet" data-action="contract/none" aria-pressed="${!plan.contract}">${plan.contract ? 'Снять контракт' : '✓ Без контракта'}</button>
+    </div>
+    ${tip}
     <div class="dispatch-papers" role="group" aria-label="Контракт экспедиции">
       ${offers.map((offer, index) => {
         const selected = plan.contract?.id === offer.id;
         return `<button type="button" class="dispatch-paper" data-action="contract/${index}" aria-pressed="${selected}">
-          <strong>${contractTitle(offer)}</strong><span>${contractText(offer)}</span>
+          <strong>${selected ? '✓ ' : ''}${contractTitle(offer)}</strong><span>${contractText(offer)}</span>
           <b>+${contractBonus(offer)} ядра · при возвращении</b>
         </button>`;
       }).join('')}
     </div>
     <div class="dialog-actions dispatch-actions">
       <button class="btn primary" data-action="dispatch">${plan.mode === 'dive' ? 'Начать вылазку' : 'Начать экспедицию'}</button>
-      <button class="btn" data-action="contract/none" aria-pressed="${!plan.contract}">Без контракта</button>
-      <button class="btn" data-action="loadout">Снаряжение</button>
+      ${plan.mode === 'campaign' ? '<button class="btn" data-action="loadout">Снаряжение</button>' : ''}
       <button class="btn quiet" data-action="close">Назад</button>
     </div>`;
 }

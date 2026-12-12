@@ -66,6 +66,7 @@ import type { ClinicStatus, MerchantStatus } from './facilities';
 import type { ExpeditionEvent } from '../game/expedition-events';
 import type { EventCost, EventDefinition } from '../game/data/events';
 import { records } from '../game/data/records';
+import { shiftRecords, isShiftKey } from '../game/data/second-shift';
 import type { RecordId } from '../game/data/records';
 import type { CyberProfile } from '../game/cybernetics';
 import { cyberSummary, loadPreview } from './cybernetics';
@@ -157,7 +158,10 @@ export class View {
   private shownMessage = '';
   private messageTimer?: number;
   private result = false;
-  private settingsFromPause = false;
+  // Only nested menu links go here. Story, trade and campaign confirmations
+  // keep their own callbacks and never replay a transaction on Back.
+  private trail: { panel: Panel; scroll: number; focus: string; expanded: boolean[] }[] = [];
+  private diaryPage = 0;
   private modal: HTMLElement;
   private menu: HTMLElement;
   private hud: HTMLElement;
@@ -305,8 +309,9 @@ export class View {
     window.addEventListener('keydown', event => {
       this.captureBinding(event);
       if (event.defaultPrevented || !this.panel || event.target instanceof Element && event.target.closest('.story-opening')) return;
-      if (!this.run && event.code === 'Escape') {
+      if (!this.result && event.code === 'Escape') {
         event.preventDefault();
+        if (event.repeat) return;
         this.close();
       }
     }, true);
@@ -334,10 +339,13 @@ export class View {
           else this.goHome();
           break;
         case 'keepsakes':
-          if (this.atHome) this.inspectHome();
+          if (this.atHome) {
+            if (this.panel === 'bunk') this.remember('keepsakes');
+            this.inspectHome();
+          }
           break;
         case 'workshop':
-          if (this.atHome || this.run?.trial) this.show('workshop');
+          if (this.atHome || this.run?.trial) this.navigate('workshop');
           break;
         case 'trial-clear':
           if (this.panel==='workshop') {
@@ -354,12 +362,12 @@ export class View {
         case 'trial-leave':
           if (this.run?.trial) this.goHome('bench');
           break;
-        case 'loadout': this.show('loadout'); break;
+        case 'loadout': this.navigate('loadout'); break;
         case 'credits': this.show('credits'); break;
         case 'opening': this.playOpening(false); break;
         case 'endings':
           this.refreshProfile();
-          this.show('endings');
+          this.navigate('endings');
           break;
         case 'confirm-line':
           if (this.panel === 'new-line' && !this.stats.activeRun) this.playOpening(true);
@@ -367,7 +375,7 @@ export class View {
         case 'expeditions':
           if (this.run) this.goHome('return');
           this.refreshProfile();
-          this.show('expeditions');
+          this.navigate('expeditions');
           break;
         case 'dispatch':
           if (this.panel !== 'expeditions') break;
@@ -389,7 +397,7 @@ export class View {
           break;
         case 'statistics':
           this.refreshProfile();
-          this.show('statistics');
+          this.navigate('statistics');
           break;
         case 'guide':
           this.replayGuide = this.requestingGuide = true;
@@ -399,7 +407,7 @@ export class View {
           else if (this.stats.activeRun) this.launch(undefined, this.stats.activeRun);
           else this.startNew();
           break;
-        case 'guidebook': this.show('guidebook'); break;
+        case 'guidebook': this.navigate('guidebook'); break;
         case 'guide-done': this.run?.lessonAction('goal'); break;
         case 'guide-skip':
           this.requestingGuide = false;
@@ -416,7 +424,7 @@ export class View {
           break;
         case 'archive':
           this.refreshProfile();
-          this.show('archive');
+          this.navigate('archive');
           break;
         case 'briefing':
           if (this.atHome) this.briefing();
@@ -426,20 +434,20 @@ export class View {
           break;
         case 'story':
           this.refreshProfile();
-          this.show('story');
+          this.navigate('story');
           break;
         case 'history':
           this.refreshProfile();
-          this.show('history');
+          this.navigate('history');
           break;
         case 'menu': this.leave(); break;
         case 'shelter':
           this.goHome(this.stats.history[0]?.outcome === 'death' ? 'recovery' : 'return');
           break;
-        case 'settings': this.settingsFromPause = this.panel === 'pause'; this.show('settings'); break;
-        case 'controls': this.settingsFromPause = this.panel === 'pause'; this.show('controls'); break;
-        case 'keys': this.show('keys'); break;
-        case 'pad': this.show('pad'); break;
+        case 'settings': case 'controls': case 'keys': case 'pad':
+        case 'inventory': case 'map':
+          this.navigate(element.dataset.action);
+          break;
         case 'keys-reset':
           this.settings.keys = defaultKeys();
           this.keysChanged();
@@ -467,7 +475,6 @@ export class View {
             if (replaceBackup(backup, this.stats, this.settings)) {
               this.run = undefined;
               this.leave();
-              this.settingsFromPause = false;
               this.bindingsChanged();
               this.applyPreferences();
               setMix(this.settings);
@@ -503,6 +510,7 @@ export class View {
             this.bunk(Number(choice));
           } else if (action === 'preferences' && Object.hasOwn(preferenceTabs, choice)) {
             this.preferenceTab = choice as PreferenceTab;
+            this.scrollArea.scrollTop = 0;
             this.show('settings');
             this.modal.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
           } else if (action === 'bind' && this.panel === 'keys' && inputActions.includes(choice as InputAction)) {
@@ -511,6 +519,7 @@ export class View {
           } else if (action === 'contract' && this.panel === 'expeditions') {
             this.draft.contract = choice === 'none' ? undefined : this.offers()[Number(choice)];
             this.show('expeditions');
+            this.modal.querySelector<HTMLElement>('[data-action="contract/'+choice+'"]')?.focus({preventScroll:true});
           } else if (action === 'epilogue' && isEndingId(choice) && this.stats.endings.includes(choice)) {
             const panel = this.panel;
             this.playFinale(choice, () => {
@@ -522,7 +531,7 @@ export class View {
             this.show('loadout');
           } else if (action === 'equip' && choice && Object.hasOwn(weapons, choice)) {
             this.run?.equip(choice as WeaponId);
-            this.hidePanel();
+            this.close();
           }
         }
       }
@@ -530,6 +539,13 @@ export class View {
     this.root.addEventListener('input', event => {
       const input = event.target as HTMLInputElement | HTMLSelectElement;
       const name = input.name;
+      if (name === 'settings-section' && this.panel === 'settings' && Object.hasOwn(preferenceTabs, input.value)) {
+        this.preferenceTab = input.value as PreferenceTab;
+        this.scrollArea.scrollTop = 0;
+        this.show('settings');
+        this.modal.querySelector<HTMLElement>('[name="settings-section"]')?.focus({ preventScroll: true });
+        return;
+      }
       if (name === 'expedition-route' && this.panel === 'expeditions') {
         if (input.value === 'campaign' || input.value === 'extended') this.draft = { ...campaign, extended: input.value === 'extended' || undefined, condition: this.draft.condition };
         else if (isBiome(input.value) && hasEnding(this.stats)) this.draft = { mode: 'dive', biome: input.value, condition: this.draft.condition };
@@ -739,9 +755,11 @@ export class View {
   }
 
   private briefing() {
+    const fromTable = this.panel === 'commons';
     this.converse('Перед спуском', shelterBriefing, read => {
       if (read) { this.storyFlag('briefing'); this.storyFlag('campaign-briefing'); }
-      this.hidePanel();
+      if (fromTable) this.commons();
+      else this.hidePanel();
     },{portrait:'kira'});
   }
 
@@ -907,7 +925,6 @@ export class View {
     this.radio.clear();
     this.offerRecap();
     this.lastHUD = undefined;
-    this.settingsFromPause = false;
     this.menu.hidden = true;
     this.hud.hidden = false;
     this.root.parentElement!.classList.add('in-run');
@@ -1508,7 +1525,7 @@ export class View {
 
   merchant(status: () => MerchantStatus, transact: (action: number | 'restock', slot?: number) => void) {
     if (!this.run || (this.panel && this.panel !== 'merchant')) return;
-    this.open('merchant', merchantMarkup(status()).replace('</h2>', '</h2>' + this.tipsMarkup('merchant')));
+    this.open('merchant', merchantMarkup(status(), this.tipsMarkup('merchant')));
     for (const offer of this.modal.querySelectorAll<HTMLButtonElement>('[data-offer]')) {
       offer.addEventListener('click', () => {
         if (this.panel !== 'merchant') return;
@@ -1532,6 +1549,10 @@ export class View {
   compareWeapon(id: WeaponId, receive: (slot: number) => void, back?: () => void, price?: number, variant?: Variant) {
     const run = this.run;
     if (!run || (this.panel && this.panel !== 'merchant')) return;
+    if (back) {
+      const restore = back, scroll = this.scrollArea.scrollTop;
+      back = () => { restore(); this.scrollArea.scrollTop = scroll; };
+    }
     this.cancelComparison = back;
     this.open('weapon-compare', `<h2>Сравнение оружия</h2>
       <p>${price === undefined ? 'Выбери слот для найденного оружия.' : 'Цена · ' + price + ' кр. Выбери слот для замены.'} Прежнее оружие можно забрать с пола до выхода из комнаты.</p>
@@ -1555,7 +1576,7 @@ export class View {
 
   clinic(status: () => ClinicStatus, install: (implant: ClinicImplantId) => void, calibrate: () => void) {
     if (!this.run || (this.panel && this.panel !== 'clinic')) return;
-    this.open('clinic', clinicMarkup(status()).replace('</h2>', '</h2>' + this.tipsMarkup('clinic', 'calibration')));
+    this.open('clinic', clinicMarkup(status(), this.tipsMarkup('clinic', 'calibration')));
     this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
     for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-treatment]')) {
       option.addEventListener('click', () => {
@@ -1644,7 +1665,8 @@ export class View {
         </article>`;
       }).join('')}</div>
       <div class="dialog-actions shelter-footer">
-        ${button('К подготовке', 'expeditions', 'primary')}${button('Назад', 'close', 'quiet')}
+        ${this.trail.at(-1)?.panel === 'expeditions' ? button('К подготовке', 'close', 'primary') :
+          button('К подготовке', 'expeditions', 'primary') + button('Назад', 'close', 'quiet')}
       </div>`);
   }
 
@@ -1688,6 +1710,7 @@ export class View {
     }
     pages.set(notebook(),tapeTitle());
     if (!Number.isInteger(index) || index<0 || index>=pages.size) return;
+    this.diaryPage = index;
     const [note,title]=[...pages][index];
     this.open('bunk',`
       <div class="bunk-picture">
@@ -1783,21 +1806,26 @@ export class View {
       if (!this.stats.career.boardSeed) updateStats(this.stats, () => {});
       const offers = this.offers();
       this.draft.contract = offers.find(offer => offer.id === this.draft.contract?.id);
-      this.open(panel, boardMarkup(this.stats, this.draft, offers, portraits.kira).replace('</h2>', '</h2>' + this.tipsMarkup('contracts')));
+      this.open(panel, boardMarkup(this.stats, this.draft, offers, portraits.kira, this.tipsMarkup('contracts')));
     } else if (panel === 'statistics') {
       this.open(panel, careerMarkup(this.stats, timeString));
     } else if (panel === 'archive') {
       const owned = this.stats.records;
-      const entries = owned.map(id => {
+      const entries = (ids: RecordId[]) => ids.map(id => {
         const record = records[id];
         return `<article><small>${record.source}</small><h3>${record.title}</h3><p>${record.text}</p></article>`;
       }).join('');
+      const heard = owned.filter(isShiftKey);
+      const notes = owned.filter(id => !isShiftKey(id)).reverse();
       this.open(panel, `<div class="shelter-header">
         <h2>Архив Эребуса</h2><div class="shelter-balance">НАЙДЕНО <strong>${owned.length} / ${Object.keys(records).length}</strong></div>
         </div>
-        <div class="dialog-actions">${button('История', 'story')}${this.stats.endings.length ? button('Концовки', 'endings') : ''}${button('Смотреть вступление', 'opening')}${close}</div>
         ${fieldBook(this.stats)}
-        ${entries ? '<div class="record-list">' + entries + '</div>' : '<p>Здесь появятся записи, найденные в экспедициях.</p>'}`);
+        ${heard.length ? `<details class="field-notes"><summary>Вторая смена · ${heard.length} / ${Object.keys(shiftRecords).length}</summary>
+          <div class="record-list">${entries(heard.slice().reverse())}</div></details>` : ''}
+        ${notes.length ? `<details class="field-notes" open><summary>Записи из экспедиций · ${notes.length}</summary>
+          <div class="record-list">${entries(notes)}</div></details>` : !heard.length ? '<p>Здесь появятся записи, найденные в экспедициях.</p>' : ''}
+        <div class="dialog-actions">${button('История', 'story')}${this.stats.endings.length ? button('Концовки', 'endings') : ''}${button('Смотреть вступление', 'opening')}${close}</div>`);
     } else if (panel === 'story') {
       const owned = this.stats.story.discovered;
       const signal = owned.includes('signal') ? readEntryMarkup('signal') : '';
@@ -1806,8 +1834,8 @@ export class View {
         return ids.length ? [`<section class="story-chapter"><small>${biomes[biome as keyof typeof biomes].depth}</small>
           <h3>${title}</h3>${ids.map(readEntryMarkup).join('')}</section>`] : [];
       }).join('');
-      this.open(panel, `<h2>История</h2><div class="dialog-actions">${button('К архиву находок', 'archive', 'quiet')}</div>
-        <div class="story-journal">${signal}${revealed || (signal ? '' : '<p>Сообщения появятся после первого выхода на связь.</p>')}</div>`);
+      this.open(panel, `<h2>История</h2><div class="story-journal">${signal}${revealed || (signal ? '' : '<p>Сообщения появятся после первого выхода на связь.</p>')}</div>
+        <div class="dialog-actions">${button('К архиву находок', 'close', 'quiet')}</div>`);
       for (const entry of this.modal.querySelectorAll<HTMLDetailsElement>('[data-story-entry]')) {
         entry.addEventListener('toggle', () => {
           const id = entry.dataset.storyEntry;
@@ -1837,22 +1865,24 @@ export class View {
         <p>Ты начнёшь другую линию кампании с первого спуска. Судьбы людей в уже увиденном финале остаются такими, какими ты их оставил. Ядра, арсенал и архив доступны в новой линии.</p>
         <div class="dialog-actions">${button('Начать спуск', 'confirm-line', 'primary')}${close}</div>`);
     } else if (panel === 'replace-run') {
-      this.open(panel, `<h2>Начать новую экспедицию?</h2>
-        <p>Текущий забег завершится. Его оружие, импланты и ядра из сумки останутся на глубине.</p>
-        <div class="dialog-actions">${button('Прервать и начать', 'replace', 'primary')}${button('Сохранить текущую', 'close', 'quiet')}</div>`);
-      this.modal.querySelector<HTMLElement>('[data-action="close"]')?.focus({ preventScroll: true });
+      const active = this.stats.activeRun;
+      this.open(panel, `<h2>Прервать текущую экспедицию?</h2>
+        ${active ? `<div class="dialog-kicker">${biomes[active.biome ?? 'metro'].name} · ${timeString(active.elapsed)} · Ядра ×${active.cores}</div>` : ''}
+        <p>Если начать заново, вернуться в этот забег уже не получится. Оружие, импланты и ядра из сумки останутся на глубине.</p>
+        <div class="dialog-actions">${button('Отмена', 'close', 'primary')}${button('Прервать и начать заново', 'replace', 'quiet')}</div>`);
     } else if (panel === 'pause') {
       const progress = this.run && this.contractProgress(this.run);
       const condition = this.run?.expedition.plan.condition;
       const goal = this.run?.expedition.plan.mode === 'campaign' ? chapterGoals[this.run.metro.biome] : undefined;
-      this.open(panel, `<div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
+      this.open(panel, `<section class="pause-brief"><div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
         ${this.run ? errandStatus(this.stats,this.run.expedition,this.run.metro.biome) : ''}
         ${goal ? `<div class="chapter-objective"><strong>${this.lastHUD?.objective ?? 'Цель экспедиции'}</strong><p>${goal}</p></div>` : ''}
         ${progress || condition ? `<ul class="dispatch-receipt">
           ${progress ? `<li><strong>${progress.title}</strong><span>${progress.ready ? 'Готов к сдаче' : progress.text}</span></li>` : ''}
           ${condition ? `<li><strong>${conditions[condition].name}</strong><span>+${conditions[condition].bonus} ядра при завершении</span></li>` : ''}
-        </ul>` : ''}<div class="dialog-actions stack">
-        ${button(text.resume + arrow, 'close', 'primary')}${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button('Справочник дайвера', 'guidebook')}${button(text.menu, 'menu', 'quiet')}</div>`);
+        </ul>` : ''}</section><div class="pause-actions">
+        ${button(text.resume + arrow, 'close', 'primary')}${button('Карта','map')}${button('Снаряжение','inventory')}
+        ${button(text.settings, 'settings')}${button(text.controls, 'controls')}${button('Справочник дайвера', 'guidebook')}${button('Сохранить и выйти в меню', 'menu', 'quiet')}</div>`);
     } else if (panel === 'guidebook' && this.run) {
       const current = depthTip(this.run.metro.biome);
       const knownDepths = new Set([current, ...this.stats.history.map(entry => depthTip(entry.biome ?? 'metro')),
@@ -1912,7 +1942,8 @@ export class View {
         </div><small data-route-status role="status"></small><small data-map-status role="status"></small>
         <div class="map-legend"><span>■ Зачищено</span><span>□ Угроза</span><span>◇ Реле</span>
           <span>▶ Выход из текущего сектора</span><span>┄ Проход в туман</span><span>↥ Босс и шлюз</span><span>↧ Вход и эвакуация</span>
-          <span>Т Сервис</span><span>△ Торговец</span><span>+ Клиника</span><span>○ Событие</span><span>▽ Отметка</span></div>
+          <span>Т Сервис</span><span>△ Торговец</span><span>+ Клиника</span><span>○ Событие</span><span>▽ Отметка</span>
+          ${run.expedition.plan.extended ? '<span>◉ Узел связи</span>' : ''}</div>
         <details class="map-directory"><summary>Названия секторов</summary><ul>${discovered.map(room =>
           `<li><button type="button" class="btn quiet" data-room-pin="${room.id}"><b>${room.id.toString().padStart(2, '0')}</b> ${room.name}</button></li>`).join('')}</ul></details>
         <small class="seed">SEED ${run.seed}</small></div>
@@ -1928,17 +1959,31 @@ export class View {
       linkMap(this.modal, run, () => this.updateMap());
       run.lessonAction('map');
     } else if (panel === 'inventory' && this.run) {
-      this.open(panel, `<h2>Снаряжение</h2>${fieldLog(this.run)}${cyberSummary(this.run.cyber)}
-        <div class="gear-list">${this.run.gunIds.map((id, i) => {
+      const run = this.run;
+      this.open(panel, `<h2>Снаряжение</h2>
+        <nav class="preferences-tabs" aria-label="Снаряжение">
+          <button class="btn quiet" data-gear="guns" aria-pressed="true">Оружие</button>
+          <button class="btn quiet" data-gear="mods" aria-pressed="false">Импланты · ${run.implants.size}</button>
+          <button class="btn quiet" data-gear="diver" aria-pressed="false">Риф</button>
+        </nav>
+        <div class="gear-list" data-sheet="guns">${this.run.gunIds.map((id, i) => {
           const gun = weapons[id];
-          const chosen = this.lastHUD?.weapon === id;
+          const chosen = run.selectedSlot === i;
           return `<div class="starter-card ${chosen ? 'selected' : ''}">
             <button type="button" class="btn gear-label" aria-pressed="${chosen}" data-action="equip/${id}">
               ${gearIcon(id, true)}<span>${i + 1} · ${gun.name}</span></button>
             ${weaponInfo(id, this.run?.implants, this.run?.gunVariants[i])}
             <p>${gun.description}</p></div>`;
         }).join('')}</div>
-        <div class="inventory-list">${[...this.run.implants].map(id => `<div><b class="gear-label" style="color:${implants[id].color}">${gearIcon(`implant-${id}`)}${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);
+        <section data-sheet="mods" hidden>${cyberSummary(run.cyber)}
+        <div class="inventory-list">${[...this.run.implants].map(id => `<div><b class="gear-label" style="color:${implants[id].color}">${gearIcon(`implant-${id}`)}${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div></section>
+        <section data-sheet="diver" hidden>${fieldLog(run)}</section>${close}`);
+      const tabs = this.modal.querySelectorAll<HTMLButtonElement>('[data-gear]');
+      for (const tab of tabs) tab.addEventListener('click', () => {
+        tabs.forEach(option => option.setAttribute('aria-pressed', String(option === tab)));
+        this.modal.querySelectorAll<HTMLElement>('[data-sheet]').forEach(sheet => sheet.hidden = sheet.dataset.sheet !== tab.dataset.gear);
+        this.scrollArea.scrollTop = 0;
+      });
       this.run.portrait(this.modal.querySelector<HTMLCanvasElement>('.reef-model canvas')!);
     }
   }
@@ -1955,17 +2000,12 @@ export class View {
       else this.show('pause');
     }
     if (command === 'map' || command === 'inventory') {
-      if (this.panel === command) this.hidePanel();
+      if (this.panel === command) this.close();
       else if (!this.panel) this.show(command);
     }
   }
 
   private close() {
-    if (this.panel==='workshop') {
-      this.show(this.run?.trial ? 'trial-pause' : 'loadout');
-      return;
-    }
-    if (this.panel === 'guidebook') { this.show('pause'); return; }
     if (this.panel === 'weapon-compare' && this.cancelComparison) {
       const back = this.cancelComparison;
       this.cancelComparison = undefined;
@@ -1973,9 +2013,9 @@ export class View {
       back();
       return;
     }
-    if (this.panel === 'keys' || this.panel === 'pad' || this.panel === 'backup-confirm') {
+    if (this.panel === 'backup-confirm') {
       this.backup = undefined;
-      this.preferenceTab = this.panel === 'backup-confirm' ? 'files' : 'input';
+      this.preferenceTab = 'files';
       this.show('settings');
       return;
     }
@@ -1989,19 +2029,64 @@ export class View {
       if (!this.dialogueRequired) this.dialogueEnd(false);
       return;
     }
-    if (this.settingsFromPause && (this.panel === 'settings' || this.panel === 'controls')) {
-      this.settingsFromPause = false;
-      this.show('pause');
-    } else {
-      this.hidePanel();
+    if (this.trail.length) this.restoreParent();
+    else this.hidePanel();
+  }
+
+  private get scrollArea() {
+    return this.modal.querySelector<HTMLElement>(':scope > .panel-body') ?? this.modal;
+  }
+
+  private remember(focus: string) {
+    if (!this.panel) return;
+    this.trail.push({ panel: this.panel, focus, scroll: this.scrollArea.scrollTop,
+      expanded: Array.from(this.modal.querySelectorAll('details'), d => d.open) });
+  }
+
+  private navigate(target: Panel) {
+    if (target === this.panel) return;
+    const at = this.trail.findIndex(entry => entry.panel === target);
+    if (at >= 0) {
+      this.trail.length = at + 1;
+      this.restoreParent();
+      return;
     }
+    if (this.panel && this.panel !== 'result') this.remember(target);
+    this.show(target);
+  }
+
+  private restoreParent() {
+    const parent = this.trail.pop()!;
+    if (parent.panel === 'bunk') this.bunk(this.diaryPage);
+    else this.show(parent.panel);
+    this.modal.querySelectorAll('details').forEach((el,i) => el.open = parent.expanded[i] ?? el.open);
+    this.scrollArea.scrollTop = parent.scroll;
+    this.modal.querySelector<HTMLElement>('[data-action="'+parent.focus+'"]')?.focus({ preventScroll:true });
+  }
+
+  // Keep the action row outside the scrollport, even on a short landscape phone.
+  private dockActions(panel: Panel) {
+    const footer = this.modal.lastElementChild;
+    const dock: Panel[] = ['statistics','history','endings','archive','story','credits','commons','loadout',
+      'workshop','expeditions','settings','keys','pad','guidebook','inventory','merchant','evacuation','result','replace-run','backup-confirm','new-line',
+      'clinic','implants','weapon-compare','expedition-event','bunk','album','trophies','keepsakes'];
+    const enabled = dock.includes(panel) && !!footer?.matches('.dialog-actions,.event-footer,button[data-action="close"]');
+    this.modal.classList.toggle('docked', enabled);
+    if (!enabled || !footer) return;
+    const body = document.createElement('div');
+    body.className = 'panel-body';
+    while (this.modal.firstChild && this.modal.firstChild !== footer) body.append(this.modal.firstChild);
+    this.modal.prepend(body);
+    if (panel === 'settings') this.modal.prepend(body.querySelector('.settings-head')!);
+    if (panel === 'inventory') this.modal.prepend(body.querySelector('h2')!, body.querySelector('nav')!);
+    footer.classList.add('panel-footer');
   }
 
   private open(panel: Panel, markup: string, preserveScroll = this.panel === panel) {
     if (this.modal.parentElement!.hidden && document.activeElement instanceof HTMLElement) {
       this.focusBeforePanel = document.activeElement;
     }
-    const scroll = preserveScroll ? this.modal.scrollTop : 0;
+    const scroll = preserveScroll ? this.scrollArea.scrollTop : 0;
     this.modalPresses.clear();
     this.waitingKey = undefined;
     this.panel = panel;
@@ -2012,14 +2097,19 @@ export class View {
     this.modal.dataset.panel = panel;
     this.modal.classList.toggle('title-panel', !this.menu.hidden || this.atHome || !!this.run?.trial);
     this.modal.innerHTML = markup;
+    this.dockActions(panel);
     this.modal.querySelector('h2')!.id = 'dialog-title';
     this.modal.parentElement!.hidden = false;
     this.root.classList.add('panel-open');
-    this.modal.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-    this.modal.scrollTop = scroll;
+    const focus = [...this.modal.querySelectorAll<HTMLElement>('button:enabled, select:enabled, summary')]
+      .find(control => control.getClientRects().length);
+    const safe = panel === 'evacuation' || panel === 'new-line' || panel === 'replace-run' || panel === 'merchant';
+    (safe ? this.modal.querySelector<HTMLElement>('[data-action="close"]') : focus)?.focus({ preventScroll: true });
+    this.scrollArea.scrollTop = scroll;
   }
 
   private hidePanel() {
+    this.trail.length = 0;
     this.modalPresses.clear();
     this.waitingKey = undefined;
     this.cancelComparison = undefined;

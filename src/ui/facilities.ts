@@ -43,12 +43,13 @@ function merchandise(offer: MerchantOffer) {
   }
 }
 
-export function merchantMarkup(state: MerchantStatus) {
+export function merchantMarkup(state: MerchantStatus, tip: string) {
   return `
     <div class="shelter-header">
       <h2>Торговый пост</h2>
       <div class="shelter-balance">КРЕДИТЫ <strong data-wallet>${state.credits}</strong></div>
     </div>
+    ${tip}
     ${state.greeting ? `<p class="shop-memory">${state.greeting}</p>` : ''}
     <p>Оружие можно сравнить и выбрать слот перед покупкой.</p>
     <div class="starter-grid facility-stock">${state.stock.map((offer, index) => {
@@ -76,12 +77,13 @@ export function merchantMarkup(state: MerchantStatus) {
   `;
 }
 
-export function clinicMarkup(state: ClinicStatus) {
+export function clinicMarkup(state: ClinicStatus, tip: string) {
   return `
     <div class="shelter-header">
       <h2>Нелегальная клиника</h2>
       <div class="shelter-balance">МАКС. HP <strong data-max-hp>${state.maxHp}</strong></div>
     </div>
+    ${tip}
     <p>${state.installed ? 'Установлен имплант «' + implants[state.installed].name + '».' :
       'Врач выполнит одну операцию. Цена — часть максимального здоровья до конца экспедиции.'}</p>
     ${cyberSummary(state.cyber)}

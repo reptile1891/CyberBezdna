@@ -8,6 +8,8 @@ export type PreferenceTab = keyof typeof preferenceTabs;
 export function preferenceMarkup(s: Settings, tab: PreferenceTab, status: string) {
   const tabs = (Object.keys(preferenceTabs) as PreferenceTab[]).map(id => `<button class="btn quiet" type="button"
     data-action="preferences/${id}" aria-pressed="${id === tab}">${preferenceTabs[id]}</button>`).join('');
+  const compact = (Object.keys(preferenceTabs) as PreferenceTab[]).map(id =>
+    `<option value="${id}" ${tab === id ? 'selected' : ''}>${preferenceTabs[id]}</option>`).join('');
   const check = (name: string, label: string, checked: boolean) => `<label>${label}<input type="checkbox" name="${name}" ${checked ? 'checked' : ''}></label>`;
   const select = (name: string, label: string, value: string, options: [string, string][]) =>
     `<label>${label}<select name="${name}">${options.map(([id,text]) => `<option value="${id}" ${id === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>`;
@@ -48,6 +50,7 @@ export function preferenceMarkup(s: Settings, tab: PreferenceTab, status: string
         <p data-backup-status role="status">${status}</p>`;
       break;
   }
-  return `<h2>Настройки</h2><nav class="preferences-tabs" aria-label="Категории настроек">${tabs}</nav>
+  return `<header class="settings-head"><h2>Настройки</h2><nav class="preferences-tabs" aria-label="Категории настроек">${tabs}</nav>
+    <select name="settings-section" aria-label="Категория настроек">${compact}</select></header>
     <div class="settings-grid">${content}</div><button class="btn quiet" data-action="close">Назад</button>`;
 }
