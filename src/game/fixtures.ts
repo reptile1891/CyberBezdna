@@ -100,6 +100,12 @@ export class Fixtures {
     }
   }
 
+  servicePoint(room: number, point: Point) {
+    for (const at of this.mounts.values()) {
+      if (at.room === room && !this.damaged.has(at.id) && Math.hypot(point.x - at.x, point.y - at.y) < 45) return at;
+    }
+  }
+
   checkpoint() { return [...this.damaged]; }
 
   hit(point: Point, outward: number, fx: Effects, sound: (sound: Sound, point: Point) => void) {

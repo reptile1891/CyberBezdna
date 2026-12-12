@@ -1,3 +1,5 @@
+import { patrol, type Post } from './patrol';
+import type { Report } from './data/airwaves';
 import { finishPose, type Finish } from './finishes';
 import { enemyMaterial, MAX_SUMMONED_REMAINS } from './enemy-look';
 import Phaser from 'phaser';
@@ -23,7 +25,7 @@ export interface Enemy extends Target {
   elite?: boolean;
   room: Room;
   sprite: Phaser.GameObjects.Image;
-  visual: { strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; facing: number; moving: boolean; deathAt?: number; finish?: Finish; guardAt?: number; muzzleAt?: number; plateAt?: number; contactAt?: number };
+  visual: { post?: Post; strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; facing: number; moving: boolean; deathAt?: number; finish?: Finish; guardAt?: number; muzzleAt?: number; plateAt?: number; contactAt?: number };
   state: State;
   until: number;
   phase: number;
@@ -138,6 +140,8 @@ export class EnemyForce {
   private sector?: Room;
 
   constructor(private readonly scene: Phaser.Scene, private readonly metro: Metro, private readonly hooks: {
+    panel: (unit: Enemy) => Point | undefined;
+    report: (unit: Enemy, type: Report) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
     hurt: (amount: number, source: EnemyId) => void;
     pullPlayer: (dx: number, dy: number) => void;
@@ -1097,9 +1101,23 @@ export class EnemyForce {
         enemy.knockX = Math.abs(enemy.knockX) < 2 ? 0 : enemy.knockX * friction;
         enemy.knockY = Math.abs(enemy.knockY) < 2 ? 0 : enemy.knockY * friction;
       }
-      if (enemy.state === 'idle' && seen && range < (boss ? 365 : 268)) enemy.state = 'chase';
+      if (enemy.state === 'idle' && seen && range < (boss ? 365 : 268)) {
+        enemy.visual.post = undefined;
+        enemy.state = 'chase';
+        if (!boss && target === player) this.hooks.report(enemy, 'spot');
+      }
       if (enemy.state === 'recover' && time >= enemy.until) enemy.state = 'chase';
-      if (enemy.state === 'chase' && !seen && time >= (enemy.trackUntil ?? 0)) enemy.state = 'idle';
+      if (enemy.state === 'chase' && !seen && time >= (enemy.trackUntil ?? 0)) {
+        enemy.state = 'idle';
+        if (!boss && target === player && enemy.lastContact) this.hooks.report(enemy, 'lost');
+      }
+      if (enemy.state === 'idle' && def.speed && !boss && enemy.room.kind === 'combat' &&
+          inRoom(enemy.room, enemy.x, enemy.y, -.5) && !enemy.knockX && !enemy.knockY) {
+        const previous = enemy.visual.post;
+        const duty = patrol(this.metro, enemy, time, dt, playerVisible, this.bars, this.hooks.panel, this.remains);
+        if (duty === 'watch' && previous !== enemy.visual.post && enemy.room === this.sector &&
+            range < 155 && target === player) this.hooks.report(enemy, 'watch');
+      }
       if (enemy.state === 'chase') {
         enemy.angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
         const breakerHit = enemy.kind === 'breaker' && range < 120 &&
@@ -1185,7 +1203,7 @@ export class EnemyForce {
       }
       this.separate(enemy, dt);
       const travelled = Math.hypot(enemy.x - xBefore, enemy.y - yBefore);
-      enemy.visual.moving = enemy.state === 'chase' && def.speed > 0 && travelled > .07;
+      enemy.visual.moving = (enemy.state === 'chase' || enemy.state === 'idle' && !!enemy.visual.post) && def.speed > 0 && travelled > .07;
       if (enemy.visual.moving) {
         enemy.visual.stride = (enemy.visual.stride + travelled / Math.max(15, def.speed / gaitRate[enemy.kind])) % 1;
         enemy.visual.heading = Math.atan2(enemy.y - yBefore, enemy.x - xBefore);

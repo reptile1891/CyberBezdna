@@ -1,3 +1,6 @@
+import { Incidents } from './incidents';
+import { intercept, type Report } from './data/airwaves';
+import { Echo, locateEcho } from './echo';
 import { Fixtures } from './fixtures';
 import { collapse, finishFor } from './finishes';
 import { DiverTech } from './diver-tech';
@@ -168,6 +171,10 @@ export class Run extends Phaser.Scene implements RunView {
   private protectedUntil = 0;
   private diagnostic = '';
   private diagnosticAt = 0;
+  private echo?: Echo;
+  private incidents!: Incidents;
+  private nextIntercept = 0;
+  private lastReport?: Report;
   private nearby?: Loot;
   private bossDown = false;
   private lesson?: EntryGuide;
@@ -342,6 +349,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.security = !this.options.checkpoint || this.options.checkpoint.security
       ? new Security((points, duration) => {
         for (const point of points) this.fx.field(point, 0xffb629, 23, duration, true);
+        if (this.sceneReady) {
+          const caller = this.force.active.find(unit => unit.hp > 0 && unit.room === this.room);
+          if (caller) this.intercept(caller, 'backup');
+        }
         this.options.view.notice('Подкрепление приближается', 1800);
         if (this.sceneReady) this.options.audio.play('alarm');
       }, this.condition === 'hunt') : undefined;
@@ -380,6 +391,8 @@ export class Run extends Phaser.Scene implements RunView {
       }
     });
     this.force = new EnemyForce(this, this.metro, {
+      panel: unit => this.fixtures.servicePoint(unit.room.id, unit),
+      report: (unit, report) => this.intercept(unit, report),
       launch: (origin, spec) => this.projectiles.spawn(origin, spec),
       hurt: (amount, source) => this.hurt(amount, source),
       pullPlayer: (dx, dy) => {
@@ -538,7 +551,15 @@ export class Run extends Phaser.Scene implements RunView {
     }
     this.populateLoot();
     if (this.options.checkpoint) this.restore(this.options.checkpoint);
+    const { stats } = this.options.view;
+    const site = this.options.checkpoint ? this.options.checkpoint.echo :
+      !this.dive && (!stats.activeRun || !!this.options.carry) && stats.story.flags.includes('recovery-explained')
+        ? locateEcho(this.metro, stats.history[0], this.loot) : undefined;
+    this.incidents = new Incidents(this, this.metro, this.elapsed);
+    this.echo = site ? new Echo(this, structuredClone(site)) : undefined;
     audio.hearFrom(this.player);
+    this.nextIntercept = this.elapsed + 8;
+    this.lastReport = undefined;
     this.threatAudio = this.security?.level ?? 0;
     this.nextSave = this.elapsed + SAVE_INTERVAL;
     this.force.enter(this.room);
@@ -620,7 +641,7 @@ export class Run extends Phaser.Scene implements RunView {
       activeSlot: this.activeSlot === 1 ? 1 : 0, bossDown: this.bossDown, guns: this.guns.map(gun => ({ ...gun })),
       rooms: this.metro.rooms.map(({ id, cleared, discovered, relay }) => ({ id, cleared, discovered, relay })),
       lootUsed: this.loot.flatMap((item, index) => item.used ? [index] : []),
-      telemetry: structuredClone(this.telemetry),
+      telemetry: structuredClone(this.telemetry), echo: this.echo && structuredClone(this.echo.site),
       battleTraces: this.traces.checkpoint(), broken: this.fixtures.checkpoint(),
       groundGuns: this.loot.flatMap(item => item.gun ? [{ x: item.x, y: item.y, gun: { ...item.gun } }] : []),
       cacheDrops: this.loot.flatMap(item => item.kind === 'cache' && item.weapon && item.room
@@ -904,6 +925,11 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private interact() {
+    if (this.echo?.near && !this.nearby) {
+      const first = !this.echo.site.read;
+      this.options.view.readEcho(this.echo.inspect(), first);
+      return;
+    }
     if (!this.nearby) {
       const terminal = this.environmentTerminal;
       if (!terminal?.ready) return;
@@ -1327,7 +1353,11 @@ export class Run extends Phaser.Scene implements RunView {
     }
     if (!found) return;
     this.room = found;
-    if (found.kind === 'boss' && !this.bossDown) this.story('contact');
+    if (found.kind === 'boss' && !this.bossDown && !found.discovered) {
+      this.story('contact', false);
+      this.options.view.bossCall(this.metro.biome);
+      this.options.audio.encounter(this.metro.biome);
+    }
     if (found.safe) this.projectiles.clearHostile();
     if (!found.discovered) {
       found.discovered = true;
@@ -1473,6 +1503,11 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.audio.play('data-ghost');
   }
 
+  private bloodDrop() {
+    this.traces.stamp({ x: this.player.x, y: this.player.y + 4, kind: 'drop', angle: this.foot * 2.4 },
+      this.fx.light || this.options.controls.touch);
+  }
+
   private hurt(amount: number, from: Attacker, triggeredTrap = false) {
     if (this.ended || this.room.safe ||
         (!triggeredTrap && (this.elapsed < this.protectedUntil || this.elapsed < this.dashEnd))) return;
@@ -1482,6 +1517,7 @@ export class Run extends Phaser.Scene implements RunView {
       if (this.telemetry.incoming.length > 4) this.telemetry.incoming.shift();
     }
     this.hp = Math.max(0, this.hp - suffered);
+    if (suffered > 0 && this.hp < this.maxHp * .55) this.bloodDrop();
     this.hurtAt = this.elapsed;
     this.protectedUntil = this.elapsed + 0.50;
     this.fx.burst(this.player, 0xff394d, 10, 87);
@@ -1641,7 +1677,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   portrait(canvas: HTMLCanvasElement) {
-    this.rig.portrait(canvas, this.implants, this.cyber, !!this.combat.droneCount);
+    this.rig.portrait(canvas, this.implants, this.cyber, !!this.combat.droneCount, this.hp / this.maxHp);
   }
   get implants() { return this.combat.augments; }
   get cyber() { return this.combat.profile; }
@@ -1754,6 +1790,7 @@ export class Run extends Phaser.Scene implements RunView {
         const surface = tile === Tile.Grate ? 'step-grate' : metal ? 'step-metal' : this.metro.biome === 'rot' ? 'step-wet' :
           this.metro.biome === 'zero' ? 'step-fracture' : 'step';
         const soundStep = this.foot++;
+        if (this.hp < this.maxHp * .28 && soundStep % 5 === 0) this.bloodDrop();
         this.options.audio.play(surface, soundStep % 2 ? 1.058 : .96);
         if (!this.fx.light && soundStep % 2 === 0 && (surface === 'step-wet' || surface === 'step-fracture')) {
           this.fx.atmosphere(this.player, 'motes', surface === 'step-wet' ? 0xa2cc8e : 0xa4a3f1, direction + Math.PI);
@@ -1801,7 +1838,7 @@ export class Run extends Phaser.Scene implements RunView {
         .setRotation(direction);
       this.pilot.setRotation(this.aim);
     }
-    this.rig.draw(this.pilot, this.implants, this.cyber, facingOctant(this.aim), this.elapsed, !!this.combat.droneCount, this.fx);
+    this.rig.draw(this.pilot, this.implants, this.cyber, facingOctant(this.aim), this.elapsed, !!this.combat.droneCount, this.fx, this.hp / this.maxHp);
     const light = this.scenery.tintAt(this.player);
     this.pilot.setTint(hurt < 0.055 ? 0xffbdcb : light);
     this.pilotLegs.setTint(light);
@@ -1884,6 +1921,17 @@ export class Run extends Phaser.Scene implements RunView {
     }
   }
 
+  private intercept(unit: Enemy, type: Report) {
+    if (unit.room.kind !== 'combat' || this.room.kind === 'boss' || this.room.safe ||
+        this.elapsed < this.nextIntercept + (this.lastReport === type ? 22 : 0)) return;
+    if (type === 'spot' && !this.inCombatView(unit, unit.radius)) return;
+    if (type === 'watch' && (this.elapsed < this.battleUntil || this.projectiles.hasHostile)) return;
+    if (this.options.view.broadcast(intercept(this.metro.biome, unit, type), unit.kind)) {
+      this.nextIntercept = this.elapsed + (type === 'spot' ? 4 : 19);
+      this.lastReport = type;
+    }
+  }
+
   private crewCall() {
     const t = this.telemetry;
     if (this.elapsed < t.nextCall || this.ended || this.elapsed - this.hurtAt < 7) return;
@@ -1911,6 +1959,8 @@ export class Run extends Phaser.Scene implements RunView {
       DISTANCE(enemy, this.player) < 225 && canSee(this.metro, enemy, this.player));
     if (inside && !engaged && !bossFight && !this.projectiles.hasHostile && this.elapsed >= this.battleUntil) {
       this.crewCall();
+      this.incidents.quiet(this.room, this.player, this.elapsed, at => this.scenery.hasSurveyed(at),
+        line => this.options.view.broadcast(line), this.options.audio);
       this.scenery.passages.listen(this.room, this.player, this.elapsed,
         (cue, point) => this.options.audio.at(cue, point, .9, true));
     }
@@ -1963,6 +2013,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.enterRoom();
     this.force.prepare(this.player, this.elapsed);
     this.fixtures.tick(this.room, this.elapsed, this.fx, at => this.scenery.hasSurveyed(at));
+    this.incidents.tick(this.room, this.elapsed, this.fx, this.projectiles.hasHostile || this.elapsed < this.battleUntil);
     this.scenery.animateDecor(this.room, this.elapsed, this.fx.strength, this.living, this.fx.flashes);
     const exitReady = this.exitReady;
     for (const item of this.loot) {
@@ -1970,6 +2021,8 @@ export class Run extends Phaser.Scene implements RunView {
       animateLoot(item, this.elapsed, dt, DISTANCE(item, this.player), item.kind !== 'exit' || exitReady, this.metroPilot);
     }
     this.locateInteraction();
+    this.echo?.update(this.metro, this.player, this.room, this.elapsed,
+      !this.nearby && this.echo.site.roomId === this.room.id && this.room.cleared && this.quiet());
     const nearby = this.nearby;
     this.lootMarker.setVisible(!!nearby && nearby.sprite.alpha > 0.5);
     if (nearby && this.lootMarker.visible) this.lootMarker.setPosition(nearby.x, nearby.y + (nearby.gun ? nearby.sprite.displayHeight : nearby.sprite.height) * 0.42)
@@ -2066,6 +2119,7 @@ export class Run extends Phaser.Scene implements RunView {
 
   private interactionPrompt(): { label: string; ready: boolean; detail: string; terminal?: Hud['interactionTerminal'] } {
     const terminal = this.environmentTerminal;
+    if (this.echo?.near && !this.nearby) return { label: 'Прочитать биосигнал', ready: true, detail: 'Позывной «Риф» · Прошлый спуск' };
     const label = this.interactionLabel();
     const item = this.nearby;
     if (item?.gun) return { label, ready: true, detail: 'Можно обменять до выхода из комнаты. Патроны в магазине: ' + item.gun.rounds };

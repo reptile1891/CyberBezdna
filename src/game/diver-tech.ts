@@ -6,7 +6,7 @@ import type { Effects } from './fx';
 type Ink = (x: number, y: number, w: number, h: number, color: number) => void;
 
 // Same 64 px rig as the diver atlas. Coordinates are relative to the spine.
-function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, facing: number, tick: number, active: boolean) {
+function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, facing: number, tick: number, active: boolean, integrity: number) {
   const pulse = tick % 6;
   const side = facing === 0 || facing === 4;
   const back = facing >= 5;
@@ -57,6 +57,21 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
       pixel(shoulder, -6, 4, 2, 0xff9233);
     }
   }
+  if (integrity < .55) {
+    // Split shoulder plate, exposed copper and torn lining.
+    const x = side ? (facing === 0 ? -8 : 3) : -11;
+    ink(x, -8, 8, 4, 0x191528);
+    ink(x, -9, 4, 2, 0x908292);
+    ink(x + 5, -8, 3, 2, 0xb9acaf);
+    ink(x + 3, -6, 2, 4, 0xcf532d);
+    ink(x + 2, -3, 2, 5, 0x51132c);
+    if (integrity < .28) {
+      ink(-4, 1, 8, 4, 0x44112c);
+      ink(-3, 2, 4, 2, 0xb02c42);
+      ink(0, 3, 2, 5, 0x841d37);
+      ink(x + 2, -7, 2, 2, pulse === 2 ? 0xffe491 : 0xe36c3a);
+    }
+  }
 }
 
 export class DiverTech {
@@ -64,26 +79,33 @@ export class DiverTech {
   private next = 0;
   private direction = -1;
   private ventAt = 0;
+  private sparkAt = 0;
+  private damaged = false;
   constructor(private scene: Phaser.Scene) {
     this.layer = scene.add.graphics().setDepth(13.05).setScale(.5);
   }
   hide() { this.layer.setVisible(false); }
   draw(pilot: Phaser.GameObjects.Image, gear: ReadonlySet<ImplantId>, profile: CyberProfile,
-    facing: number, time: number, active: boolean, fx: Effects) {
-    if (!gear.size) return;
+    facing: number, time: number, active: boolean, fx: Effects, integrity: number) {
+    if (!gear.size && integrity >= .55 && !this.damaged) return;
     this.layer.setPosition(pilot.x, pilot.y);
     if (time < this.next && this.direction === facing) return;
     this.next = time + (fx.light ? .22 : .12);
     this.direction = facing;
+    this.damaged = integrity < .55;
     this.layer.clear();
-    paint((x, y, w, h, color) => this.layer.fillStyle(color).fillRect(x, y, w, h), gear, profile, facing, Math.floor(time * 7), active);
+    paint((x, y, w, h, color) => this.layer.fillStyle(color).fillRect(x, y, w, h), gear, profile, facing, Math.floor(time * 7), active, integrity);
+    if (this.damaged && gear.size && fx.flashes && !fx.light && time > this.sparkAt) {
+      fx.atmosphere({x: pilot.x + (facing === 4 ? 3 : -4), y: pilot.y - 3}, 'spark', 0xffbc53, -2);
+      this.sparkAt = time + (integrity < .28 ? 1.65 : 3.8);
+    }
     if (!fx.light && profile.tier === 3 && time > this.ventAt) {
       fx.atmosphere({x: pilot.x - 6, y: pilot.y - 5}, 'steam', 0xffcdaa, -2);
       this.ventAt = time + 1.15;
     }
   }
 
-  portrait(canvas: HTMLCanvasElement, gear: ReadonlySet<ImplantId>, profile: CyberProfile, active: boolean) {
+  portrait(canvas: HTMLCanvasElement, gear: ReadonlySet<ImplantId>, profile: CyberProfile, active: boolean, integrity: number) {
     const context = canvas.getContext('2d')!;
     const atlas = this.scene.textures.get('metro-pilot-diver');
     const source = atlas.getSourceImage() as HTMLImageElement;
@@ -96,7 +118,7 @@ export class DiverTech {
       paint((x, y, w, h, color) => {
         context.fillStyle = '#' + color.toString(16).padStart(6, '0');
         context.fillRect(i * 64 + x + 32, y + 32, w, h);
-      }, gear, profile, 2, i, active);
+      }, gear, profile, 2, i, active, integrity);
     }
   }
 }

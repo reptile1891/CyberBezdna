@@ -1,5 +1,5 @@
 import { validFinish } from './finishes';
-import { validTelemetry, type Telemetry } from './telemetry';
+import { hazards, validTelemetry, type Attacker, type Telemetry } from './telemetry';
 import { TRACE_LIMIT, type BattleTrace } from './battle-traces';
 import { isCondition, isContractOffer, readExpedition } from './expedition';
 import type { ExpeditionProgress } from './expedition';
@@ -32,7 +32,10 @@ import { stationVariants } from './data/metro-station';
 import type { StationPlacement } from './data/metro-station';
 
 export type RunOutcome = 'victory' | 'evacuation' | 'death';
+export interface DeathSignal { gun: WeaponId; from: Attacker; loss: number; elapsed: number; cores: number }
+export interface EchoSite extends Point { signal: DeathSignal; roomId: number; read: boolean }
 export type RunRecord = {
+  signal?: DeathSignal;
   id: string;
   seed: number;
   biome?: BiomeId;
@@ -83,6 +86,7 @@ export interface RunCheckpoint {
   rooms: Pick<Room, 'id' | 'cleared' | 'discovered' | 'relay'>[];
   lootUsed: number[];
   telemetry?: Telemetry;
+  echo?: EchoSite;
   broken?: number[];
   battleTraces?: BattleTrace[];
   groundGuns?: (Point & { gun: Gun })[];
@@ -117,6 +121,11 @@ function asObject<T>(value: unknown) {
 function position(value: unknown) {
   const p = asObject<Point>(value);
   return !!p && finite(p.x) && finite(p.y) && p.x >= 0 && p.x < MAP_W * TILE && p.y >= 0 && p.y < MAP_H * TILE;
+}
+
+function isSignal(signal: DeathSignal) {
+  return !!signal && inCatalog(signal.gun, weapons) && (inCatalog(signal.from, enemies) || inCatalog(signal.from, hazards)) &&
+    finite(signal.loss) && signal.loss > 0 && finite(signal.elapsed) && signal.elapsed >= 0 && natural(signal.cores);
 }
 
 function isGun(value: unknown) {
@@ -289,11 +298,13 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
     const item = asObject<{ gun: Gun }>(value);
     return position(value) && isGun(item?.gun);
   })) return null;
+  if (c.echo !== undefined && (!c.echo || !position(c.echo) || !roomId(c.echo.roomId) ||
+      typeof c.echo.read !== 'boolean' || !isSignal(c.echo.signal))) return null;
   if (c.telemetry !== undefined && !validTelemetry(c.telemetry)) return null;
   if (c.broken !== undefined && !list(c.broken, 128, natural)) return null;
   if (c.battleTraces !== undefined && !list(c.battleTraces, TRACE_LIMIT, value => {
     const mark = asObject<BattleTrace>(value);
-    return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell'].some(kind => kind === mark?.kind);
+    return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell', 'drop'].some(kind => kind === mark?.kind);
   })) return null;
   if (c.cacheDrops !== undefined && !list(c.cacheDrops, 16, item => {
     const drop = asObject<NonNullable<RunCheckpoint['cacheDrops']>[number]>(item);
@@ -365,7 +376,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
 
 export function isRunRecord(value: unknown): value is RunRecord {
   const r = asObject<RunRecord>(value);
-  return !!r && id(r.id) && seed(r.seed) && finite(r.elapsed) && r.elapsed >= 0 &&
+  return !!r && (r.signal === undefined || isSignal(r.signal)) && id(r.id) && seed(r.seed) && finite(r.elapsed) && r.elapsed >= 0 &&
     (r.biome === undefined || isBiome(r.biome)) &&
     (r.finale === undefined || r.biome === 'zero' && r.outcome === 'victory' && inCatalog(r.finale, finales)) &&
     (r.mode === undefined || r.mode === 'campaign' || r.mode === 'dive') &&

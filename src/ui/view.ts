@@ -1,4 +1,6 @@
-import { fieldLog, postmortem } from './field-log';
+import { shelterWall } from './shelter-wall';
+import { bossTitles } from '../game/data/airwaves';
+import { attackerName, fieldLog, postmortem } from './field-log';
 import type { Telemetry } from '../game/telemetry';
 import { lessonLength } from '../game/entry-guide';
 import type { LessonAction } from '../game/entry-guide';
@@ -27,11 +29,11 @@ import type { EndingId } from '../game/data/finales';
 import { FinaleScene } from './finale';
 import { showEpilogue, coreArt } from './epilogues';
 import { defaultLanguage } from './sign-text';
-import { biomes } from '../game/biomes';
+import { biomes, type BiomeId } from '../game/biomes';
 import type { Mix } from '../game/audio';
 import { version } from '../../package.json';
 import { consumables, enemies, implants, isUnlockableStarter, starterCosts, supplies, weapons } from '../game/catalog';
-import type { ClinicImplantId, ImplantId, Pouch, Starter, SupplyService, WeaponId } from '../game/catalog';
+import type { EnemyId, ClinicImplantId, ImplantId, Pouch, Starter, SupplyService, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
 import { BACKUP_LIMIT, HISTORY_LIMIT, loadSettings, loadStats, makeBackup, parseBackup, replaceBackup, saveSettings, selectStarter, storageEvents, storageMessage, updateStats } from './storage';
 import type { Backup } from './storage';
@@ -43,7 +45,7 @@ import type { InputAction } from '../game/input-settings';
 import { drawMap, linkMap, mapExits } from './map';
 import { text } from './ru';
 import type { Metro, Point } from '../game/world';
-import type { RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
+import type { DeathSignal, RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
 import type { Facility } from '../game/facilities';
 import { clinicMarkup, merchantMarkup } from './facilities';
 import { eventOptions } from './event-options';
@@ -62,7 +64,7 @@ export interface Hud {
   objective: string; interaction: string; interactionDetail: string; interactionReady: boolean; interactionTerminal?: 'service' | 'relay' | 'control'; terminalTimer: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
-export type Panel = 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   readonly textures: Phaser.Textures.TextureManager;
@@ -810,7 +812,32 @@ export class View {
     return first;
   }
 
+  readEcho(signal: DeathSignal, first: boolean) {
+    const gun = weapons[signal.gun];
+    this.open('echo', `<div class="dialog-kicker">БИОСИГНАЛ · ПРЕДЫДУЩИЙ СПУСК</div>
+      <h2>Здесь остался Риф</h2>
+      <div class="last-signal"><strong>Конец записи · ${timeString(signal.elapsed)}</strong>
+        <div>${attackerName(signal.from)} · −${Math.ceil(signal.loss)} HP · Пульс потерян</div>
+        <div class="gear-label">${gearIcon(signal.gun, true)} ${gun.name} · повреждено</div>
+        <small>Потеряно ядер · ${signal.cores} · Снаряжение непригодно</small></div>
+      <p>На внутренней стороне перчатки три стежка синей ниткой. Я сам её зашивал. Помню, как у Марка сломалась иголка.</p>
+      <div class="dialog-actions">${button('Отключить запись', 'close', 'primary')}</div>`);
+    if (first) this.radio.afterSilence(['Вера', this.stats.story.read.includes('data.victory')
+      ? 'Риф, я знала про тот первый спуск. И всё равно не подготовилась к тому, что ты увидишь себя. Отойди, пожалуйста.'
+      : 'Это запись с прошлого спуска, Риф. Отойди от него, пожалуйста. Я побуду с тобой на линии.']);
+  }
+
   relayStory(id: StoryId) { this.radio.push(storyBeats[id].radio); }
+  bossCall(biome: BiomeId) {
+    this.clearTip();
+    this.radio.boss(storyBeats[`${biome}.contact`].radio, bossTitles[biome]);
+  }
+
+  broadcast(line: StoryLine, enemy?: EnemyId) {
+    if (this.panel || !this.fields.guide.hidden || !this.fields['mechanic-tip'].hidden || !this.fields.boss.hidden) return false;
+    return this.radio.broadcast(line, enemy);
+  }
+
   crewCall(name: string, text: string) {
     if (this.panel || !this.fields.notice.hidden || !this.fields.guide.hidden || !this.fields['mechanic-tip'].hidden || this.radio.busy) return false;
     this.radio.push([name, text]);
@@ -1000,7 +1027,10 @@ export class View {
         if (!latest.endings.includes(finale)) latest.endings.push(finale);
         latest.nextLine = true;
       }
+      const fatal = run.telemetry.incoming.at(-1);
       const record: RunRecord = {
+        signal: outcome === 'death' && fatal && plan.mode === 'campaign'
+          ? { gun: run.gunIds[run.selectedSlot], from: fatal.from, loss: fatal.loss, elapsed: run.elapsed, cores: run.cores } : undefined,
         id: run.expeditionId, seed: run.seed, biome: run.metro.biome, elapsed: run.elapsed, kills: run.kills, secured,
         outcome, finishedAt: Date.now(), finale, mode: plan.mode, condition: plan.condition,
         contract: status && { offer: status.offer, done: contracted }
@@ -1391,6 +1421,7 @@ export class View {
       <div class="dispatch-shelter"><div><strong>Доска контрактов</strong><small>Контракты и маршруты на глубину</small></div>
         <div class="shelter-route-actions">${button('К подготовке', 'expeditions', 'primary')}
         ${hasEnding(this.stats) ? button('Глубинные вылазки', 'dives') : ''}</div></div>
+      ${shelterWall(this.stats)}
       <details class="shelter-loadout" ${expandLoadout ? 'open' : ''}><summary>Стартовое снаряжение</summary>
       <p>Выбери оружие для следующего спуска. «Осколок» входит в каждый комплект.</p>
       <div class="starter-grid">${choices.map(id => {

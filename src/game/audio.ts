@@ -1,3 +1,5 @@
+import encounters from '../audio/encounters.mp3';
+import type { BiomeId } from './biomes';
 import cues from '../audio/cues.json';
 import effectsUrl from '../audio/effects.mp3';
 import menu from '../../docs/music/audio-engine/main-menu.mp3';
@@ -68,6 +70,7 @@ export class Audio {
   private readonly music: Layer = { wanted: 'menu' };
   private readonly ambience: Layer = { wanted: 'title-station' };
   private bank?: AudioBuffer;
+  private entrances?: AudioBuffer;
   private readonly cached = new Map<Track, AudioBuffer>();
   private readonly loading = new Map<Track, Promise<AudioBuffer | undefined>>();
   private readonly voices = new Map<AudioBufferSourceNode, number>();
@@ -96,6 +99,7 @@ export class Audio {
       this.buses = { music: ctx.createGain(), ambience: ctx.createGain(), sfx: ctx.createGain() };
       for (const bus of Object.values(this.buses)) bus.connect(compressor);
       this.applyMix(0);
+      void this.decode(encounters).then(buffer => { this.entrances = buffer; });
       void this.decode(effectsUrl).then(buffer => { this.bank = buffer; });
     }
     const ctx = this.context;
@@ -171,6 +175,27 @@ export class Audio {
     const loss = 1 - distance / reach;
     const volume = (distant ? .52 : 1) * loss * loss;
     this.cue(sound, rate, distant ? 'ambience' : 'sfx', volume, Math.max(-.84, Math.min(.84, dx / (aimedReport ? 110 : 175))));
+  }
+
+  encounter(biome: BiomeId) {
+    const ctx = this.context;
+    if (!ctx || !this.entrances || !this.buses || !this.mix.music || this.hidden || this.cinematic || ctx.state !== 'running') return;
+    const slot = { metro: 0, slums: 1, iron: 2, rot: 3, data: 4, zero: 5 }[biome];
+    const cue = ctx.createBufferSource();
+    cue.buffer = this.entrances;
+    cue.connect(this.buses.music);
+    this.accentVoice?.stop();
+    this.accentVoice?.disconnect();
+    this.stopLayer(this.music);
+    this.accentVoice = cue;
+    cue.onended = () => {
+      cue.disconnect();
+      if (this.accentVoice === cue) {
+        this.accentVoice = undefined;
+        this.sync();
+      }
+    };
+    cue.start(ctx.currentTime, slot * 2.4, 2.37);
   }
 
   score(sound: Extract<Sound, `score-${string}`>) {

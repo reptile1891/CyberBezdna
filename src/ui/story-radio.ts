@@ -11,6 +11,7 @@ const intercepts = new Map<string, EnemyId>([
 
 export class StoryRadio {
   private remaining = 0;
+  private incidental = false;
   private readonly queue: StoryLine[] = [];
 
   constructor(private readonly ribbon: HTMLElement, private readonly portraits: Record<CrewId, string>,
@@ -18,12 +19,40 @@ export class StoryRadio {
 
   get busy() { return !!this.queue.length || !this.ribbon.hidden; }
 
-  push(line: StoryLine) { this.queue.push(line); }
+  afterSilence(line: StoryLine) {
+    if (this.incidental) this.clear();
+    this.remaining = Math.max(this.remaining, 2.2);
+    this.queue.push(line);
+  }
+
+  push(line: StoryLine) {
+    if (this.incidental) this.remaining = 0;
+    this.queue.push(line);
+  }
+
+  broadcast(line: StoryLine, enemy?: EnemyId) {
+    if (this.busy) return false;
+    this.incidental = true;
+    this.ribbon.hidden = false;
+    this.display(this.ribbon, line, enemy);
+    this.remaining = Math.max(2.5, 1 + line[1].length * .046);
+    return true;
+  }
+
+  boss(line: StoryLine, title: string) {
+    this.incidental = false;
+    this.ribbon.hidden = false;
+    this.display(this.ribbon, line);
+    this.ribbon.classList.add('boss-call');
+    this.ribbon.querySelector('small')!.textContent = title;
+    this.remaining = 4.7;
+  }
 
   // The airlock keeps the last transmission on screen until the player chooses a route.
-  display(card: HTMLElement, [speaker, text]: StoryLine) {
+  display(card: HTMLElement, [speaker, text]: StoryLine, unit?: EnemyId) {
+    card.classList.remove('boss-call');
     const crew = crewForSpeaker(speaker);
-    const enemy = intercepts.get(speaker);
+    const enemy = unit ?? intercepts.get(speaker);
     const reef = speaker === 'Риф';
     card.dataset.voice = crew ?? (enemy ? 'enemy' : reef ? 'reef' : 'unknown');
     card.innerHTML = `
@@ -65,6 +94,7 @@ export class StoryRadio {
     if (!this.queue.length && this.ribbon.hidden) return;
     this.remaining -= dt;
     if (this.remaining > 0) return;
+    this.incidental = false;
     const line = this.queue.shift();
     this.ribbon.hidden = !line;
     if (line) {
@@ -75,6 +105,7 @@ export class StoryRadio {
 
   clear() {
     this.remaining = 0;
+    this.incidental = false;
     this.queue.length = 0;
     this.ribbon.hidden = true;
   }

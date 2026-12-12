@@ -60,7 +60,7 @@ function vera(from: Attacker) {
   }
 }
 
-function name(id: Attacker) {
+export function attackerName(id: Attacker) {
   return Object.hasOwn(enemies, id) ? enemies[id as EnemyId].name : hazards[id as keyof typeof hazards];
 }
 
@@ -74,10 +74,10 @@ export function postmortem(run: RunView, records: string[]) {
   const gun = leader(guns), implant = leader(modules);
   const hits = incoming.map(h => {
     const age = Math.max(0, Math.round(run.elapsed - h.time));
-    return `${name(h.from)} −${Math.ceil(h.loss)} HP${age ? ' (' + age + ' с назад)' : ''}`;
+    return `${attackerName(h.from)} −${Math.ceil(h.loss)} HP${age ? ' (' + age + ' с назад)' : ''}`;
   }).join(' → ');
   return `<section class="last-signal">
-    ${last ? `<strong>Последний удар · ${name(last.from)}</strong>
+    ${last ? `<strong>Последний удар · ${attackerName(last.from)}</strong>
       <div>${hits}</div><p>Вера: «${vera(last.from)}»</p>` : ''}
     ${gun ? `<div>Больше всего прямого урона · <b>${weapons[gun].name} / ${Math.round(guns[gun]!)}</b></div>` : ''}
     ${implant ? `<div>Самый результативный имплант · <b>${implants[implant].name} / ${Math.round(modules[implant]!)}</b>
