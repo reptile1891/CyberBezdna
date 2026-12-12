@@ -1,6 +1,10 @@
 import type { WeaponId } from './catalog';
 
 export const shotArt = {
+  verdict: { flash: 'flash-cross', scale: 1.2, recoil: 5, kick: .003, sparks: 6, color: 0xffc15a },
+  lullaby: { flash: 'flash-pulse', scale: .84, recoil: 2, kick: .001, sparks: 3, color: 0xb5ffef },
+  mincer:  { flash: 'flash-cone', scale: 1.3, recoil: 6, kick: .004, sparks: 7, color: 0xff5680 },
+  fault:   { flash: 'flash-plasma', scale: .76, recoil: 3, kick: .001, sparks: 2, color: 0xc683ff },
   shard:    { flash: 'flash-cross',  scale: 0.75, recoil: 2, kick: 0.0010, sparks: 4, color: 0xc3f9ff },
   grave:    { flash: 'flash-cone',   scale: 1.05, recoil: 5, kick: 0.0040, sparks: 8, color: 0xffc183 },
   nerve:    { flash: 'flash-cross',  scale: 0.54, recoil: 1.3, kick: 0.0007, sparks: 3, color: 0xd1ffe5 },

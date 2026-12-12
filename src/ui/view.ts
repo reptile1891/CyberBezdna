@@ -64,6 +64,15 @@ export interface Hud {
   objective: string; interaction: string; interactionDetail: string; interactionReady: boolean; interactionTerminal?: 'service' | 'relay' | 'control'; terminalTimer: string; boss: number; bossPhase: number; bossAttack: string; threat: number; threatLevel: number; debug: string;
 }
 
+export interface FieldChoice {
+  label: string;
+  detail: string;
+  disabled?: boolean;
+  gun?: WeaponId;
+  implant?: ImplantId;
+  action: () => void;
+}
+
 export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
@@ -1080,19 +1089,45 @@ export class View {
     this.modal.querySelector('[data-evacuate]')!.addEventListener('click', () => choose(evacuate), { once: true });
   }
 
-  confirmEvacuation(evacuate: () => void) {
+  encounter(title: string, context: string, story: string, choices: FieldChoice[]) {
+    const run = this.run;
+    if (!run || this.panel) return;
+    this.open('expedition-event', `
+      <div class="dialog-kicker">${context}</div><h2>${title}</h2><p class="event-prompt">${story}</p>
+      <div class="event-options">${choices.map(({ label, detail, gun, implant, disabled }, i) => `
+        <button type="button" class="btn event-choice" data-field="${i}" ${disabled ? 'disabled' : ''}>
+          <strong class="event-action">${gun ? gearIcon(gun, true) : implant ? gearIcon(`implant-${implant}`, true) : ''} ${label}</strong>
+          <span>${detail}</span>
+          ${implant && !disabled ? loadPreview(run.cyber, run.implantPreview(implant)) : ''}
+        </button>`).join('')}</div>
+      <div class="event-footer">${button('Уйти', 'close', 'quiet')}</div>`, false);
+    for (const option of this.modal.querySelectorAll<HTMLButtonElement>('[data-field]')) {
+      option.addEventListener('click', () => {
+        if (this.panel !== 'expedition-event' || option.disabled || !this.modal.contains(option)) return;
+        this.hidePanel();
+        choices[Number(option.dataset.field)].action();
+      }, { once: true });
+    }
+  }
+
+  confirmEvacuation(evacuate: () => void, underFire = false) {
     if (!this.run || this.panel) return;
     this.open('evacuation', `
       <div class="dialog-kicker">ВХОДНОЙ ШЛЮЗ</div>
       <h2>Завершить экспедицию?</h2>${this.tipsMarkup('evac')}
       <p>Ты вернёшься живым через входной шлюз. Полевой комплект сдаётся при выходе.</p>
+      ${underFire ? '<p class="event-risk">Тревога · шлюзу нужно 12 секунд. Отходи от красных меток в пределах сектора, затем вернись к шлюзу. Попадание наносит 12 урона. Снизь угрозу ниже 53 для тихого выхода.</p>' : ''}
       ${this.evacuationReward(this.run)}
       <div class="dialog-actions">
-        <button class="btn primary" data-evacuate>Эвакуироваться${arrow}</button>
+        <button class="btn primary" data-evacuate>${underFire ? 'Вызвать транспорт' : 'Эвакуироваться'}${arrow}</button>
         ${button('Продолжить забег', 'close', 'quiet')}
       </div>
     `);
-    this.modal.querySelector('[data-evacuate]')!.addEventListener('click', evacuate, { once: true });
+    this.modal.querySelector('[data-evacuate]')!.addEventListener('click', () => {
+      if (this.panel !== 'evacuation') return;
+      this.hidePanel();
+      evacuate();
+    }, { once: true });
   }
 
   resultScreen(outcome: RunOutcome, beforeReveal?: (reveal: () => void) => void, finale?: EndingId) {

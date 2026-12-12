@@ -1,0 +1,391 @@
+import type Phaser from 'phaser';
+import type { Run } from './run';
+import type { View } from '../ui/view';
+import type { Audio } from './audio';
+import type { Effects } from './fx';
+import type { Enemy, EnemyForce } from './enemies';
+import type { Projectiles } from './combat';
+import type { Point, Room } from './world';
+import { inRoom } from './world';
+import { animate } from './animation';
+import { facingOctant } from './enemy-art';
+import { blocked, canSee, move } from './motion';
+import { divers, enclaves, hunters } from './data/outcasts';
+import { factions, FieldDeals, type Services } from './field-deals';
+import { gap, type Guest, type Outing, type Site } from './outings';
+
+interface Hooks extends Services {
+  view: View; audio: Audio; fx: Effects; force: EnemyForce; shots: Projectiles;
+  seen: (p: Point) => boolean;
+  hit: () => void;
+  evacuate: () => void;
+}
+
+type Image = Phaser.GameObjects.Image;
+const amber = 0xffc460;
+const mint = 0x62ffcf;
+
+export class Encounters {
+  readonly deals: FieldDeals;
+  private body?: Image;
+  private legs?: Image;
+  private gun?: Image;
+  private mark: Phaser.GameObjects.Graphics;
+  private decor: Phaser.GameObjects.Graphics;
+  private tag?: Phaser.GameObjects.Text;
+  private hunterTag: Phaser.GameObjects.Text;
+  private props: { image: Image; site: Site; label: string; done: () => boolean; action: () => void }[] = [];
+  private cautioned = false;
+  private aim = 0;
+  private stride = 0;
+  private lastShot = -2;
+  private hitUntil = 0;
+  private room: Room;
+  private nextWave = 0;
+  private nextAlarm = 0;
+
+
+  constructor(private r: Run, readonly state: Outing, private h: Hooks) {
+    this.deals = new FieldDeals(r, h.view, state, h);
+    this.room = r.metro.entry;
+    this.mark = r.add.graphics().setDepth(14);
+    this.decor = r.add.graphics().setDepth(5.8);
+    const label = (name: string, color: string) => r.add.text(0,0,name, {
+      fontFamily:'monospace', fontSize:'15px', fontStyle:'bold', color, stroke:'#090a19',strokeThickness:3
+    }).setScale(.5).setOrigin(.5,1).setDepth(15).setVisible(false);
+    const { guest, cache, post } = state;
+    if (guest) {
+      const who = divers[guest.index];
+      this.body = r.add.image(0,0,'metro-pilot-diver','diver-body-0-idle/0').setScale(.5).setDepth(10).setVisible(false);
+      this.legs = r.add.image(0,0,'metro-pilot-diver','diver-legs-0-idle/0').setScale(.5).setDepth(9).setTint(who.tint).setVisible(false);
+      this.gun = r.add.image(0,0,'gear',who.gun).setScale(.42).setDepth(11).setVisible(false);
+      this.tag = label(who.name, '#aaffdc');
+    }
+    this.hunterTag = label(hunters[state.hunter].name, '#ffb58a');
+    if (cache) {
+      const place = enclaves[cache.index];
+      r.metro.secret.name = place.name;
+      this.prop(cache, place.art, place.name, () => cache.done, () => this.deals.cache());
+    }
+    if (post) this.prop(post, 'post', 'Перевалочный пост', () => false, () => this.deals.post());
+    if (state.trophy) this.pack(state.trophy);
+  }
+
+  private prop(site: Site, art: string, label: string, done: () => boolean, action: () => void) {
+    const image = this.r.add.image(site.x, site.y, 'gear', 'hide-' + art)
+      .setScale(blocked(this.r.metro,site.x,site.y,16) ? .65 : .88).setDepth(6).setVisible(false);
+    this.props.push({ image, site, label, done, action });
+  }
+  private pack(trophy: Site) {
+    this.prop(trophy, 'pack', 'Трофей · ' + hunters[this.state.hunter].name, () => !!this.state.trophy?.done, () => this.deals.trophy());
+  }
+
+  nearby() {
+    const g = this.state.guest;
+    const reachable = (p: Point) => gap(this.r.player, p) < 30 && canSee(this.r.metro, this.r.player, p);
+    if (g && (g.state === 'waiting' || g.state === 'down') && this.body?.visible && reachable(g)) {
+      return { distance: gap(g,this.r.player), label: g.robbed ? 'Вернуть ' + g.robbed + ' кр.' : divers[g.index].name, ready:true,
+        detail: g.state === 'down' ? 'Проверить снаряжение' : 'Другой дайвер · поговорить', action: () => this.deals.guest(g) };
+    }
+    for (const prop of this.props) {
+      if (prop.image.visible && !prop.done() && reachable(prop.site))
+        return { distance:gap(prop.site,this.r.player), label:prop.label, ready:true, detail:'Осмотреть', action:prop.action };
+    }
+  }
+
+  get target() {
+    const g = this.state.guest;
+    return g && g.hp > 0 && this.body?.visible && !this.room.safe && (g.state === 'ally' || g.state === 'waiting') ? g : undefined;
+  }
+  wound(amount: number) {
+    const g = this.target;
+    if (!g || this.hitUntil > this.r.elapsed) return;
+    this.hitUntil = this.r.elapsed + .35;
+    g.hp = Math.max(0, g.hp - amount);
+    this.h.fx.burst(g, divers[g.index].tint, 4, 48);
+    if (!g.hp) {
+      g.state = 'down';
+      this.h.view.notice(divers[g.index].name + ' · Пульса нет. Проверь снаряжение.');
+      this.h.audio.at('hit-flesh', g);
+    }
+  }
+
+  private walk(g: Guest, dt: number) {
+    const { player, metro } = this.r;
+    const ally = g.state === 'ally';
+    const fleeing = !!g.robbed && g.state === 'waiting';
+    if (!ally && !fleeing) return;
+    let goal: Point = player;
+    if (ally) {
+      if (canSee(metro, g, player)) {
+        if (gap(player, g) < 36) return;
+      } else {
+        goal = this.h.force.followPlayer(g, player, this.r.elapsed) ?? player;
+      }
+    }
+    let a = Math.atan2(goal.y - g.y, goal.x - g.x) + (fleeing ? Math.PI : 0);
+    const before = { x:g.x, y:g.y };
+    const step = Math.min(gap(goal,g), dt * (fleeing ? 70 : 124));
+    move(metro, g, Math.cos(a)*step, Math.sin(a)*step, 6);
+    if (gap(before,g) < .01 && ally) {
+      const turn = this.h.force.followPlayer(g, player, this.r.elapsed);
+      if (turn) {
+        a = Math.atan2(turn.y - g.y, turn.x - g.x);
+        move(metro, g, Math.cos(a)*step, Math.sin(a)*step, 6);
+      }
+    }
+    if (gap(before,g) < .01) return;
+    if (inRoom(this.room, g.x, g.y)) g.roomId = this.room.id;
+    this.stride += gap(before,g) / 42;
+    return a;
+  }
+
+  private diver(g: Guest, dt: number) {
+    const { elapsed, player, metro } = this.r;
+    const who = divers[g.index];
+    const down = g.state === 'down';
+    const moving = this.walk(g, dt);
+    const seen = this.h.seen(g);
+    this.body!.setVisible(seen);
+    this.tag!.setVisible(seen && g.state !== 'gone');
+    this.legs!.setVisible(seen && !down && g.state !== 'gone');
+    this.gun!.setVisible(seen && g.state !== 'gone');
+    if (g.state === 'gone') {
+      this.body!.setVisible(seen && g.hp === 0);
+      if (!g.hp) this.body!.setFrame('diver-down/6').setPosition(g.x,g.y).setDepth(5);
+      return;
+    }
+    if (g.escape && elapsed > g.escape && !down) {
+      g.state = 'gone';
+      this.h.view.notice('Сыч скрылся с добычей');
+      return;
+    }
+    if (!seen) return;
+    this.body!.setPosition(g.x,g.y).setTint(this.hitUntil > elapsed ? 0xff7685 : who.tint);
+    this.tag!.setPosition(g.x,g.y-18);
+    if (down) {
+      this.body!.setFrame('diver-down/6').setDepth(5);
+      this.gun!.setPosition(g.x+7,g.y+5).setAngle(22);
+      this.beacon(g, amber);
+      return;
+    }
+    if (!this.cautioned && g.index === 2 && !g.met && !g.robbed && gap(player,g) < 108) {
+      this.cautioned = true;
+      this.h.view.notice('Сыч тянется к кошельку. Заговори с ним с расстояния.');
+    }
+    if (g.index === 2 && !g.met && !g.robbed && this.r.credits && gap(player,g) < 16 && canSee(metro,g,player)) {
+      g.robbed = Math.min(15, this.r.credits);
+      this.r.credits -= g.robbed;
+      g.escape = elapsed + 6;
+      this.h.view.notice('Сыч стащил ' + g.robbed + ' кр. · Догони и взаимодействуй!');
+      this.h.audio.play('threat');
+    }
+    const target = !g.robbed && !this.room.safe && this.h.force.active.find(e =>
+      e.hp > 0 && (e.room.kind === 'combat' || g.state === 'ally' && this.room.kind === 'boss') && gap(g,e) < 159 && canSee(metro,g,e));
+    const look = target || player;
+    this.aim = Math.atan2(look.y - g.y, look.x - g.x);
+    if (target && elapsed >= g.ready) {
+      const period = [.96,1.15,.42,.8][g.index];
+      g.ready = elapsed + period; this.lastShot = elapsed;
+      for (const offset of g.index === 1 ? [-.16,0,.16] : [0]) this.h.shots.spawn(g, {
+        angle:this.aim+offset, range:170, speed:340, damage:[17,8,7,12][g.index], tint:who.tint,
+        pierce:Number(g.index === 0), bounce:Number(g.index === 3), secondary:'support'
+      });
+      this.h.audio.at(`gun-${who.gun}`, g, 1.12);
+    }
+    const legs = moving === undefined ? 'idle' : 'run';
+    const firing = elapsed - this.lastShot < .13;
+    animate(this.legs!.setPosition(g.x,g.y), 'diver-legs-' + facingOctant(moving ?? this.aim) + '-' + legs,
+      moving === undefined ? elapsed : this.stride, true, true);
+    animate(this.body!, 'diver-body-' + facingOctant(this.aim) + '-' + (firing ? 'shoot' : legs),
+      firing ? (elapsed - this.lastShot)/.13 : elapsed, !firing, true);
+    const reach = firing ? 8 : 10;
+    this.gun!.setPosition(g.x+Math.cos(this.aim)*reach,g.y+Math.sin(this.aim)*reach)
+      .setRotation(this.aim).setFlipY(Math.cos(this.aim)<0);
+    this.mark.fillStyle(0x12112a).fillRect(g.x-9,g.y-17,18,2)
+      .fillStyle(g.robbed ? amber : mint).fillRect(g.x-9,g.y-17,18*g.hp/72,2);
+    const x = Math.round(g.x), y = Math.round(g.y) - 4;
+    this.mark.fillStyle(who.tint);
+    if (g.index === 0) this.mark.fillRect(x-2,y,5,1).fillRect(x,y-2,1,5);
+    if (g.index === 1) this.mark.fillRect(x-5,y-2,3,2).fillRect(x+3,y-2,3,2);
+    if (g.index === 2) this.mark.fillTriangle(x-3,y,x+3,y,x-1,y+5);
+    if (g.index === 3) this.mark.fillRect(x-4,y-2,8,1).fillRect(x+3,y-5,1,4);
+    if (g.state === 'waiting') this.beacon(g, g.robbed ? amber : mint, 32);
+  }
+
+  private details(place: Site) {
+    const { x, y } = place;
+    const cache = this.state.cache;
+    const art = cache === place ? enclaves[cache.index].art : 'post';
+    const ink = this.decor;
+    const light = art === 'flat' || art === 'bunk' ? amber : art === 'arcade' ? 0xff63aa : mint;
+    const phase = this.r.elapsed * 3;
+    ink.fillStyle(0x08091b,.77).fillEllipse(x,y+7,35,8,12)
+      .fillStyle(light, .09 + .035*Math.sin(phase)).fillEllipse(x,y+6,42,19,12);
+    if (art === 'flat') {
+      // A faded rug under the family sofa.
+      ink.fillStyle(0x632f47).fillRect(x-15,y,29,15).lineStyle(1,0xc17a5b).strokeRect(x-13,y+1,25,12);
+      for (let i=0; i<6; i++) ink.fillStyle(0xe0b494).fillRect(x-10+i*4,y+14,2,2);
+    } else if (art === 'radio' || art === 'arcade') {
+      for (let i=0; i<7; i++) {
+        const height = 3 + Math.round(2*Math.sin(phase*2+i));
+        ink.fillStyle(i%2 ? light : 0x9b86ff,.72).fillRect(x-10+i*3,y+14-height,2,height);
+      }
+    } else if (art === 'platform') {
+      for (let i=-3; i<=3; i++) ink.fillStyle(amber,.75).fillRect(x+5*i,y+11,3,2);
+    } else if (art === 'morgue') {
+      ink.lineStyle(1,mint).strokePoints([{x:x-12,y:y+12},{x:x-4,y:y+12},{x:x-1,y:y+10},
+        {x:x+2,y:y+14},{x:x+4,y:y+12},{x:x+11,y:y+12}]);
+    } else if (art === 'bunk') {
+      ink.fillStyle(amber,.2).fillCircle(x+13,y+1,7+Math.sin(phase));
+    }
+  }
+
+  private beacon(at: Point, color: number, height = 18) {
+    const x = Math.round(at.x), y = Math.round(at.y - height + Math.sin(this.r.elapsed*3));
+    this.mark.fillStyle(0x141229).fillCircle(x,y,5).lineStyle(1,color).strokeCircle(x,y,5)
+      .fillStyle(color).fillRect(x-1,y-3,2,3).fillRect(x-1,y+1,2,2);
+  }
+
+  private call(text: string) {
+    if (!this.h.view.crewCall('Кира',text)) this.h.view.notice('Кира · ' + text, 3800);
+    this.h.audio.play('threat');
+  }
+
+  private pursuit(threat: number) {
+    const s = this.state, h = this.h, room = this.room;
+    const { player, elapsed, metro } = this.r;
+    const hunter = hunters[s.hunter];
+    this.hunterTag.setVisible(false);
+    if (s.hunterId !== undefined && !s.trophy) {
+      const e = h.force.active.find(unit => unit.id === s.hunterId && unit.hp > 0);
+      if (e && e.sprite.visible && h.seen(e)) {
+        this.hunterTag.setVisible(true).setPosition(e.x, e.y-e.radius-10);
+        const x = Math.round(e.x), y = Math.round(e.y), w = e.radius + 3;
+        this.mark.lineStyle(1,hunter.tint,.88).strokeCircle(x,y,w);
+        // Distinct chevrons, independent of facing or hit flash.
+        for (const sign of [-1,1]) {
+          this.mark.fillStyle(hunter.tint).fillTriangle(x+sign*(w+4),y-6,x+sign*w,y-2,x+sign*(w+4),y+1);
+          this.mark.fillStyle(0x261533).fillRect(x+sign*w-1,y-4,2,2);
+        }
+        // Hunters flank their ordinary attack with a slow, visible pair of bolts.
+        if (room.kind === 'combat' && !room.safe && elapsed >= (s.hunterFire ?? 0) && gap(e,player) < 142 &&
+            gap(e,player) > 46 && canSee(metro,e,player) && (e.silencedUntil ?? 0) <= elapsed) {
+          s.hunterFire = elapsed + 4.5;
+          for (const side of [-.24,.24]) h.shots.spawn(e,{ angle:Math.atan2(player.y-e.y,player.x-e.x)+side,
+            range:170, speed:93, damage:8, tint:0xff794d, hostile:true, shooter:e.kind, gang:e.gang });
+          h.audio.at('electric',e);
+        }
+      }
+    }
+    if (room.kind !== 'combat' || room.safe || room.cleared || !inRoom(room, player.x, player.y) || !h.force.alive) {
+      s.wave = undefined;
+      return;
+    }
+    if (s.wave) {
+      const wave = s.wave;
+      if (wave.roomId !== room.id || (!wave.gang && threat < 70)) { s.wave = undefined; return; }
+      this.mark.lineStyle(1,amber,.8).strokeCircle(wave.x,wave.y,17);
+      if (elapsed < wave.when) return;
+      s.wave = undefined;
+      this.nextWave = elapsed + 5;
+      if (gap(wave, player) < 46 || h.force.alive >= 8) return;
+      const kind = wave.gang ? wave.gang === 'frame' ? 'bandit' : 'samurai' : hunter.kind;
+      const [id] = h.force.deploy([wave],[kind],!wave.gang);
+      if (id === undefined) return;
+      if (wave.gang) s.pursuit = wave.gang;
+      else { s.hunterId = id; s.hunterFire = elapsed + 2.5; }
+      h.audio.play('reinforce');
+      return;
+    }
+    if (elapsed < this.nextWave || h.force.alive >= 7) return;
+    const hunt = s.hunterId === undefined && threat >= 70;
+    const gang = !s.pursuit && metro.biome === 'slums' && !hunt ?
+      (['frame','thorns'] as const).find(id => s.rep[id] < 0) : undefined;
+    if (!hunt && !gang) return;
+    const point = room.spawns.find(p => gap(p,player) > 72 && !blocked(metro,p.x,p.y,13) &&
+      h.force.active.every(e => e.hp <= 0 || gap(e,p) > e.radius + 14));
+    this.nextWave = elapsed + 2.5;
+    if (!point) return;
+    s.wave = { x:point.x, y:point.y, roomId:room.id, when:elapsed+2.35, gang };
+    this.call(gang ? factions[gang] + ' выслали патруль по твою душу.' : 'За тебя назначили награду. На хвосте ' + hunter.name + '. ' + hunter.warning);
+    h.fx.field(point, amber, 18, 2.35, true);
+  }
+
+  slain(e: Enemy) {
+    if (e.id !== this.state.hunterId || this.state.trophy) return;
+    const room = this.r.metro.rooms.find(room => inRoom(room,e.x,e.y)) ?? this.room;
+    this.state.trophy = { x:e.x, y:e.y, roomId:room.id, done:false };
+    this.pack(this.state.trophy);
+    this.h.view.notice('Охотник повержен · Забери трофей');
+  }
+
+  startEvac(p: Point) {
+    this.state.evacuation = { x:p.x, y:p.y, end:this.r.elapsed+12, next:this.r.elapsed+2 };
+    this.call('Шлюз под обстрелом! Уходи с меток и возвращайся к двери.');
+    this.h.view.saveActive();
+  }
+
+  get timer() {
+    const ev = this.state.evacuation;
+    if (!ev) return '';
+    if (!inRoom(this.r.metro.entry, this.r.player.x, this.r.player.y)) return 'Вызов приостановлен · вернись ко входу';
+    const left = Math.ceil(ev.end - this.r.elapsed);
+    return left > 0 ? 'Тревога · шлюз через ' + left + ' с' : 'Транспорт ждёт у входа';
+  }
+
+  private evacuate(dt: number) {
+    const ev = this.state.evacuation!;
+    const { player, elapsed, metro } = this.r;
+    if (!inRoom(metro.entry, player.x, player.y)) {
+      ev.end += dt;
+      ev.strike = undefined;
+      return;
+    }
+    if (elapsed >= ev.end) {
+      if (gap(player, ev) < 31 && canSee(metro,player,ev)) this.h.evacuate();
+      return;
+    }
+
+    if (elapsed > this.nextAlarm) {
+      this.h.audio.at('threat', ev, .86);
+      this.nextAlarm = elapsed + 3.8;
+    }
+    const red = 0xff4b53;
+    const pulse = .5 + .35 * Math.sin(elapsed*6);
+    this.mark.fillStyle(0x0b0620,.16).fillCircle(ev.x,ev.y,72)
+      .lineStyle(2,red,pulse).strokeCircle(ev.x,ev.y,22).fillStyle(red,pulse)
+      .fillRect(ev.x-17,ev.y-13,6,3).fillRect(ev.x+11,ev.y-13,6,3);
+    if (!ev.strike) {
+      ev.strike = { x:player.x, y:player.y };
+      ev.next = elapsed + 1.65;
+    }
+    const p = ev.strike;
+    this.mark.lineStyle(1,red).strokeCircle(p.x,p.y,23).fillStyle(red,.14).fillCircle(p.x,p.y,23)
+      .lineStyle(2,amber).strokeCircle(p.x,p.y,23*Math.max(0,ev.next-elapsed)/1.65);
+    if (elapsed >= ev.next) {
+      this.h.fx.burst(p,red,12,120);
+      this.h.audio.at('electric',p,.78);
+      ev.strike = undefined;
+      if (gap(player,p) <= 23 && canSee(metro,p,player)) this.h.hit();
+    }
+  }
+
+  update(room: Room, threat: number, dt: number) {
+    this.room = room;
+    this.mark.clear();
+    this.decor.clear();
+    if (this.state.guest) this.diver(this.state.guest,dt);
+    for (const prop of this.props) {
+      const visible = this.h.seen(prop.site);
+      const done = prop.done();
+      prop.image.setVisible(visible).setAlpha(done ? .48 : 1);
+      if (visible && !done) {
+        this.beacon(prop.site, amber);
+        if (!this.h.fx.light && prop.site !== this.state.trophy) this.details(prop.site);
+      }
+    }
+    this.pursuit(threat);
+    if (this.state.evacuation) this.evacuate(dt);
+  }
+}

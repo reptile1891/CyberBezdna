@@ -39,6 +39,7 @@ const effects: Partial<Record<ImplantId, { base?: Boost; overloaded?: Boost }>> 
   nanospore: { base: { infectionDamage: 2 }, overloaded: { infectionDamage: 2, infectionSpread: 1 } },
   relayDrone: { base: { drones: 1 } },
   swarm: { overloaded: { drones: 1 } },
+  choirMind: { base: { droneDamage: 9 } },
   droneLens: { base: { droneDamage: 8, droneShots: 1, abilityDamage: 8 } },
   gravityWell: { base: { fieldRadius: 20, fieldPull: 35 } },
   orbitChip: { base: { fields: 1 }, overloaded: { fieldDamage: 14 } },
@@ -86,10 +87,10 @@ function apply(modifiers: CyberModifiers, boost?: Boost) {
   for (const [key, value] of Object.entries(boost) as [keyof CyberModifiers, number][]) modifiers[key] += value;
 }
 
-export function cyberProfile(installed: Iterable<ImplantId>, calibrated = false, interference = 0): CyberProfile {
+export function cyberProfile(installed: Iterable<ImplantId>, calibrated = false, interference = 0, drones = 0): CyberProfile {
   const ids = [...new Set(installed)];
   const modifiers = { ...defaults };
-  let raw = 0;
+  let raw = ids.includes('choirMind') ? 12 * drones : 0;
   let electronics = 0;
   for (const id of ids) {
     raw += implants[id].load;

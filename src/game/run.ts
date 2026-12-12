@@ -1,3 +1,5 @@
+import { Encounters } from './encounters';
+import { planOuting, gap } from './outings';
 import { oddity, type Oddity } from './data/oddities';
 import { LastStand } from './last-stand';
 import { remembered, localNews, shopTalk, type City } from './city';
@@ -86,7 +88,8 @@ const DEATH_ANIMATION = 0.65;
 const MAX_HEALTH = 100;
 const SAVE_INTERVAL = 8;
 const TECHNICAL_STYLES = [1, 3, 4, 7, 9, 10, 11];
-const DISTANCE = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const DISTANCE = gap;
+const bloodCost = (id: WeaponId) => Math.min(5, Math.max(1, Math.round(weapons[id].interval * 7)));
 const ready = (time: number, when: number, cooldown: number) =>
   Math.round(100 * Phaser.Math.Clamp(1 - (when - time) / cooldown, 0, 1));
 
@@ -145,6 +148,7 @@ export class Run extends Phaser.Scene implements RunView {
   private combat!: Combat;
   private weaponEffects!: WeaponEffects;
   private security?: Security;
+  private encounters!: Encounters;
   private industry?: Industry;
   private colony?: Colony;
   private network?: NetworkGrid;
@@ -373,6 +377,12 @@ export class Run extends Phaser.Scene implements RunView {
         if (this.sceneReady) this.options.audio.play('alarm');
       }, this.condition === 'hunt') : undefined;
     this.projectiles = new Projectiles(this, {
+      intercept: (point, damage) => {
+        const guest = this.encounters.target;
+        if (!guest || gap(guest, point) > 8) return false;
+        this.encounters.wound(damage);
+        return true;
+      },
       hit: (target, amount, x, y, payload, secondary, rival, biotic, weapon, module) => {
         if (payload === 'silence') this.combat.silence(target);
         if (payload === 'chrono') target.slowUntil = Math.max(target.slowUntil, this.elapsed + 2.4);
@@ -407,6 +417,8 @@ export class Run extends Phaser.Scene implements RunView {
       }
     });
     this.force = new EnemyForce(this, this.metro, {
+      guest: () => this.encounters.target,
+      hurtGuest: amount => this.encounters.wound(amount),
       smoke: point => { if (!this.fx.light && this.fx.level !== 'reduced') this.fx.atmosphere(point, 'steam', 0x8e8094, -1.65); },
       panel: unit => this.fixtures.servicePoint(unit.room.id, unit),
       report: (unit, report) => this.intercept(unit, report),
@@ -576,6 +588,29 @@ export class Run extends Phaser.Scene implements RunView {
       stats.story.flags.includes('recovery-explained'), stats.story.read.includes('data.victory'));
     this.incidents = new Incidents(this, this.metro, this.elapsed);
     this.echo = site ? new Echo(this, structuredClone(site)) : undefined;
+    const outing = this.options.checkpoint?.outing ? structuredClone(this.options.checkpoint.outing) :
+      planOuting(this.metro, site ? [...this.loot, site] : this.loot, stats.story.flags.includes('recovery-explained'));
+    if (this.telemetry.city?.rep) outing.rep = { ...this.telemetry.city.rep };
+    this.encounters = new Encounters(this, outing, {
+      view: this.options.view, audio, force: this.force, shots: this.projectiles, fx: this.fx,
+      seen: p => this.inCombatView(p, 18) && this.scenery.hasSurveyed(p),
+      hit: () => this.hurt(12, 'trap'), evacuate: () => this.finish('evacuation'),
+      maxHp: () => this.maxHp, heal: n => this.heal(n),
+      quiet: n => this.security?.reduce(n), equip: (id, slot) => this.takeWeapon(id, slot),
+      install: id => {
+        if (id === 'secondHeart') {
+          this.maxHp -= 18;
+          this.hp = Math.min(this.hp, this.maxHp);
+        }
+        this.combat.add(id);
+      },
+      commit: message => {
+        this.options.view.saveActive();
+        this.options.view.notice(message);
+        this.syncHud();
+        audio.play('pickup');
+      }
+    });
     audio.hearFrom(this.player);
     this.nextIntercept = this.elapsed + 8;
     this.lastReport = undefined;
@@ -661,6 +696,7 @@ export class Run extends Phaser.Scene implements RunView {
       rooms: this.metro.rooms.map(({ id, cleared, discovered, relay }) => ({ id, cleared, discovered, relay })),
       lootUsed: this.loot.flatMap((item, index) => item.used ? [index] : []),
       telemetry: structuredClone(this.telemetry), echo: this.echo && structuredClone(this.echo.site),
+      outing: structuredClone(this.encounters.state),
       battleTraces: this.traces.checkpoint(), broken: this.fixtures.checkpoint(),
       groundGuns: this.loot.flatMap(item => item.gun ? [{ x: item.x, y: item.y, gun: { ...item.gun } }] : []),
       cacheDrops: this.loot.flatMap(item => item.kind === 'cache' && item.weapon && item.room
@@ -876,10 +912,12 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private locateInteraction() {
-    let best = 31;
+    const field = this.encounters.nearby();
+    let best = field?.distance ?? 31;
     this.nearby = undefined;
     for (const item of this.loot) {
       if (item.used || !item.sprite.visible) continue;
+      if (field && item.room?.kind === 'combat' && !item.room.cleared && !item.gun) continue;
       if (item.kind === 'event' && this.eventIn(item.room?.id)?.phase !== 'ready') continue;
       const distance = DISTANCE(item, this.player);
       if (distance > best || (item.kind !== 'gate' && !canSee(this.metro, this.player, item))) continue;
@@ -944,6 +982,8 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private interact() {
+    const field = this.encounters.nearby();
+    if (field && !this.nearby) { field.action(); return; }
     if (this.echo?.near && !this.nearby) {
       const first = !this.echo.site.read;
       this.options.view.readEcho(this.echo.inspect(), first);
@@ -992,7 +1032,12 @@ export class Run extends Phaser.Scene implements RunView {
       audio.at('seals', loot);
     } else if (loot.kind === 'evac') {
       audio.play('terminal');
-      this.options.view.confirmEvacuation(() => this.finish('evacuation'));
+      if (this.encounters.state.evacuation) return;
+      const underFire = !this.bossDown && !this.lesson && this.options.view.stats.runs > 1 && (this.security?.score ?? 0) >= 53;
+      this.options.view.confirmEvacuation(() => {
+        if (underFire) this.encounters.startEvac(loot);
+        else this.finish('evacuation');
+      }, underFire);
       if (this.options.view.panel === 'evacuation') this.lessonAction('interact');
     } else if (loot.kind === 'exit') {
       if (this.exitReady) {
@@ -1199,6 +1244,9 @@ export class Run extends Phaser.Scene implements RunView {
     let receipt = outcome.notice;
     for (const reward of outcome.rewards) receipt = this.eventReward(reward) ?? receipt;
     if (this.ended) return;
+    if (site.id === 'gang-truce') {
+      receipt += ' ' + this.encounters.deals.side(site.choice === 0 ? 'thorns' : site.choice === 1 ? 'frame' : undefined);
+    }
     const prop = this.loot.find(item => item.kind === 'event' && item.room?.id === site.roomId);
     if (prop) startOpening(prop, this.elapsed);
     this.refreshLoot();
@@ -1447,6 +1495,7 @@ export class Run extends Phaser.Scene implements RunView {
       }
     }
     if (enemy.hp <= 0) {
+      this.encounters.slain(enemy);
       const boss = enemy.kind === biomes[this.metro.biome].boss;
       const heavy = boss || enemy.kind === 'brute' || enemy.kind === 'merc' || enemy.kind === 'breaker';
       const finish = enemy.visual.finish = finishFor(source, weapon);
@@ -1476,6 +1525,16 @@ export class Run extends Phaser.Scene implements RunView {
       const city = t.city;
       if (city && source !== 'machine' && enemy.gang && !city.gangs.includes(enemy.gang)) city.gangs.push(enemy.gang);
       if (city && boss) city.districts[this.metro.biome]!.boss = true;
+      if (source !== 'machine') {
+        if (this.combat.has('bloodPact')) this.heal(7);
+        if (this.combat.has('borrowed') && !t.memory) {
+          t.echoes = (t.echoes ?? 0) + 1;
+          if (!(t.echoes % 3)) {
+            t.memory = material === 'flight' ? 'drone' : material === 'signal' || heavy ? 'pulse' : 'volley';
+            this.options.view.notice('Чужая память · ' + ({ drone:'Дрон', pulse:'Импульс', volley:'Залп' }[t.memory]) + ' на следующем выстреле');
+          }
+        }
+      }
       this.kills++;
       if (boss && !this.expedition.bosses.includes(this.metro.biome)) this.expedition.bosses.push(this.metro.biome);
       this.credits += boss ? (this.metro.biome === 'zero' ? 240 : this.metro.biome === 'data' ? 205 : this.metro.biome === 'rot' ? 180 : this.metro.biome === 'iron' ? 150 : this.metro.biome === 'slums' ? 115 : 85) : this.condition === 'scavenged' ? 4 : enemy.kind === 'brute' ? 15 : 8;
@@ -1560,6 +1619,15 @@ export class Run extends Phaser.Scene implements RunView {
       for (const enemy of this.force.active) {
         if (DISTANCE(enemy, this.player) < 55 && canSee(this.metro, enemy, this.player)) this.weaponEffects.infect(enemy, false);
       }
+    }
+    if (this.hp === 0 && this.combat.has('secondHeart') && !this.telemetry.revived) {
+      this.telemetry.revived = true;
+      this.hp = Math.min(35, this.maxHp);
+      this.protectedUntil = this.elapsed + 1.6;
+      this.fx.burst(this.player, 0xff7992, 14, 68);
+      this.options.view.notice('Второе сердце запущено · Резерв исчерпан');
+      this.options.audio.play('electric');
+      this.nextSave = this.elapsed;
     }
     if (this.hp === 0) this.finish('death');
   }
@@ -1911,7 +1979,26 @@ export class Run extends Phaser.Scene implements RunView {
         DISTANCE(muzzle, target) < target.radius + 3 && DISTANCE(this.player, target) < target.radius + 16);
       const insideBarrel = mouseTarget && DISTANCE(this.player, mouseTarget) < DISTANCE(this.player, muzzle);
       const origin = insideBarrel || nose || blocked(this.metro, muzzle.x, muzzle.y, 1) ? this.player : muzzle;
-      if (this.combat.fire(gun, gun.id === 'mono' || gun.id === 'bone' ? this.player : origin, this.aim)) {
+      const cost = bloodCost(gun.id);
+      const blood = this.combat.has('bloodPact') && this.hp > cost;
+      const memory = this.telemetry.memory;
+      if (this.combat.fire(gun, gun.id === 'mono' || gun.id === 'bone' ? this.player : origin, this.aim, blood, (this.expedition.shots[gun.id] ?? 0) + 1)) {
+        if (blood) this.hp = Math.max(1, this.hp - cost);
+        if (memory) {
+          this.telemetry.memory = undefined;
+          this.combat.changeHeat(16);
+          if (memory === 'drone') this.combat.deployDrones(1, 3, 'borrowed');
+          if (memory === 'pulse') {
+            this.fx.field(this.player, 0xc59aff, 82, .25);
+            for (const enemy of this.force.active) {
+              if (enemy.hp > 0 && DISTANCE(enemy, this.player) < 82 && canSee(this.metro, enemy, this.player))
+                this.damage(enemy, 28, 'support', undefined, undefined, ['borrowed']);
+            }
+          }
+          if (memory === 'volley') for (const offset of [-.21, 0, .21])
+            this.projectiles.spawn(origin, { angle: this.aim + offset, speed: 441, range: 202, damage: 15,
+              tint: 0xc59aff, secondary: 'support', module: 'borrowed' });
+        }
         this.expedition.shots[gun.id] = (this.expedition.shots[gun.id] ?? 0) + 1;
         this.firedWeapon = gun.id;
         this.firedAt = this.elapsed;
@@ -1925,7 +2012,11 @@ export class Run extends Phaser.Scene implements RunView {
           }
         }
         const shots = this.expedition.shots[gun.id] ?? 0;
-        audio.play(`gun-${gun.id}`, feel.report * (1 + (shots % 3 - 1) * .026));
+        const report = gun.id === 'verdict' ? 'shard' : gun.id === 'mincer' ? 'grave' :
+          gun.id === 'lullaby' ? 'prism' : gun.id === 'fault' ? 'pulse' : gun.id;
+        if (gun.id === 'lullaby' || gun.id === 'fault') audio.play('electric', gun.id === 'fault' ? .69 : 1.38, .32);
+        if (gun.id === 'mincer' || gun.id === 'verdict') audio.play('armor-chip', gun.id === 'mincer' ? 1.2 : .73, .42);
+        audio.play(`gun-${report}`, feel.report * (1 + (shots % 3 - 1) * .026));
         this.shake(feel.shake, art.kick * .78);
       }
     }
@@ -2110,6 +2201,8 @@ export class Run extends Phaser.Scene implements RunView {
         sprite.setPosition(point.x, point.y).setRotation(this.aim);
       }
     }
+    this.encounters.update(this.room, this.security?.score ?? 0, dt);
+    if (this.ended) return;
     this.force.update(this.player, this.elapsed, dt);
     if (!this.ended && this.farewell?.update(this.elapsed, this.fx, this.options.audio,
         this.inCombatView(this.farewell.origin, 40))) {
@@ -2189,6 +2282,10 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.echo?.near && !this.nearby) return { label: 'Прочитать биосигнал', ready: true, detail: 'Позывной «Риф» · Прошлый спуск' };
     const label = this.interactionLabel();
     const item = this.nearby;
+    const field = this.encounters.nearby();
+    if (field && !item) return field;
+    if (item?.kind === 'evac' && this.encounters.timer)
+      return { label:'Уходи от меток', detail:'Когда шлюз откроется, вернись к двери', ready:false };
     if (item?.gun) return { label, ready: true, detail: 'Можно обменять до выхода из комнаты. Патроны в магазине: ' + item.gun.rounds };
     if (item?.kind === 'exit') return { label, ready: this.exitReady, detail: this.gateStatus(), terminal: 'relay' };
     if (item?.kind === 'relay') {
@@ -2241,14 +2338,15 @@ export class Run extends Phaser.Scene implements RunView {
     this.options.view.update({
       hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch }, weapon: gun.id, ammo: gun.rounds, magazine: this.combat.magazine(gun.id), reload: !!gun.reloadAt,
       reloadPhase: gun.reloadAt ? ready(this.elapsed, gun.reloadAt, this.combat.reloadDuration(gun.id)) : 0,
-      effects: [!this.combat.techOnline ? 'Технологии подавлены' : '',
+      effects: [this.combat.has('bloodPact') ? (this.hp > bloodCost(gun.id) ? 'Выстрел · −' + bloodCost(gun.id) + ' HP' : 'Расход патронов') : '',
+        this.telemetry.memory ? 'Чужая память заряжена' : '', !this.combat.techOnline ? 'Технологии подавлены' : '',
         this.combat.droneCount ? 'Дроны ×' + this.combat.droneCount : '', this.combat.lure ? 'Обманка активна' : '',
         this.elapsed < this.dashEnd ? 'Фаза рывка' : ''].filter(Boolean).join(' · '),
       dash: ready(this.elapsed, this.dashAt, this.dashDuration), ability: ready(this.elapsed, this.abilityAt, this.abilityDuration),
       cyber: this.combat.profile, armor: this.combat.armor, heat: Math.floor(this.combat.heat),
       credits: this.credits, cores: this.cores, room: this.room.name, interaction: interaction.label,
       interactionDetail: interaction.detail, interactionReady: interaction.ready, interactionTerminal: interaction.terminal,
-      terminalTimer: terminal?.remaining ? terminal.guide.state + ' · ' + terminal.remaining + ' с' : '',
+      terminalTimer: this.encounters.timer || (terminal?.remaining ? terminal.guide.state + ' · ' + terminal.remaining + ' с' : ''),
       boss: boss ? Math.round(boss.hp * 100 / enemies[boss.kind].hp) : -1,
       bossPhase: boss && boss.kind !== 'warden' ? boss.phase + 1 : 0,
       bossAttack: boss?.state === 'windup' ? (boss.kind === 'zeroCore' ? ['Луч ядра', 'Развёртка залпа', 'Сдвиг пространства', 'Аварийный сброс'] : boss.kind === 'chorus' ? ['Луч ХОРА', 'Залп проекций', 'Слияние процессов'] : boss.kind === 'matriarch' ? ['Удар щупальцами', 'Выброс кислоты', boss.attackPhase ? 'Выводок и залп' : 'Органический залп'] : boss.kind === 'architect' ? ['Лазерный рез', 'Удар манипуляторов', boss.attackPhase === 1 ? 'Печать дронов' : 'Аварийный сброс'] : boss.kind === 'butcher' ? ['Кинжальный рывок', 'Хирургический разрез', 'Шов разрыва'] : ['Веерный залп', 'Лазер', 'Вызов дронов'])[boss.attack] : boss && bossExposed(boss, this.elapsed) ? 'Открыт для контратаки · Урон +22%' : '',

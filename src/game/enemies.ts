@@ -162,6 +162,8 @@ export class EnemyForce {
     anomaly: (at: Point, type: 'rift' | 'slow' | 'gravity') => void;
     pilotAction: () => 'dash' | 'shot' | undefined;
     lure: () => Point | undefined;
+    guest: () => Point | undefined;
+    hurtGuest: (amount: number) => void;
     rivalHit: (target: Target, amount: number) => void;
     infected: (enemyId: number) => boolean;
     light?: (point: Point) => number;
@@ -490,11 +492,20 @@ export class EnemyForce {
 
   private harm(target: Point, amount: number, source: Enemy) {
     amount = this.attackDamage(source, amount);
+    if (target === this.hooks.guest()) return this.hooks.hurtGuest(amount);
     if ('kind' in target) this.hooks.rivalHit(target as Enemy, amount);
     else if (target !== this.hooks.lure() && !this.sector?.safe) this.hooks.hurt(amount, source.kind);
   }
 
+  followPlayer(at: Point, player: Point, time: number) {
+    this.flow.update(this.metro, player, time);
+    return this.flow.next(at);
+  }
+
   private opponent(enemy: Enemy, player: Point): Point {
+    const guest = this.hooks.guest();
+    if (guest && enemy.room.kind === 'combat' && distance(enemy, guest) < Math.min(150, distance(enemy, player)) &&
+        this.onScreen(enemy) && canSee(this.metro, enemy, guest)) return guest;
     const gang = gangOf(enemy.kind);
     if (!gang) {
       const lure = this.hooks.lure();

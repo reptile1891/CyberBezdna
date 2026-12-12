@@ -80,6 +80,7 @@ interface Projectile extends Point {
 export type ProjectileCheckpoint = Omit<Projectile, 'sprite'>;
 
 interface ProjectileHandlers {
+  intercept: (point: Point, damage: number) => boolean;
   hit: (target: Target, amount: number, x: number, y: number, payload?: WeaponPayload, secondary?: ShotSpec['secondary'], rival?: boolean, biotic?: boolean, weapon?: WeaponId, module?: ImplantId) => void;
   hurt: (amount: number, payload?: WeaponPayload, shooter?: EnemyId) => void;
   cell: (x: number, y: number, damage: number) => boolean;
@@ -340,6 +341,10 @@ export class Projectiles {
         shot.x = nextX;
         shot.y = nextY;
         if (shot.hostile) {
+          if (this.handlers.intercept(shot, shot.damage)) {
+            this.remove(shot, false);
+            continue nextShot;
+          }
           if (lure && Math.hypot(shot.x - lure.x, shot.y - lure.y) < 11) {
             this.remove(shot, false);
             break;
@@ -362,7 +367,7 @@ export class Projectiles {
           if (dx * dx + dy * dy > radius * radius || shot.hit.includes(target.id)) continue;
           this.handlers.hit(target, shot.damage, -shot.vx, -shot.vy, shot.payload, shot.secondary, shot.hostile, shot.biotic, shot.weapon, shot.module);
           shot.hit.push(target.id);
-          if (shot.payload === 'recursive' && !shot.secondary) {
+          if ((shot.payload === 'recursive' || shot.weapon === 'lullaby') && !shot.secondary) {
             const next = targets.find(other => other.hp > 0 && !shot.hit.includes(other.id) &&
               Math.hypot(other.x - shot.x, other.y - shot.y) < 164 && canSee(metro, shot, other));
             if (next) {
@@ -745,6 +750,9 @@ export class Combat {
   setTime(time: number) { this.time = time; }
 
   add(id: ImplantId) {
+    if (id === 'choirMind' && !this.has(id)) {
+      for (const drone of this.drones) drone.damage += 9;
+    }
     this.installed.add(id);
     this.cyber = this.preview();
   }
@@ -755,7 +763,7 @@ export class Combat {
   }
 
   preview(id?: ImplantId, calibrate = false) {
-    return cyberProfile(id ? [...this.installed, id] : this.installed, this.calibrated || calibrate, this.interference);
+    return cyberProfile(id ? [...this.installed, id] : this.installed, this.calibrated || calibrate, this.interference, this.drones.length);
   }
 
   healing(amount: number) {
@@ -825,7 +833,10 @@ export class Combat {
         this.hooks.launch(origin, { angle, speed: 520, range: 198, damage: drone.damage, tint: 0x79ffdb, module: drone.module, secondary: 'support', payload: this.has('coilShot') ? 'infection' : undefined });
       }
       drone.next += 0.68;
-      if (--drone.shots === 0) this.drones.splice(i, 1);
+      if (--drone.shots === 0) {
+        this.drones.splice(i, 1);
+        if (this.has('choirMind')) this.cyber = this.preview();
+      }
     }
   }
 
@@ -902,12 +913,12 @@ export class Combat {
     this.emit('reload', { gun });
   }
 
-  fire(gun: Gun, origin: Point, angle: number) {
+  fire(gun: Gun, origin: Point, angle: number, blood = false, ordinal = 1) {
     if (gun.rounds <= 0 || gun.reloadAt || gun.ready > this.time) return false;
     const def = weapons[gun.id];
     const melee = gun.id === 'mono' || gun.id === 'bone';
     const beam = isBeamWeapon(gun.id);
-    gun.rounds--;
+    if (!blood) gun.rounds--;
     gun.ready = this.time + def.interval * (gun.id === 'cyclone' ? 1 - gun.heat * .66 : 1);
     gun.heat = Math.min(1, gun.heat + (gun.id === 'cyclone' ? .22 : .24));
     const spec: ShotSpec = {
@@ -919,6 +930,33 @@ export class Combat {
       large: gun.id === 'forge' || gun.id === 'magnetar' || gun.id === 'overloader' || gun.id === 'rift' || gun.id === 'pulse' || gun.id === 'prism' || gun.id === 'collapse' || gun.id === 'thermite',
       payload: 'payload' in def ? def.payload : undefined, biotic: livingArms(gun.id)
     };
+    if (gun.id === 'verdict' && (blood ? ordinal % this.magazine(gun.id) === 0 : !gun.rounds)) {
+      spec.damage *= 3;
+      spec.pierce = (spec.pierce ?? 0) + 2;
+      spec.large = true;
+    }
+    if (gun.id === 'lullaby' && ordinal % 3 === 0) spec.payload = 'silence';
+    if (gun.id === 'fault') {
+      // Only invert an unobstructed shot. Leave room for the projectile behind the target.
+      const end = this.hooks.trace(origin, angle, def.range);
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      const reach = Math.hypot(end.x - origin.x, end.y - origin.y);
+      let nearest = Infinity, depth = 0;
+      for (const target of this.hooks.targets()) {
+        const x = target.x - origin.x, y = target.y - origin.y;
+        const along = x * dx + y * dy;
+        if (target.hp <= 0 || along <= 0 || along >= nearest || Math.abs(x * dy - y * dx) > target.radius ||
+            !this.hooks.visible(origin, target)) continue;
+        nearest = along;
+        depth = along + target.radius + 7;
+      }
+      if (depth && depth + 5 < reach) {
+        const behind = { x: origin.x + depth * dx, y: origin.y + depth * dy };
+        this.hooks.arc(origin, behind);
+        origin = behind;
+        spec.angle = angle += Math.PI;
+      }
+    }
     if (!beam && !melee && this.techOnline && this.phaseCharged) {
       this.phaseCharged = false;
       spec.phase = Math.max(spec.phase ?? 0, 27);
@@ -1044,6 +1082,7 @@ export class Combat {
       }
     }
 
+    if (this.has('choirMind')) this.deployDrones(1, 3, 'choirMind');
     if (this.has('relayDrone')) this.deployDrones(1, 3, 'relayDrone');
     if (this.cyber.tier && this.has('swarm')) this.deployDrones(1, 3, 'swarm');
     return cooldown;
@@ -1056,5 +1095,6 @@ export class Combat {
       this.drones.push({ module, slot, next: this.time + 0.32, shots: shots + mods.droneShots, damage: 14 + mods.droneDamage });
       count--;
     }
+    if (this.has('choirMind')) this.cyber = this.preview();
   }
 }

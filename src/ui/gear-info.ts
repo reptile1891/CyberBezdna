@@ -4,7 +4,7 @@ import { weaponPartners } from '../game/gear-pools';
 
 export function weaponInfo(id: WeaponId, installed?: ReadonlySet<ImplantId>) {
   const weapon = weapons[id];
-  const range = Math.round((id === 'boomer' ? weapon.range - 120 : weapon.range) / 16);
+  const range = Math.round((id === 'boomer' || id === 'mincer' ? weapon.range - 120 : weapon.range) / 16);
   const magazine = Math.ceil(weapon.magazine * (installed?.has('chamber') ? 1.35 : 1));
   const reload = (weapon.reload * (installed?.has('loader') ? .7 : 1)).toFixed(1).replace('.', ',');
   const pierce = weapon.pierce + Number(installed?.has('needle') ?? false);
@@ -38,7 +38,7 @@ const synergies: readonly Synergy[] = [
   { ids: ['frost', 'inertiaLoop'], description: 'Уничтожение замедленного врага возвращает броню.' },
   { ids: ['brood', 'nanospore', 'sporeNet'], description: 'Наниты заражают цели, а усилители повышают урон или распространение.' },
   { ids: ['brood', 'bloodMesh', 'hive', 'broodSkin'], description: 'Заражённые цели после гибели дают лечение или вызывают поддержку.' },
-  { ids: ['relayDrone', 'swarm', 'droneLens', 'coilShot', 'droneMagnet'], description: 'Дроны получают дополнительный выстрел, заражение или магнитный импульс в зависимости от модулей.' },
+  { ids: ['choirMind', 'relayDrone', 'swarm', 'droneLens', 'coilShot', 'droneMagnet'], description: 'Дроны получают дополнительный выстрел, заражение или магнитный импульс в зависимости от модулей.' },
   { ids: ['orbitChip', 'gravityWell', 'gravityShear', 'lensCoil'], description: 'Поле ЭМИ можно усилить по радиусу, притяжению или замедлению.' },
   { ids: ['ram', 'redSheath', 'edge', 'arcBoots', 'phase'], description: 'Рывок наносит больше урона или восстанавливается быстрее.' },
   { ids: ['wire', 'hive', 'bloodMesh'], description: 'Мононить заражает цели перед эффектами, которые срабатывают при убийстве.' },

@@ -1,5 +1,21 @@
 {
   "frames": {
+    "verdict": {"frame": {"x": 1, "y": 587, "w": 44, "h": 24}},
+    "lullaby": {"frame": {"x": 47, "y": 587, "w": 44, "h": 24}},
+    "mincer": {"frame": {"x": 93, "y": 587, "w": 44, "h": 24}},
+    "fault": {"frame": {"x": 139, "y": 587, "w": 44, "h": 24}},
+    "implant-secondHeart": {"frame": {"x": 1, "y": 614, "w": 15, "h": 15}},
+    "implant-choirMind": {"frame": {"x": 18, "y": 614, "w": 15, "h": 15}},
+    "implant-bloodPact": {"frame": {"x": 35, "y": 614, "w": 15, "h": 15}},
+    "implant-borrowed": {"frame": {"x": 52, "y": 614, "w": 15, "h": 15}},
+    "hide-flat": {"frame": {"x": 1, "y": 632, "w": 44, "h": 23}},
+    "hide-arcade": {"frame": {"x": 47, "y": 632, "w": 44, "h": 23}},
+    "hide-platform": {"frame": {"x": 93, "y": 632, "w": 44, "h": 23}},
+    "hide-morgue": {"frame": {"x": 139, "y": 632, "w": 44, "h": 23}},
+    "hide-radio": {"frame": {"x": 1, "y": 656, "w": 44, "h": 23}},
+    "hide-bunk": {"frame": {"x": 47, "y": 656, "w": 44, "h": 23}},
+    "hide-post": {"frame": {"x": 93, "y": 656, "w": 44, "h": 23}},
+    "hide-pack": {"frame": {"x": 139, "y": 656, "w": 44, "h": 23}},
     "shard": {"frame": {"x": 1, "y": 1, "w": 44, "h": 24}},
     "grave": {"frame": {"x": 47, "y": 1, "w": 44, "h": 24}},
     "nerve": {"frame": {"x": 93, "y": 1, "w": 44, "h": 24}},
@@ -146,5 +162,5 @@
     "implant-blackCore": {"frame": {"x": 35, "y": 566, "w": 15, "h": 15}},
     "implant-doubleExposure": {"frame": {"x": 52, "y": 566, "w": 15, "h": 15}}
   },
-  "meta": {"size": {"w": 190, "h": 586}}
+  "meta": {"size": {"w": 190, "h": 680}}
 }

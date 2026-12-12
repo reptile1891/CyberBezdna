@@ -1,3 +1,4 @@
+import { legends, curses } from './data/outcasts';
 import { zeroWeapons, zeroImplants, zeroEnemies } from './data/zero-gear';
 import { dataWeapons, dataImplants, dataEnemies } from './data/necropolis-gear';
 import { rotWeapons, rotImplants, rotEnemies } from './data/rot-gear';
@@ -13,7 +14,7 @@ export const weapons = {
   parasite: { name: 'Паразит', type: 'Заражающий карабин', description: 'Наносит урон с задержкой. При гибели заражённой цели заражение передаётся соседям.', damage: 18, magazine: 10, reload: 1.1, interval: 0.33, pellets: 1, spread: 0.035, speed: 510, range: 310, pierce: 0, bounce: 0, tint: 0x46ff91, payload: 'infection' },
   collapse: { name: 'Коллапс', type: 'Гравитационная пушка', description: 'В месте удара стягивает врагов и наносит урон при схлопывании.', damage: 22, magazine: 3, reload: 1.5, interval: .78, pellets: 1, spread: 0, speed: 244, range: 258, pierce: 0, bounce: 0, tint: 0xb495ff, payload: 'gravity' },
   thermite: { name: 'Термит', type: 'Плазменный карабин', description: 'Снаряд оставляет на месте удара горячую зону. Враги внутри получают урон, пока плазма не рассеется.', damage: 20, magazine: 6, reload: 1.35, interval: 0.43, pellets: 1, spread: 0.028, speed: 450, range: 255, pierce: 0, bounce: 0, tint: 0xff934b, payload: 'plasma' },
-  ...slumWeapons, ...ironWeapons, ...rotWeapons, ...dataWeapons, ...zeroWeapons
+  ...legends, ...slumWeapons, ...ironWeapons, ...rotWeapons, ...dataWeapons, ...zeroWeapons
 } as const;
 export type WeaponId = keyof typeof weapons;
 export const classicWeapons = ['shard', 'grave', 'nerve', 'prism', 'pulse'] as const satisfies readonly WeaponId[];
@@ -34,6 +35,7 @@ export const supplies = {
 export type SupplyService = keyof typeof supplies;
 
 export const implants = {
+  ...curses,
   arc: { name: 'Дуга', family: 'Электроника', load: 14, color: '#00e5ff', text: 'Прямое попадание бьёт молнией по другой цели поблизости. Между цепями 0,3 с.' },
   echo: { name: 'Дуплекс', family: 'Кинетика', load: 12, color: '#ffb629', text: 'Каждый третий выстрел добавляет заряд с 70% урона. Повторный заряд не запускает эффекты прямых попаданий.' },
   mirror: { name: 'Зеркало', family: 'Аномалия', load: 10, color: '#bf9cff', text: 'Летящие снаряды получают ещё один рикошет.' },
@@ -72,7 +74,7 @@ export const implants = {
 export type ImplantId = keyof typeof implants;
 export const clinicCosts = { reactor: 24, cascade: 21, phase: 20 } as const satisfies Partial<Record<ImplantId, number>>;
 export type ClinicImplantId = keyof typeof clinicCosts;
-export const implantIds = (Object.keys(implants) as ImplantId[]).filter(id => !Object.hasOwn(clinicCosts, id));
+export const implantIds = (Object.keys(implants) as ImplantId[]).filter(id => !Object.hasOwn(curses, id) && !Object.hasOwn(clinicCosts, id));
 
 export const consumables = {
   medkit: { name: 'Аптечка', description: 'Восстанавливает до 35 HP при использовании.', amount: 35, price: 28, key: 'Z' },

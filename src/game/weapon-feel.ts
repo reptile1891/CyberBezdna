@@ -28,6 +28,8 @@ function feel(kind: Mechanism, settle: number, lift: number, reach: number, repo
 }
 
 export const weaponFeel = {
+  verdict: feel('slide', .24, .39, 17, .75), lullaby: feel('coil', .16, .19, 20, 1.24),
+  mincer: feel('disk', .32, .37, 22, .72), fault: feel('phase', .13, .14, 18, 1.35),
   shard: feel('slide', .105, .17, 15, 1.02), grave: feel('pump', .245, .33, 12, .95),
   nerve: feel('auto', .073, .09, 11, 1.04), prism: feel('lens', .13, .12, 21, 1.01),
   pulse: feel('coil', .175, .20, 27, .99), parasite: feel('organic', .14, .20, 13, .95),

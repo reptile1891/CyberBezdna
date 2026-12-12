@@ -1,3 +1,4 @@
+import { validOuting, type Outing } from './outings';
 import { validCity, type City } from './city';
 import { validFinish } from './finishes';
 import { hazards, validTelemetry, type Attacker, type Telemetry } from './telemetry';
@@ -90,6 +91,7 @@ export interface RunCheckpoint {
   telemetry?: Telemetry;
   echo?: EchoSite;
   broken?: number[];
+  outing?: Outing;
   battleTraces?: BattleTrace[];
   groundGuns?: (Point & { gun: Gun })[];
   cacheDrops?: { roomId: number; weapon: WeaponId }[];
@@ -302,6 +304,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   })) return null;
   if (c.echo !== undefined && (!c.echo || !position(c.echo) || !roomId(c.echo.roomId) ||
       typeof c.echo.read !== 'boolean' || !isSignal(c.echo.signal))) return null;
+  if (c.outing !== undefined && !validOuting(c.outing, position)) return null;
   if (c.telemetry !== undefined && !validTelemetry(c.telemetry)) return null;
   if (c.broken !== undefined && !list(c.broken, 128, natural)) return null;
   if (c.battleTraces !== undefined && !list(c.battleTraces, TRACE_LIMIT, value => {
