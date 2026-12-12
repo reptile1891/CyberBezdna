@@ -1,24 +1,34 @@
 import Phaser from 'phaser';
 import room from '../art/shelter/quarters.webp';
-import { earnedRelics, relicIcon } from '../ui/shelter-wall';
+import { earnedRelics } from '../ui/shelter-wall';
 import { pinned } from '../ui/album';
-import { animate } from './animation';
+import casual from '../art/shelter/rif-home.png';
 import { facingOctant } from './enemy-art';
 import { keyName } from './input-settings';
 import type { Options } from './shelter';
 import type { Point } from './world';
 
+// South, southeast, east, northeast, north. Mirror the three westward views.
+const viewRows=[2,1,0,1,2,3,4,3];
+const breath=[0,0,1,2,2,2,1,0];
+const strideLength=57;
 const stops=[
-  {id:'things',label:'Наши вещи',x:84,y:152,pin:68},
-  {id:'diary',label:'Дневник',x:225,y:155,pin:54},
-  {id:'album',label:'Снимки',x:345,y:148,pin:100},
-  {id:'trophies',label:'Трофеи',x:445,y:150,pin:63},
+  {id:'things',label:'Наши вещи',x:84,y:167,pin:61},
+  {id:'diary',label:'Дневник',x:225,y:168,pin:43},
+  {id:'album',label:'Снимки',x:312,y:169,pin:42},
+  {id:'trophies',label:'Трофеи',x:445,y:166,pin:62},
 ] as const;
 type Spot=typeof stops[number];
 
+// Leave room for the open trunk and the radio table at the foot of the screen.
+const floorEnd=(x:number)=>Math.min(224,205+Math.max(0,x-128),179+Math.max(0,425-x));
+
 export class Quarters extends Phaser.Scene {
   constructor() {super('quarters');}
-  preload() {if(!this.textures.exists('quarters')) this.load.image('quarters',room);}
+  preload() {
+    if(!this.textures.exists('quarters')) this.load.image('quarters',room);
+    if(!this.textures.exists('rif-home')) this.load.spritesheet('rif-home',casual,{frameWidth:80,frameHeight:130});
+  }
   private tick?: (dt:number)=>void;
   update(_time:number,delta:number) {this.tick?.(Math.min(.05,delta/1000));}
 
@@ -28,12 +38,27 @@ export class Quarters extends Phaser.Scene {
     const available=stops.filter(s=>s.id!=='things'||view.things.length);
     controls.enable(true);
     this.add.image(256,144,'quarters').setDisplaySize(512,288);
-    const shadow=this.add.ellipse(0,0,39,11,0x080a1e,.62);
-    const parts=['legs','body'].map(name=>({name,sprite:this.add.image(0,0,'metro-pilot-diver','diver-'+name+'-6-idle/0')}));
+    // Reuse the diary silhouettes in the scene so Riff can walk in front of the shelf.
+    earnedRelics(view.stats).forEach(([id,,light,base,edge,core],i)=>{
+      const key='home-relic-'+id;
+      if(!this.textures.exists(key)) {
+        const texture=this.textures.createCanvas(key,24,24)!;
+        const ctx=texture.getContext();
+        for(const [color,path] of [['#465676',base],['#abbdd0',edge],[light,core],
+          ['#132037','M11 11h3v3h-3z'],[light,'M4 23h16v1H4z']]) {
+          ctx.fillStyle=color;
+          ctx.fill(new Path2D(path));
+        }
+        texture.refresh();
+      }
+      this.add.image(411+i%3*34,97+Math.floor(i/3)*22,key).setScale(.79);
+    });
+    const shadow=this.add.ellipse(0,0,41,10,0x080a1e,.57);
+    // The boots meet the floor on row 119. Bed length is 110 world units.
+    const rif=this.add.image(0,0,'rif-home',0).setOrigin(.5,119/130).setScale(.79);
     ui.innerHTML=`<div class="home-banner"><b>КОМНАТА РИФА</b></div>
       <nav class="home-nav"><button data-return>← В убежище</button></nav>
       <div class="room-layer"><img class="pinned" alt="" src="${pinned(view.stats).src}">
-        <div class="shelf">${earnedRelics(view.stats).map(relicIcon).join('')}</div>
         ${available.map(s=>`<button class="home-pin" data-room="${s.id}" style="left:${s.x/5.12}%;top:${s.pin/2.88}%;--ink:#ffdfaa"><span>${s.label}</span></button>`).join('')}
       </div><div class="home-instructions"><button data-use hidden></button></div>`;
     const layer=ui.querySelector<HTMLElement>('.room-layer')!;
@@ -52,7 +77,7 @@ export class Quarters extends Phaser.Scene {
       this.scene.start('shelter',{...options,arrival:'bunk'});
     };
     ui.querySelector<HTMLButtonElement>('[data-return]')!.onclick=back;
-    let x=256,y=213,facing=6,stride=0,clock=0,paused=false;
+    let x=256,y=211,facing=1,stride=0,clock=0,paused=false;
     let goal:Point|undefined, target:Spot|undefined;
     const nearest=()=>available.find(s=>Math.hypot(s.x-x,s.y-y)<34);
     const open=(s?:Spot)=>{
@@ -69,10 +94,11 @@ export class Quarters extends Phaser.Scene {
       const cursor=mobile.toCanvas({x:e.clientX,y:e.clientY});
       const p=this.cameras.main.getWorldPoint(cursor.x,cursor.y);
       if(p.y>260 && Math.abs(p.x-256)<65) return back();
-      const s=available.find(s=>p.y<139 && Math.abs(p.x-s.x)<(s.id==='album'?38:56));
+      const s=available.find(s=>p.y<139 && Math.abs(p.x-(s.id==='album'?345:s.x))<(s.id==='album'?39:56));
       if(s) return visit(s);
       target=undefined;
-      goal={x:Phaser.Math.Clamp(p.x,32,478),y:Phaser.Math.Clamp(p.y,146,224)};
+      const destX=Phaser.Math.Clamp(p.x,32,478);
+      goal={x:destX,y:Phaser.Math.Clamp(p.y,165,floorEnd(destX))};
     };
     canvas.addEventListener('click',tap);
     this.tick=dt=>{
@@ -90,27 +116,27 @@ export class Quarters extends Phaser.Scene {
       if(mag>.01) {
         goal=target=undefined;
         x=Phaser.Math.Clamp(x+step*input.x/Math.max(1,mag),32,478);
-        y=Phaser.Math.Clamp(y+step*input.y/Math.max(1,mag),146,224);
+        y=Phaser.Math.Clamp(y+step*input.y/Math.max(1,mag),165,floorEnd(x));
       } else if(goal) {
         const d=Math.hypot(goal.x-x,goal.y-y);
         if(d<=step) {x=goal.x;y=goal.y;arrived=target;goal=target=undefined;}
         else {x+=step*(goal.x-x)/d;y+=step*(goal.y-y)/d;}
       }
+      y=Math.min(y,floorEnd(x));
       clock+=dt;
       const travel=Math.hypot(x-px,y-py);
       if(travel>.01) {
         facing=facingOctant(Math.atan2(y-py,x-px));
         const count=Math.floor(stride*2);
-        stride+=travel/53;
+        stride+=travel/strideLength;
         if(Math.floor(stride*2)!==count) audio.play('step-metal',.94,.22);
       }
       if(arrived) facing=6;
-      shadow.setPosition(x,y);
+      shadow.setPosition(x,y-2);
       const moving=!arrived && travel>.01;
-      for(const {name,sprite} of parts) {
-        animate(sprite,'diver-'+name+'-'+facing+(moving?'-run':'-idle'),moving?stride:clock*.68,true,true);
-        sprite.setScale(1.04).setPosition(Math.round(x),Math.round(y)-25);
-      }
+      const pose=moving ? 3+Math.floor(stride*8)%8 : breath[Math.floor(clock*2.7)%8];
+      rif.setFrame(viewRows[facing]*11+pose).setFlipX(facing>=3 && facing<=5)
+        .setPosition(Math.round(x),Math.round(y));
       const near=nearest();
       use.hidden=!near;
       if(near) {
