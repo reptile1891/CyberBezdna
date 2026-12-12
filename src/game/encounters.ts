@@ -66,7 +66,7 @@ export class Encounters {
       if(room) {
         room.rescue=who.name;
         const body=r.add.image(rescue.x,rescue.y+5,'home-residents',who.frame)
-          .setOrigin(.5,1).setDisplaySize(29,30).setDepth(9).setVisible(false);
+          .setOrigin(.5,1).setDisplaySize(22.5,30).setDepth(9).setVisible(false);
         this.survivor={room,body,tag:label(who.name,'#ffcb71').setPosition(rescue.x,rescue.y-26)};
       }
     }

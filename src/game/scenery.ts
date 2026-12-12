@@ -1,6 +1,6 @@
 import { PassageSigns } from './wayfinding';
 import { SurveyRoute } from './survey-route';
-import { dressErebusTiles, EREBUS_GID, EREBUS_TILES } from './erebus-walls';
+import { districtSurface, DISTRICT_GID, DISTRICT_TILES, frontages, dressErebusTiles, EREBUS_GID, EREBUS_TILES } from './erebus-walls';
 import { slumNight } from './slum-night';
 import type { LivingRoom } from './living-room';
 import { zeroPlans } from './data/zero-rooms';
@@ -155,6 +155,7 @@ export class Scenery {
       const rx = Math.floor(room.width / 2);
       const ry = Math.floor(room.height / 2);
       const style = styleFor(metro, room);
+      const painted = metroPilot && !(metro.biome === 'slums' && slumNight(room));
       const stationCrossing = !!room.station && stationDoors(metro, room)[0];
       const rim = metroPilot && room.architecture?.plan ? 1 : 0;
       for (let y = room.y - ry - rim; y <= room.y + ry + rim; y++) {
@@ -168,6 +169,13 @@ export class Scenery {
             data[y][x] = room.station ? stationSurface(room, x, y, stationCrossing, tile, data[y][x])
               : room.architecture ? architectureTile(metro, x, y, tile, data[y][x], room)
               : metroPilotSurface(tile, data[y][x], x, y, room, tileVariant(metro.seed, x >> 1, y >> 1), room.id === trainRoom);
+            const gid = data[y][x];
+            const zone = (gid - ARCHITECTURE_GID) % 40;
+            if (painted && !outside && (room.station
+              ? gid >= STATION_TILE_GID + 32 && gid < STATION_TILE_GID + 56
+              : gid >= ARCHITECTURE_GID && gid < ARCHITECTURE_GID + 240 && (zone < 16 || zone >= 32))) {
+              data[y][x] = districtSurface(metro, x, y);
+            }
             continue;
           }
           if (tile !== Tile.Panel && tile !== Tile.Plate) continue;
@@ -194,6 +202,7 @@ export class Scenery {
     if (stationSet) sets.push(stationSet);
     if (authoredSet) sets.push(authoredSet);
     if (metroPilot) sets.push(map.addTilesetImage(EREBUS_TILES, EREBUS_TILES, pixels, pixels, 0, 0, EREBUS_GID)!);
+    if (metroPilot) sets.push(map.addTilesetImage(DISTRICT_TILES, DISTRICT_TILES, pixels, pixels, 0, 0, DISTRICT_GID)!);
     this.layer = map.createLayer(0, sets, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
     // A tile of overscan covers camera shake and rounding on the Zero level.
     if (metro.biome === 'zero') this.layer.setCullPadding(1, 1);
@@ -310,6 +319,9 @@ export class Scenery {
   private furnish(room: Room, items: MetroProp[], lights: RoomLight[], board: Phaser.GameObjects.Image,
     label: SignId) {
     this.signs.set(room.id, board);
+    if (this.neon && !(this.metro.biome === 'slums' && slumNight(room))) {
+      frontages(board.scene, this.metro, room, items);
+    }
     if (this.neon?.mount(room, items, board, label)) {
       const oldLights = new Set(lights.map(light => light.sprite));
       this.decor.set(room.id, items.filter(item => item.type !== 'Image' || !oldLights.has(item as Phaser.GameObjects.Image)));
@@ -418,7 +430,7 @@ export class Scenery {
       if (cycle.sprite.visible) animate(cycle.sprite, cycle.clip, elapsed * cycle.rate + i * 0.27, true);
     }
     const sign = this.signs.get(room.id);
-    living?.update(room.id, this.decor.get(room.id) ?? [], elapsed, this.lightMode, sign);
+    living?.update(room.id, this.decor.get(room.id) ?? [], elapsed, this.lightMode, sign, flashes);
     if (this.neon?.tick(room, elapsed, flashes && !this.lightMode)) return;
     const beat = elapsed + room.id * .61;
     // Keep an electrical flutter on the actual sign in both graphics modes.

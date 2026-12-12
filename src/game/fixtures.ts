@@ -56,9 +56,11 @@ export class Fixtures {
   private next = 0;
 
   private tag?: Phaser.GameObjects.Image;
+  private readonly scan: Phaser.GameObjects.Graphics;
 
   constructor(scene: Phaser.Scene, world: Metro, saved: number[] = [], past?: District,
     private remember?: (scar: NonNullable<District['scar']>) => void) {
+    this.scan=scene.add.graphics().setDepth(6.7);
     if (!scene.textures.exists('reef-tag')) {
       scene.textures.generate('reef-tag', { pixelWidth: 1, palette, data: [
         '....................4.......',
@@ -181,6 +183,10 @@ export class Fixtures {
       at.light?.setVisible(false);
       at.debris?.setVisible(true);
       at.sprite.setTexture('fixture-off-' + at.kind);
+      if (!fx.light) {
+        fx.atmosphere(at,at.kind==='pipe' ? 'steam' : 'motes',0xb7d2ef,outward);
+        if(at.kind==='monitor' || at.kind==='lamp' || at.kind==='advert') fx.armorPlate(at,outward);
+      }
       const glass = at.kind === 'bottles' || at.kind === 'window' || at.kind === 'lamp';
       fx.burst(at, glass ? 0x9feafa : 0xffc167, 6, 62, outward);
       sound(glass ? 'rot-glass' : at.kind === 'pipe' ? 'slum-steam' : 'electric', at);
@@ -190,14 +196,30 @@ export class Fixtures {
 
   tick(room: Room, elapsed: number, fx: Effects, surveyed: (at: Point) => boolean) {
     if (elapsed < this.next) return;
-    this.next = elapsed + .2;
+    this.next = elapsed + .16;
+    this.scan.clear();
     if (this.tag && !this.tag.visible && surveyed(this.tag)) this.tag.setVisible(true);
     let budget = fx.light ? 1 : 3;
     for (const at of this.mounts.values()) {
       if (!at.sprite.visible && surveyed(at)) at.sprite.setVisible(true);
       if (at.light) at.light.visible = at.sprite.visible && at.room === room.id && !fx.light && !this.damaged.has(at.id);
       if (at.debris) at.debris.visible = at.sprite.visible && this.damaged.has(at.id);
-      if (at.room !== room.id || !at.sprite.visible || !budget || elapsed < at.next || !this.damaged.has(at.id)) continue;
+      if (at.room !== room.id || !at.sprite.visible) continue;
+      const phase = elapsed + (at.id%13)*.38;
+      if (!this.damaged.has(at.id)) {
+        if(fx.light) continue;
+        if(at.kind==='monitor' || at.kind==='advert') {
+          const line = Math.floor(phase*4)%4;
+          this.scan.fillStyle(at.kind==='monitor'?0xb3ffff:0xff9ebe,.62)
+            .fillRect(at.x-4,at.y-2+line,8,1);
+        } else if(at.kind==='pipe' && phase%3.8<1.1) {
+          const drop=phase%3.8;
+          if(drop<.76) this.scan.fillStyle(0x9fe5ff,.8).fillRect(at.x,at.y+3+Math.floor(drop*drop*19),1,2);
+          else this.scan.lineStyle(1,0x9fe5ff,1.1-drop).strokeEllipse(at.x,at.y+15,(drop-.76)*29,3,8);
+        }
+        continue;
+      }
+      if (!budget || elapsed < at.next) continue;
       if (at.kind !== 'pipe' && at.kind !== 'cable') continue;
       const steam = at.kind === 'pipe';
       at.next = elapsed + (steam ? 1.4 : 2.7) + (at.id % 5) * .19;

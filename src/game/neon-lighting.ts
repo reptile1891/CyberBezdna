@@ -1,4 +1,4 @@
-import { EREBUS_ATLAS } from './erebus-walls';
+import { ELEVATIONS, EREBUS_ATLAS } from './erebus-walls';
 import Phaser from 'phaser';
 import { neonFixtures, neonPalettes, neonPilot } from './data/neon';
 import type { MetroProp } from './metro-pilot-decor';
@@ -57,7 +57,8 @@ export class NeonLighting {
     const biome = this.world.biome;
     const relit = biome === 'iron' || biome === 'rot' || biome === 'data';
     const core = biome === 'zero' && room.kind === 'boss';
-    const equipment = items.filter(item => item.type === 'Image' && item.texture.key === EREBUS_ATLAS);
+    const equipment = items.filter(item => item.type === 'Image' &&
+      (item.texture.key === EREBUS_ATLAS || item.texture.key === ELEVATIONS));
     if (!room.station && (equipment.length || relit || core)) {
       const sources: Spill[] = [];
       const reach = core ? 114 : relit ? 90 : 68;

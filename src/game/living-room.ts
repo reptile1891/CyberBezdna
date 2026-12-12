@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { ELEVATIONS } from './erebus-walls';
 import { animate } from './animation';
 import type { MetroProp } from './metro-pilot-decor';
 import type { Sound } from './audio';
@@ -52,6 +53,10 @@ interface Emitter extends Device {
 
 export class LivingRoom {
   private room = -1;
+  private walls: Prop[] = [];
+  private struck?: { panel:Prop; end:number };
+  private nextHit = 0;
+  private exhaust = 0;
   private emitters: Emitter[] = [];
   private readonly highlights: Phaser.GameObjects.Graphics;
   private readonly vent: Phaser.GameObjects.Image;
@@ -62,10 +67,75 @@ export class LivingRoom {
     this.vent = scene.add.image(0, 0, 'motion', 'vent-loop/0').setScale(.62).setDepth(4.5).setVisible(false);
   }
 
-  update(room: number, items: readonly Prop[], elapsed: number, light: boolean, sign?: Prop) {
+  // A transient power dip on the actual struck bay, separate from breakable fixtures.
+  contact(point: Point, time: number) {
+    if (time < this.nextHit) return;
+    const panel = this.walls.find(p => Math.abs(point.x-p.x)<24 && Math.abs(point.y-p.y+8)<18);
+    if (!panel) return;
+    this.nextHit = time + .65;
+    this.struck = { panel, end:time+.36 };
+    this.emit(point, this.biome==='rot' ? 'motes' : 'steam', 0x9ca7ba, -1.6);
+  }
+
+  private activity(time: number, flashes: boolean) {
+    const g = this.highlights;
+    for (const p of this.walls) {
+      const t = time + p.x*.037;
+      const model = Number(p.frame.name)%3;
+      const {x,y}=p;
+      if (this.struck?.panel===p && time<this.struck.end) {
+        g.fillStyle(0x040418,flashes ? .35 : .14).fillRect(x-24,y-31,48,31);
+      }
+      switch(this.biome) {
+        case 'metro': {
+          const phase = t%4;
+          for(let i=0;i<5;i++) {
+            g.fillStyle(0xa6ebff,.35).fillRect(x-20+(i*11+Math.floor(t))%41,y-1+Math.floor((i*3+t*4)%18),1,1);
+          }
+          if(model===1) g.fillStyle(0xffcc77,phase<.26?.89:.28).fillRect(x-11,y-21,8,1);
+          break;
+        }
+        case 'slums':
+          if(model===2) g.fillStyle(0xffabe5,.58).fillRect(x-9,y-22+Math.floor(t*4)%11,8,1);
+          break;
+        case 'iron':
+          if(model===2) for(let j=0;j<3;j++) {
+            const h=Math.round(Math.sin(t*3+j)*2);
+            g.fillStyle(0x453531).fillRect(x-16+j*12,y-17+h,8,3);
+            g.fillStyle(0xffb564,.9).fillRect(x-15+j*12,y-17+h,5,1);
+          }
+          if(model===1) g.fillStyle(0xffac37,.2+.12*Math.sin(t*5)).fillRect(x-10,y-12,19,4);
+          break;
+        case 'rot':
+          if(model===1) for(let j=0;j<7;j++) {
+            const rise=(t*7+j*3)%15;
+            g.fillStyle(0xe4ff92,.78).fillRect(x-14+j%3*13+Math.round(2*Math.sin(j+rise)),y-6-Math.floor(rise),1,1);
+          }
+          break;
+        case 'data':
+          for(let j=0;j<3;j++) {
+            g.fillStyle(0x85eaff,.88).fillRect(x-16+j*13,y-23+(j*7+Math.floor(t*3))%16,3,1);
+          }
+          break;
+        case 'zero': {
+          const k=Math.round(3*Math.sin(t*1.6));
+          g.fillStyle(0xff91d6,.58).fillTriangle(x+6,y-6+k,x+4,y-8+k,x+8,y-10+k);
+          g.fillStyle(0xffcd74,.65).fillRect(x-19,y-27-k,1,6);
+        }
+      }
+      if(time>=this.exhaust && (this.biome==='iron' && model!==2 || this.biome==='slums' && model===1)) {
+        this.exhaust=time+1.85;
+        this.emit({x:x-5,y:y-12},'steam',0xedd1ae,-1.7);
+      }
+    }
+  }
+
+  update(room: number, items: readonly Prop[], elapsed: number, light: boolean, sign?: Prop, flashes=true) {
     if (room !== this.room) {
       for (const emitter of this.emitters) emitter.sprite.setAlpha(emitter.base);
       this.room = room;
+      this.struck = undefined;
+      this.walls = items.filter(p => p.texture.key===ELEVATIONS).slice(0,4);
       this.emitters = [];
       for (const [index, device] of devices[this.biome].entries()) {
         const fixture = items.find(item => device.match.test(String(item.frame.name)) &&
@@ -80,6 +150,7 @@ export class LivingRoom {
     }
     if (this.highlights.visible) this.highlights.clear();
     this.highlights.setVisible(!light);
+    if (!light) this.activity(elapsed,flashes);
     const fan = this.biome === 'metro' ? this.emitters.find(emitter => emitter.shape === 'motes'
       && !String(emitter.sprite.frame.name).startsWith('vent-loop/')) : undefined;
     this.vent.setVisible(!!fan);

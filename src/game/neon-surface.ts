@@ -40,6 +40,8 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
     const wet = material === 'wet' || world.biome === 'slums' && material === 'apron' && (!night || ((wx + wy + world.seed) & 3) === 0);
     const metal = tile === Tile.Plate || tile === Tile.TrackX || tile === Tile.TrackY || tile === Tile.Grate;
     const unit = TILE / size;
+    const north = solid(world.tiles[wy-1]?.[wx] ?? Tile.Void);
+    const west = solid(world.tiles[wy]?.[wx-1] ?? Tile.Void);
     for (let py = 0; py < unit; py++) for (let px = 0; px < unit; px++) {
       const x = wx * TILE + px * size, y = wy * TILE + py * size;
       const offset = ((ty * unit + py) * width + tx * unit + px) * 4;
@@ -105,6 +107,15 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
         image.data[offset + 1] = shadow[1];
         image.data[offset + 2] = shadow[2];
         image.data[offset + 3] = Math.round(63 * (1 - strength / .04));
+      }
+      if (!night && (north || west)) {
+        const contact = Math.max(0, north ? 1 - py*size/10 : 0, west ? .62 - px*size/8 : 0);
+        const shade = Math.round(138*contact);
+        const light = image.data[offset+3] * (1 - shade/255);
+        if (shade) {
+          for (let c=0;c<3;c++) image.data[offset+c] = (image.data[offset+c]*light+shadow[c]*shade)/(light+shade);
+          image.data[offset+3] = light + shade;
+        }
       }
     }
   }

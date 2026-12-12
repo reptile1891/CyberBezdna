@@ -454,6 +454,7 @@ export class Run extends Phaser.Scene implements RunView {
         const point = { x, y };
         if (!this.inCombatView(point)) return;
         if (hostile) {
+          if (!this.fx.light) this.living.contact(point, this.elapsed);
           this.fixtures?.hit(point, angle, this.fx, (sound, at) => audio.at(sound, at));
           this.fx.impact(point, tint, angle);
           audio.at('wall', point);
@@ -1589,6 +1590,7 @@ export class Run extends Phaser.Scene implements RunView {
   private wallContact(point: Point, outward: number, weapon?: WeaponId) {
     const face = { x: point.x + Math.cos(outward) * 3, y: point.y + Math.sin(outward) * 3 };
     if (!this.range && !this.scenery.hasSurveyed(face)) return;
+    if (!this.fx.light) this.living.contact(point, this.elapsed);
     this.fixtures?.hit(point, outward, this.fx, (sound, at) => this.options.audio.at(sound, at));
     this.fx.impact(face, 0xd8b38a, outward);
     this.options.audio.at('wall', face, 1.16);
@@ -2071,7 +2073,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.walking ? 'run' : 'idle';
     const bodyPhase = body === 'hurt' ? hurt / 0.21 : body === 'shoot' ? fired / fireSpan : body === 'reload' ? reload : legs;
     const { x, y } = this.player;
-    this.pilotShadow.setPosition(Math.round(x), Math.round(y + (this.metroPilot ? 8 : 5)));
+    this.pilotShadow.setPosition(Math.round(x), Math.round(y + (this.metroPilot ? 13 : 5)));
     this.pilot.setPosition(Math.round(x), Math.round(y));
     if (this.metroPilot) {
       const travel = facingOctant(this.walkAngle);
@@ -2184,7 +2186,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.metroPilot) this.heldWeapon.setDepth(Math.sin(this.aim) < -.35 ? 12.5 : 13.1);
     this.heldWeapon.setPosition(
       Math.round(this.pilot.x + Math.cos(this.aim) * reach - Math.sin(this.aim) * grip),
-      Math.round(this.pilot.y + Math.sin(this.aim) * reach + Math.cos(this.aim) * grip)
+      Math.round(this.pilot.y + Math.sin(this.aim) * reach + Math.cos(this.aim) * grip - (this.metroPilot ? 4 : 0))
     ).setRotation(rotation).setAlpha(this.pilot.alpha);
     if (controls.take('ability') && this.elapsed >= this.abilityAt) {
       this.abilityDuration = this.combat.ability(this.player) * (this.condition === 'blackout' ? 1.40 : 1);

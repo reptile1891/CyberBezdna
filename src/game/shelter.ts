@@ -23,10 +23,10 @@ import { isCrewId } from './data/shelter-story';
 
 export function preloadShelter(scene: Phaser.Scene) {
   scene.load.image('home-station', refuge);
-  scene.load.spritesheet('home-residents', neighbors, {frameWidth:256, frameHeight:258});
+  scene.load.spritesheet('home-residents', neighbors, {frameWidth:96, frameHeight:128});
   scene.load.spritesheet('home-things', things, {frameWidth:256, frameHeight:256});
-  scene.load.spritesheet('home-shift', shift, {frameWidth:144, frameHeight:160});
-  scene.load.spritesheet('home-crew', people, {frameWidth:512, frameHeight:1024});
+  scene.load.spritesheet('home-shift', shift, {frameWidth:96, frameHeight:128});
+  scene.load.spritesheet('home-crew', people, {frameWidth:64, frameHeight:128});
 }
 
 // Foot positions, destination on the floor, and label anchor are in the same 512 × 288 room.
@@ -75,6 +75,7 @@ export class Shelter extends Phaser.Scene {
   private legs!: Phaser.GameObjects.Image;
   private body!: Phaser.GameObjects.Image;
   private shadow!: Phaser.GameObjects.Ellipse;
+  private reflection!: Phaser.GameObjects.Image;
   private glow!: Phaser.GameObjects.Graphics;
   private feet:Point={x:256,y:198};
   private route:Point[]=[];
@@ -131,10 +132,12 @@ export class Shelter extends Phaser.Scene {
     for(const [i,index] of contacts.slice(-2).entries()) {
       const x=378+i*39, y=195-i*9;
       this.add.ellipse(x,y,24,6,0x10091d,.56).setDepth(y-1);
-      for(const part of ['legs','body']) this.guests.push(this.add.image(x,y-17,'metro-pilot-diver',
+      for(const part of ['legs','body']) this.guests.push(this.add.image(x,y-20,'metro-pilot-diver',
         'diver-'+part+'-2-idle/0').setTint(divers[index].tint).setDepth(y));
     }
-    this.shadow=this.add.ellipse(0,0,29,8,0x080a1e,.62);
+    this.shadow=this.add.ellipse(0,0,26,7,0x080a1e,.68);
+    this.reflection=this.add.image(0,0,'metro-pilot-diver','diver-legs-6-idle/0')
+      .setOrigin(.5,.05).setFlipY(true).setScale(.84,.5).setDepth(2).setAlpha(.18);
     this.legs=this.add.image(0,0,'metro-pilot-diver','diver-legs-6-idle/0');
     this.body=this.add.image(0,0,'metro-pilot-diver','diver-body-6-idle/0');
     this.flash=this.add.circle(0,0,5).setStrokeStyle(1,0x88ffff,.9).setDepth(4).setVisible(false);
@@ -225,7 +228,7 @@ export class Shelter extends Phaser.Scene {
       if(stats.residents[id]?.place!=='home' || this.tenants.has(id)) continue;
       const {x,y,frame}=residents[id];
       this.add.ellipse(x,y,25,6,0x080716,.62).setDepth(y-1);
-      const sprite=this.add.image(x,y+1,'home-residents',frame).setOrigin(.5,1).setDisplaySize(46,46).setDepth(y);
+      const sprite=this.add.image(x,y+1,'home-residents',frame).setOrigin(.5,1).setDisplaySize(36,48).setDepth(y);
       this.tenants.set(id,sprite);
     }
   }
@@ -314,11 +317,15 @@ export class Shelter extends Phaser.Scene {
     const phase=walking ? this.stride : this.clock*.68;
     const clip=this.facing+(walking ? '-run':'-idle');
     animate(this.legs,'diver-legs-'+clip,phase,true,true);
-    animate(this.body,'diver-body-'+clip,phase,true,true);
+    animate(this.body,'diver-body-'+this.facing+(walking ? '-walk':'-rest'),phase,true,true);
     const light=x<195 && y<158 ? 0xbfffe9 : x>315 && y<158 ? 0xb8edff : y<140 ? 0xffddaa : 0xffffff;
     this.shadow.setPosition(x,y).setDepth(y-1);
-    for(const sprite of [this.legs,this.body]) sprite.setScale(.96).setTint(light)
-      .setPosition(Math.round(x),Math.round(y)-23).setDepth(y);
+    const lit=this.opt.view.settings.quality!=='light' && y<193;
+    this.reflection.setVisible(lit);
+    if(lit) this.reflection.setFrame(this.legs.frame.name).setPosition(Math.round(x),Math.round(y))
+      .setTint(light).setAlpha(.18*Math.min(1,(193-y)/38));
+    for(const sprite of [this.legs,this.body]) sprite.setScale(.84).setTint(light)
+      .setPosition(Math.round(x),Math.round(y)-24).setDepth(y);
   }
 
   update(_time:number,delta:number) {
@@ -440,10 +447,14 @@ export class Shelter extends Phaser.Scene {
     const {quality,flashes,effects}=this.opt.view.settings;
     const low=quality==='light' || effects==='reduced';
     for(const [id,sprite] of this.tenants) {
-      const {wins,evacuations,residents}=this.opt.view.stats;
+      const {wins,evacuations,residents:neighbors}=this.opt.view.stats;
       const dx=this.feet.x-sprite.x;
+      const frame=residents[id].frame;
       if(Math.abs(dx)>10) sprite.setFlipX(dx<0);
-      if(readyToTalk(id,residents,wins+evacuations)) {
+      const working=Math.hypot(dx,this.feet.y-sprite.y)>52 && (t+frame*2)%7<4;
+      const pose=frame+(working ? 3 : 0);
+      if(Number(sprite.frame.name)!==pose) sprite.setFrame(pose);
+      if(readyToTalk(id,neighbors,wins+evacuations)) {
         const x=sprite.x,y=sprite.y-53;
         g.fillStyle(0x0b1524).fillRoundedRect(x-9,y-5,18,10,3).fillTriangle(x-3,y+4,x,y+8,x+3,y+4)
           .fillStyle(0xffcc79).fillRect(x-5,y-1,2,2).fillRect(x-1,y-1,2,2).fillRect(x+3,y-1,2,2);
@@ -451,7 +462,7 @@ export class Shelter extends Phaser.Scene {
     }
     this.guests.forEach((sprite,i)=>{
       const part=i%2 ? 'body' : 'legs';
-      animate(sprite,'diver-'+part+'-'+(i<2 ? 1 : 3)+'-idle',t*.55+i*.01,true,true);
+      animate(sprite,'diver-'+part+'-'+(i<2 ? 1 : 3)+(part==='body' ? '-rest':'-idle'),t*.55+i*.01,true,true);
       sprite.setScale(.72);
     });
     const beat=flashes && !low ? .6+.35*Math.sin(t*3) : .74;
@@ -464,6 +475,19 @@ export class Shelter extends Phaser.Scene {
       .fillStyle(0xa6fdff,.45).fillRect(354,58+Math.floor(t*20)%17,22,1)
       .fillStyle(0xffcc66,beat*.14).fillEllipse(256,100,75,15,12);
     this.details.animate(g,t,low,beat);
+    for(const id of team) {
+      const {sprite,x,y,pose}=this.staff[id];
+      const hue=id==='kira' ? 0x7deaff : id==='mark' ? 0xffaf59 : 0x80ffc2;
+      if(pose>=8 && !low) {
+        const toolX=x+(sprite.flipX ? -5 : 5);
+        if(id==='mark') {
+          const weld=t%2.6;
+          if(flashes && weld<.32) for(let j=0;j<4;j++) {
+            g.fillStyle(hue,1-weld*3).fillRect(Math.round(toolX+Math.sin(j*4)*weld*32),Math.round(y-30+weld*weld*120+j),1,1);
+          }
+        } else g.fillStyle(hue,beat*.22).fillEllipse(toolX,y-30,14,9,10);
+      }
+    }
     if(low) return;
     for(const [x,y] of [[47,183],[406,202],[481,169]]) {
       g.fillStyle(0xff8726,beat*.13).fillEllipse(x,y,42,37,10);

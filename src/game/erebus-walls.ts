@@ -1,3 +1,6 @@
+import floor from '../art/architecture/districts.webp';
+import elevations from '../art/architecture/elevations.png';
+import type { MetroProp } from './metro-pilot-decor';
 import type Phaser from 'phaser';
 import type { Mass } from './data/rooms/blueprint';
 import type { Metro, Room } from './world';
@@ -17,6 +20,8 @@ const directions = [[0,-1],[1,0],[0,1],[-1,0]] as const;
 export function loadErebusWalls(scene: Phaser.Scene) {
   scene.load.atlas(atlas, picture, frames);
   scene.load.image(EREBUS_TILES, tiles);
+  scene.load.image(DISTRICT_TILES, floor);
+  scene.load.spritesheet(ELEVATIONS, elevations, { frameWidth: 96, frameHeight: 96, margin: 2, spacing: 4 });
 }
 
 // Each entry is a complete artwork with a matching architectural function.
@@ -104,5 +109,51 @@ export function dressErebusTiles(world: Metro, data: number[][], preservedRooms:
         data[y][x] = band+16+(horizontal ? 0 : 5)+kind;
       }
     }
+  }
+}
+
+// One continuous material per district. Sample in world space so adjacent
+// rooms meet at the same seam. Rail beds, service markings and exits stay intact.
+export const DISTRICT_TILES = 'district-surfaces';
+export const DISTRICT_GID = 1024;
+export const ELEVATIONS = 'district-elevations';
+
+export function districtSurface(world: Metro, x: number, y: number) {
+  const band = bands[world.biome];
+  const u = (x + (world.seed >>> 4)) % 12 + 12 * (band % 2);
+  const v = (y + (world.seed >>> 12)) % 12 + 12 * (band >> 1);
+  return DISTRICT_GID + v * 24 + u;
+}
+
+// The facade includes the wall's raised lip, its contact shadow and the
+// broken reflection on the pavement. Only one tile of the latter is walkable.
+export function frontages(scene: Phaser.Scene, world: Metro, room: Room, items: MetroProp[]) {
+  const rx = room.width >> 1, ry = room.height >> 1;
+  const row = bands[world.biome];
+  const wall = (x: number, y: number) => world.tiles[y]?.[x] ?? Tile.Void;
+  const left = room.x - rx, right = room.x + rx;
+  const face = (x: number) => {
+    for (let y = room.y - ry - 1; y < room.y - 1; y++) {
+      if (!solid(wall(x,y))) break;
+      if (wall(x,y) !== Tile.Wall || solid(wall(x,y+1))) continue;
+      if (wall(x,y-1) !== Tile.Void && wall(x,y-1) !== Tile.Wall) break;
+      return y;
+    }
+  };
+  const occupied = items.filter(item => item.depth >= 2 && item.texture.key !== 'effects' &&
+    !String(item.frame.name).startsWith('station-wall')).map(item => item.getBounds());
+  let n = 0;
+  for (let x = left; x <= right-2; x++) {
+    const y = face(x);
+    if (y === undefined || face(x+1) !== y || face(x+2) !== y) continue;
+    const px = x*TILE, py = (y+1)*TILE;
+    if (occupied.some(b => b.right > px+2 && b.left < px+46 && b.bottom > py-31 && b.top < py-1)) continue;
+    // Keep catering windows in public areas and the lab's tanks on the ward side.
+    const variant = (world.seed + room.id + n++) % 3;
+    const style = world.biome === 'slums' && variant === 1 && !/рынок|пассаж|бар/i.test(room.name) ? 0 : variant;
+    const sprite = scene.add.image(px+24, py, ELEVATIONS, row*3+style)
+      .setOrigin(.5,2/3).setScale(.5).setDepth(3.9).setVisible(false);
+    items.push(sprite);
+    x += 2;
   }
 }

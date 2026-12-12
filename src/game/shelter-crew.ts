@@ -32,18 +32,18 @@ export function updateResident(actor:Residents[CrewId],dt:number,feet:Point,call
     sprite.setFlipX((dx<0)!==(row===0));
     return;
   }
-  let frame=4;
+  let frame=8;
   if (actor.waiting>0) {
     actor.waiting-=dt;
     const remaining=actor.waiting;
-    if (remaining>1 && remaining%3.1<1.3) frame=5;
+    if (remaining>1 && remaining%3.1<1.3) frame=9;
   } else {
     const diff=shift.stations[actor.index]-actor.x;
     const step=Math.min(Math.abs(diff),dt*29);
     actor.left=diff<0;
     actor.x+=Math.sign(diff)*step;
     actor.stride+=step;
-    frame=Math.floor(actor.stride/6)%4;
+    frame=Math.floor(actor.stride/4)%8;
     sprite.x=shadow.x=Math.round(actor.x);
     if (step>=Math.abs(diff)) {
       actor.index=(actor.index+1)%shift.stations.length;
@@ -53,6 +53,6 @@ export function updateResident(actor:Residents[CrewId],dt:number,feet:Point,call
   }
   if (actor.pose!==frame) {
     actor.pose=frame;
-    sprite.setTexture('home-shift',row*6+frame).setDisplaySize(44,49).setFlipX(actor.left);
+    sprite.setTexture('home-shift',row*10+frame).setDisplaySize(36,48).setFlipX(actor.left);
   }
 }

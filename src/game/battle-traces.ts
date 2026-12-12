@@ -25,6 +25,11 @@ export class BattleTraces {
           palette:{...Phaser.Create.Palettes.ARNE16,0:dark,1:body,2:glint}, pixelWidth:1
         });
       }
+      scene.textures.generate('impact-crack', {
+        data:['...........1.','..2...1..11..','...1.0011....','..1000002..1.','11000000111..',
+          '..2000000....','..10002101...','.1...1...01..','....1......2.'],
+        palette:{...Phaser.Create.Palettes.ARNE16,0:'#0a0a17',1:'#313047',2:'#938688'}, pixelWidth:1
+      });
       scene.textures.generate('plasma-burn', {
         data: ['.....0....','..10000...','..0100100.','.00122100.','0012332100','..0012210.','...01010..','....00....'],
         palette: { ...Phaser.Create.Palettes.ARNE16, 0:'#170f1c',1:'#522835',2:'#b55138',3:'#e88449' }, pixelWidth: 1
@@ -56,7 +61,12 @@ export class BattleTraces {
       .setScale(1).setDepth(5.1).setAlpha(.88);
     this.marks.push({ trace, sprite });
     if (trace.kind === 'oil' || trace.kind === 'blood') {
-      sprite.setTexture(trace.kind+'-spill').setDepth(4.95);
+      const width=1.2+(Math.floor(trace.x+trace.y)&3)*.14;
+      sprite.setTexture(trace.kind+'-spill').setScale(width,1.15).setDepth(4.95);
+      return;
+    }
+    if (trace.kind === 'chip') {
+      sprite.setTexture('impact-crack').setDepth(6.35).setScale(.78);
       return;
     }
     if (trace.kind === 'burn') {
@@ -68,10 +78,9 @@ export class BattleTraces {
       return;
     }
     const blood = trace.kind === 'drop';
-    const chip = trace.kind === 'chip' || blood;
-    sprite.setTexture(chip ? 'effects' : 'living-effects', chip ? 'fragment' : 'casing')
-      .setScale(blood ? .48 : chip ? .68 : .53).setDepth(5.1).setAlpha(.88)
-      .setTint(blood ? 0xa62240 : chip ? 0x494654 : trace.kind === 'shell' ? 0xd7805e : 0xcfad67);
+    sprite.setTexture(blood ? 'effects' : 'living-effects', blood ? 'fragment' : 'casing')
+      .setScale(blood ? .48 : .62).setDepth(5.1).setAlpha(.88)
+      .setTint(blood ? 0xa62240 : trace.kind === 'shell' ? 0xd7805e : 0xcfad67);
   }
 
   checkpoint() { return this.marks.map(mark => mark.trace); }

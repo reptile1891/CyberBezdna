@@ -178,6 +178,21 @@ def corridor_detail(draw, biome, kind, colors):
         else:
             draw.line([(2,13),(6,10),(9,12),(13,8)],fill='#8370a5')
 
+# Reuse the painted pier casing and cross-ties at the joints between bays.
+piers = Image.open(ROOT/'elevations.png').convert('RGBA')
+def joint(tile, band, mask, variant):
+    base = tile.resize((32,32),Image.Resampling.NEAREST)
+    if band == 1: return base
+    x, y = 2+100*variant, 2+100*band
+    post = piers.crop((x,y,x+10,y+64)).resize((7,32), Image.Resampling.LANCZOS)
+    rail = piers.crop((x+13,y,x+80,y+8)).resize((32,5), Image.Resampling.LANCZOS)
+    if mask & 1: base.paste(rail,(0,0))
+    if mask & 4: base.paste(rail,(0,25))
+    if mask & 8: base.paste(post,(0,0))
+    if mask & 2: base.paste(post,(25,0))
+    if variant and not mask & 10: base.paste(post,(12,0))
+    return base
+
 tiles = Image.new('RGBA',(26*32,len(BIOMES)*2*32))
 for i,(biome,colors) in enumerate(BIOMES.items()):
     for variant in range(2):
@@ -186,7 +201,7 @@ for i,(biome,colors) in enumerate(BIOMES.items()):
             if mask in (2,8):
                 masonry = masonry.transpose(Image.Transpose.ROTATE_90)
             tile = detail_tile(colors,mask,variant,masonry)
-            tiles.paste(tile.resize((32,32),Image.Resampling.NEAREST),(mask*32,(i*2+variant)*32))
+            tiles.paste(joint(tile,i,mask,variant),(mask*32,(i*2+variant)*32))
     shadow,cladding,edge,light,conduit = colors
     for direction in range(2):
         for kind in range(5):

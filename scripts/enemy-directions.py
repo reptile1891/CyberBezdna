@@ -1,4 +1,5 @@
 """Bake upright, orthographic pixel animation atlases for the six enemy rosters."""
+from paint.armor import costume
 from collections import defaultdict
 from itertools import pairwise
 import json
@@ -178,7 +179,13 @@ def person(model, gear, walk, lean, lift, recoil, hot):
         model.box(shift+hand,y,12.4+lift,4.75,3.45,6.0,model.base,turn=.14*side)
         model.box(shift+hand+2.6,y*.90,12.0+lift,4.4,3.2,3.3,model.dark)
         model.box(shift-.9,y+side*2.2,18.1+lift,2.1,.92,1.0,model.glow,glow=True)
+    # Torso, boots and helmet are painted. Project only the carried equipment.
+    model.faces.clear()
     reach=lean-recoil
+    for side in (-1,1):
+        if gear in ('rifle','sniper','heavy','shotgun','pack') and side<0: continue
+        model.box(4.4+reach*.6,side*4.4,13+lift,6.8,2.4,2.6,model.dark,turn=side*.16)
+        model.box(6+reach*.8,side*4.8,15.6+lift,2.5,2.3,.8,model.steel)
     if gear in ('rifle','sniper','shotgun','heavy','pack'):
         length={'rifle':12,'sniper':18,'shotgun':13,'heavy':15,'pack':10}[gear]
         model.box(10+reach,4,14+lift,length,3.8 if gear=='heavy' else 2.9,3.25,model.dark)
@@ -390,7 +397,9 @@ def silhouette(model, kind, gear, size, direction, clip, index, length):
     tech = any(tag in clip for tag in ('laser','drone','pool','split','merge','tech','storm'))
     BUILDERS[kind](model,gear,gait,spread*(4.2*strike-3*charge-4*hurt),
                    bob + (1.8*charge if tech else -.9*charge) - hurt, strike*(3 if tech else 2.1), hot or tech)
-    return render(model,kind,size,direction,progress if clip=='death' else -1)
+    fall=progress if clip=='death' else -1
+    rig=render(model,kind,size,direction,fall)
+    return costume(rig,model,kind,gear,size,direction,gait,bob,charge,strike,hurt,fall,hot)
 
 
 def normal(a,b,c):
@@ -537,7 +546,9 @@ def pack(biome, sprites, clips):
     layout={'pages':[],'clips':remapped}
     for index,page in enumerate(pages):
         image=page['sheet'].crop((0,0,limit,page['used']))
-        image.save(OUT/f'{biome}-{index}.png',optimize=True)
+        # A local palette per page keeps download size down on phones.
+        image.quantize(256,method=Image.Quantize.FASTOCTREE,dither=Image.Dither.NONE).save(
+            OUT/f'{biome}-{index}.png',optimize=True)
         layout['pages'].append({'frames':page['frames']})
     (OUT/f'{biome}.json').write_text(json.dumps(layout,separators=(',',':'))+'\n')
     print(f'{biome}: {len(sprites)} poses, {len(unique)} unique, {len(pages)} pages',flush=True)
