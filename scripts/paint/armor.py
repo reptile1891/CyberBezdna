@@ -9,6 +9,7 @@ humans = Image.open(here/'divers.png')
 crews = Image.open(here/'crews.png')
 uniforms = {'sword':0, 'heavy':1, 'caster':2, 'blades':2, 'pack':3, 'shotgun':3}
 machines = Image.open(here/'monsters.png')
+profiles = Image.open(here/'profiles.png')
 rear = Image.open(here/'backs.png')
 bosses = Image.open(here/'boss-turns.png')
 # Index in the painted source. Model-specific weapons and legs stay on the rig.
@@ -40,15 +41,14 @@ def layer(gear, direction, size, glow, base):
         if row==0 and direction in (6,7,0):
             atlas=bosses
             row=int(direction!=0)
-        elif row and direction in (6,7):
-            atlas=rear
+        elif row and direction in (0,6,7):
+            atlas=profiles if direction==0 else rear
             row-=1
         src=atlas.crop((108*col,108*row,108*col+108,108*row+108))
     src=src.crop(src.getbbox())
     ratio=size/(src.height if human else max(src.size))
     width=round(src.width*ratio)
     if human and gear in ('shield','heavy','avatar'):width=round(width*1.22)
-    if not human and direction==0:width=round(width*.89)
     src=src.resize((width,round(src.height*ratio)),Image.Resampling.LANCZOS)
     src=ImageEnhance.Brightness(src).enhance(1 if human else .87)
     src=ImageEnhance.Sharpness(src).enhance(1.36)
@@ -93,8 +93,15 @@ def costume(rig, model, kind, gear, size, direction, gait, bob, windup, attack, 
         for side in (-1,1):
             l,r=(0,w//2+1) if side<0 else (w//2,w)
             a=int(h*.58)
-            foot=source.crop((l,a,r,h))
-            im.alpha_composite(foot,(x+l+round(side*stride*dx*4),top+a+round(side*stride*dy*2-abs(stride))))
+            # Keep each hip attached while the ankle travels. Only the free foot lifts.
+            step=side*stride
+            length=h-a
+            advance=round(step*dx*4)
+            reach=length+round(step*dy*2-max(0,step)*1.5)
+            pad=abs(advance)
+            leg=source.crop((l,a,r,h)).transform((r-l+2*pad,reach),Image.Transform.AFFINE,
+                (1,-advance/reach,-pad,0,length/reach,0),Image.Resampling.NEAREST)
+            im.alpha_composite(leg,(x+l-pad,top+a))
         im.alpha_composite(source.crop((0,0,w,int(h*.68))),(x,top-round(bob*scale)))
     else:
         # Near/far manipulators open independently of the heart or cockpit.

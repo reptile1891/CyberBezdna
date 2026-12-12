@@ -1,4 +1,4 @@
-import { actionLabels, inputActions, keyName, padParts, touchRanges } from '../game/input-settings';
+import { actionLabels, defaultLayout, inputActions, keyName, padParts, touchRanges } from '../game/input-settings';
 import type { PadPart, TouchOptions } from '../game/input-settings';
 import type { Settings } from './storage';
 
@@ -26,6 +26,22 @@ export function livePad(settings: TouchOptions) {
 export function applyPad(root: HTMLElement, options: TouchOptions) {
   const pad = root.querySelector<HTMLElement>('.touch-controls')!;
   pad.style.cssText = padStyle(options);
+  const preset = defaultLayout();
+  pad.toggleAttribute('data-preset', padParts.every(id =>
+    preset[id].x === options.layout[id].x && preset[id].y === options.layout[id].y));
+  // Reserve the gap between the lower action buttons, including mirrored layouts.
+  let left = .18, right = .82;
+  for (const id of padParts) {
+    if (id === 'left' || id === 'right') continue;
+    const { x, y } = options.layout[id];
+    if (y < .6) continue;
+    if (x < .5) left = Math.max(left, x);
+    else right = Math.min(right, x);
+  }
+  const prompt = root.querySelector<HTMLElement>('.interact-prompt')!;
+  prompt.style.setProperty('--pad-button', String(options.button / 100));
+  prompt.style.setProperty('--gap-start', String(left));
+  prompt.style.setProperty('--gap-end', String(1 - right));
   pad.dataset.floating = String(options.floating);
   for (const part of padParts) {
     const point = options.layout[part];

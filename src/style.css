@@ -449,7 +449,7 @@ button:disabled { cursor: progress; opacity: .46; }
 .inventory-list .gear-label { min-width: 0; }
 
 @media (orientation: landscape) and (max-height: 620px) {
-  .touch .hud { --edge: 12px; --vitals-width: clamp(145px, 24vw, 190px); --nav-width: 111px; }
+  .touch .hud { --edge: 12px; --vitals-width: clamp(166px, 24vw, 190px); --nav-width: 111px; }
   .touch .hud-kicker, .touch .hud-skills span, .touch .hud-cyber { font-size: 11px; }
   .touch .hud-mission strong { font-size: 12px; }
   .touch .hud-mission small, .touch .security-status { font-size: 10px; }
@@ -746,9 +746,30 @@ button:disabled { cursor: progress; opacity: .46; }
 .hud-weapon > button small { font-size: calc(10px * var(--text-scale, 1)); background: #131725; border-radius: 2px; padding: 1px 3px; }
 .hud-weapon > button small:empty { display: none; }
 
-.touch-controls, .pad-preview {
+.touch-controls, .pad-preview, .touch .interact-prompt {
   --stick-diameter: clamp(53px, calc(clamp(80px, 23vh, 126px) * var(--pad-stick, 1)), 161px);
   --button-diameter: clamp(44px, calc(clamp(44px, 12vh, 56px) * var(--pad-button, 1)), 73px);
+}
+.touch .interact-prompt {
+  --start: max(8px, env(safe-area-inset-left));
+  --end: max(8px, env(safe-area-inset-right));
+  --space: calc(100% - var(--start) - var(--end));
+  --clearance: calc(var(--button-diameter) / 2 + 5px);
+  left: min(39%, calc(var(--start) + var(--gap-start) * var(--space) + var(--clearance)));
+  right: min(39%, calc(var(--end) + var(--gap-end) * var(--space) + var(--clearance)));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  transform: none;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 42%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) and (orientation: landscape) {
+  .touch .hud-vitals .hud-kicker { letter-spacing: .03em; }
+  .touch .hud-weapon > button strong { word-spacing: -.22em; }
+  .touch .hud-skills span { padding-inline: 3px; }
+  .touch .interact-prompt { padding: 4px 5px; }
+  .touch .interact-prompt small { font-family: system-ui, sans-serif; line-height: 1.18; }
 }
 .touch-controls {
   position: absolute;
@@ -782,6 +803,13 @@ button:disabled { cursor: progress; opacity: .46; }
   border-radius: 50%; pointer-events: none;
 }
 .pad-command { --diameter: var(--button-diameter); z-index: 1; font-size: clamp(20px, 6vh, 29px); }
+/* Stagger the stock cluster as button diameter exceeds its horizontal spacing. */
+.touch-controls[data-preset] {
+  --crowding: clamp(0px, calc(var(--button-diameter) - 6vw), 26px);
+}
+.touch-controls[data-preset] [data-touch-command="interact"] { translate: 0 calc(-1.45 * var(--crowding)); }
+.touch-controls[data-preset] [data-touch-command="ability"] { translate: 0 calc(.62 * var(--crowding)); }
+.touch-controls[data-preset] [data-touch-command="dash"] { translate: 0 calc(.31 * var(--crowding)); }
 .pad-command[data-touch-command="interact"] { border-color: #9af4ff; color: #e0fbff; }
 .pad-command:active { background: #29536a; }
 .touch .hud-vitals, .touch .hud-nav { z-index: 2; }

@@ -98,6 +98,19 @@ def rif(d, action, i, lower=False):
                     lit.putpixel((xx,yy),(103,224,255,255))
                 elif g>r and b>=r:
                     lit.putpixel((xx,yy),(r,min(255,g+42),min(255,b+56),255))
+        if action not in ('rest','walk'):
+            # Preserve the helmet rim and warm neck wrap when sampled at half size.
+            for yy in range(1,23):
+                for xx in range(2,62):
+                    r,g,b,a=out.getpixel((xx,yy))
+                    if not a:continue
+                    if r>g*1.14 and g>b*1.25 and r>90 and yy>10:
+                        lit.putpixel((xx,yy),(min(255,r+70),min(206,g+48),b,255))
+                    elif not out.getpixel((xx,yy-2))[3] or not out.getpixel((xx-2,yy))[3]:
+                        lit.putpixel((xx,yy),(105,233,255,255))
+            if col>2:
+                cx=x+round(x0/2)
+                ImageDraw.Draw(lit).rectangle((cx-3,y+5,cx+3,y+6),fill='#83ffff')
         out=lit
     return outline(out)
 

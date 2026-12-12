@@ -2506,8 +2506,7 @@ export class Run extends Phaser.Scene implements RunView {
       const title = terminal.guide.name + ' · ';
       return { label: title + (terminal.ready ? terminal.guide.action : terminal.guide.state),
         ready: terminal.ready, terminal: 'control',
-        detail: terminal.ready ? terminal.guide.detail + (duration ? ' На ' + duration + ' с. ' : ' До конца экспедиции в этом секторе. ') +
-          'Бесплатно.' : terminal.remaining ? 'Осталось ' + terminal.remaining + ' с.' : 'Уже использован в этой экспедиции.' };
+        detail: terminal.ready ? terminal.guide.detail + (duration ? ' На ' + duration + ' с.' : ' В этом секторе до конца забега.') + ' Бесплатно.' : terminal.remaining ? 'Осталось ' + terminal.remaining + ' с.' : 'Уже использован в этой экспедиции.' };
     }
     if (this.canAnswer) return { label:'Ответить Кире', ready:true, detail:'Аварийный маяк дайвера' };
     const relay = this.loot.find(loot => loot.kind === 'relay' && loot.used && loot.room === this.room &&

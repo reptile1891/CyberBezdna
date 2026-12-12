@@ -66,6 +66,9 @@ export interface ForceCheckpoint {
 }
 
 const TAU = Math.PI * 2;
+// Less than half a world pixel of radial error even on the large fields.
+const ring = Array.from({ length: 40 }, (_, i) => ({ x: Math.cos(i * TAU / 40), y: Math.sin(i * TAU / 40) }));
+const crown = ({ sprite }: Enemy) => Math.floor(sprite.y + (sprite.frame.y - sprite.displayOriginY) * sprite.scaleY);
 const zeroLineup: readonly EnemyId[] = ['zeroGuard', 'fragment', 'singularity', 'reflection', 'chronograph', 'riftmaker', 'executor', 'seraph'];
 const zeroAngles = [-.78, -.52, -.26, 0, .26, .52, .78];
 const zeroClips = ['', 'fan-', 'ring-', 'storm-'];
@@ -181,7 +184,8 @@ export class EnemyForce {
     this.encounters = metro.rooms.filter(room => room.kind === 'combat' && !room.safe).sort((a, b) => a.distance - b.distance);
     this.shadows = Array.from({ length: 22 }, () =>
       scene.add.image(0, 0, 'effects', 'ground-shadow').setDepth(7).setAlpha(.68).setVisible(false));
-    this.tell = scene.add.graphics().setDepth(16);
+    // Ground forecasts sit below actors. Active fire stays above them at depths 17–19.
+    this.tell = scene.add.graphics().setDepth(9.5);
     this.bars = scene.add.graphics().setDepth(12);
   }
 
@@ -235,7 +239,7 @@ export class EnemyForce {
   }
 
   drawPresence(player: Point, time: number, glimpse: (point: Point) => void) {
-    let shadows = 0;
+    let shadows = 0, close = false;
     for (const enemy of this.active) {
       const alive = enemy.hp > 0;
       const visible = this.onScreen(enemy) && canSee(this.metro, player, enemy);
@@ -243,6 +247,7 @@ export class EnemyForce {
       if (!visible) continue;
       if (alive) {
         enemy.sprite.setAlpha(enemy.kind === 'dataClone' || this.phased(enemy, time) ? .47 : 1);
+        if (!close && distance(player, enemy) < 70 + enemy.radius) close = true;
         this.drawStatus(enemy, time);
         const shadow = this.shadows[shadows];
         if (shadow) {
@@ -274,6 +279,19 @@ export class EnemyForce {
     }
     for (let i = shadows; i < this.shadowCount; i++) this.shadows[i].setVisible(false);
     this.shadowCount = shadows;
+    if (close) {
+      // Open at the centre so the feet and incoming shots remain visible.
+      const x = Math.round(player.x), y = Math.round(player.y) + 10;
+      this.bars.lineStyle(3, 0x061124, .96);
+      this.footMarks(x, y);
+      this.bars.lineStyle(1.5, 0x6efbff, 1);
+      this.footMarks(x, y);
+    }
+  }
+
+  private footMarks(x: number, y: number) {
+    this.bars.beginPath().moveTo(x - 9, y - 3).lineTo(x - 13, y).lineTo(x - 8, y + 3)
+      .moveTo(x + 9, y - 3).lineTo(x + 13, y).lineTo(x + 8, y + 3).strokePath();
   }
 
   private drawStatus(enemy: Enemy, time: number) {
@@ -1288,13 +1306,14 @@ export class EnemyForce {
       }
       this.render(enemy, time);
       if (!playerVisible) continue;
+      const barY = crown(enemy) - 5;
       if (enemy.gang) this.bars.fillStyle(enemy.gang === 'thorns' ? 0xff63aa : 0xffc478, .88)
-        .fillRect(enemy.x - 2, enemy.y - enemy.radius - 6, 4, 2);
+        .fillRect(enemy.x - 2, barY - 3, 4, 2);
       if (enemy.elite) this.bars.lineStyle(1, 0xffb629, 0.8).strokeCircle(enemy.x, enemy.y, enemy.radius + 3);
       const maximumHealth = eliteHealth(def.hp, enemy.elite);
       if (enemy.hp < maximumHealth && enemy.kind !== biomes[this.metro.biome].boss) {
-        this.bars.fillStyle(0x0b0d17, 0.85).fillRect(enemy.x - 9, enemy.y - 17, 18, 3);
-        this.bars.fillStyle(def.tint, 0.9).fillRect(enemy.x - 8, enemy.y - 16, 16 * enemy.hp / maximumHealth, 1);
+        this.bars.fillStyle(0x0b0d17, 0.85).fillRect(enemy.x - 9, barY, 18, 3);
+        this.bars.fillStyle(def.tint, 0.9).fillRect(enemy.x - 8, barY + 1, 16 * enemy.hp / maximumHealth, 1);
       }
     }
   }
@@ -1368,7 +1387,7 @@ export class EnemyForce {
     }
     const heading = moving && state !== 'windup' && strikeAge >= strikeDuration ? visual.heading : enemy.angle;
     const delta = Phaser.Math.Angle.Wrap(heading - visual.facing * Math.PI / 4);
-    if (Math.abs(delta) > Math.PI / 8 + .045) visual.facing = facingOctant(heading);
+    if (state === 'windup' || strikeAge < strikeDuration || Math.abs(delta) > Math.PI / 8 + .045) visual.facing = facingOctant(heading);
     drawEnemyFrame(enemy.sprite, kind + '-' + clip, visual.facing, phase, loop);
     enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0));
     if (enemy.flashUntil - time > 0.056) enemy.sprite.setTint(0xffabac);
@@ -1457,10 +1476,16 @@ export class EnemyForce {
       tell.strokePath();
     }
     // The marker follows the shooter so the source is readable from the edge of a room.
-    const py = Math.round(y - enemy.radius - 23), px = Math.round(x);
-    tell.fillStyle(0x151019, .95).fillTriangle(px, py - 1, px - 8, py + 12, px + 8, py + 12);
-    tell.lineStyle(1, 0xffcb71, Math.max(.8, strength)).strokeTriangle(px, py - 1, px - 8, py + 12, px + 8, py + 12);
-    tell.fillStyle(0xffe6ad, .98).fillRect(px - 1, py + 3, 2, 4).fillRect(px - 1, py + 9, 2, 1);
+    const py = Math.max(this.scene.cameras.main.worldView.top + 2, crown(enemy) - 22), px = Math.round(x);
+    this.bars.fillStyle(0x151019, .95).fillTriangle(px, py - 1, px - 8, py + 12, px + 8, py + 12);
+    this.bars.lineStyle(1, 0xffcb71, Math.max(.8, strength)).strokeTriangle(px, py - 1, px - 8, py + 12, px + 8, py + 12);
+    this.bars.fillStyle(0xffe6ad, .98).fillRect(px - 1, py + 3, 2, 4).fillRect(px - 1, py + 9, 2, 1);
+  }
+
+  private field({ x, y }: Point, radius: number, edge: number, alpha: number, fill = edge, width = 2) {
+    const path = this.tell.fillStyle(fill, .11).lineStyle(width, edge, alpha).beginPath().moveTo(x + radius, y);
+    for (let i = 1; i < ring.length; i++) path.lineTo(x + ring[i].x * radius, y + ring[i].y * radius);
+    path.closePath().fillPath().strokePath();
   }
 
   private drawWarning(enemy: Enemy, time: number) {
@@ -1472,7 +1497,7 @@ export class EnemyForce {
     const muzzle = enemy.kind === 'warden' ? 25 : 14;
     const mx = Math.round(enemy.x + Math.cos(enemy.angle) * muzzle);
     const my = Math.round(enemy.y + Math.sin(enemy.angle) * muzzle);
-    tell.fillStyle(0xffe6ad, alpha).fillRect(mx - 1, my - 1, 3, 3);
+    this.bars.fillStyle(0xffe6ad, alpha).fillRect(mx - 1, my - 1, 3, 3);
     if (this.rayAttack(enemy)) {
       const width = enemy.kind === 'welder' ? 16 : enemy.kind === 'architect' || enemy.kind === 'zeroCore' ||
         enemy.kind === 'chorus' ? 15 : enemy.kind === 'sniper' ? 9 : 11;
@@ -1481,15 +1506,13 @@ export class EnemyForce {
       if (enemy.kind === 'executor' || enemy.kind === 'reflection' && enemy.attack === 1) {
         this.drawVector(enemy, enemy.angle, 95, 22, alpha);
       } else if (enemy.kind === 'zeroCore' && enemy.attack === 3) {
-        tell.fillStyle(color, .13).fillCircle(enemy.x, enemy.y, 68).fillCircle(enemy.laserEnd.x, enemy.laserEnd.y, 39);
-        tell.lineStyle(2, color, alpha).strokeCircle(enemy.x, enemy.y, 68).strokeCircle(enemy.laserEnd.x, enemy.laserEnd.y, 39);
+        this.field(enemy, 68, color, alpha);
+        this.field(enemy.laserEnd, 39, color, alpha);
         for (let i = 0; i < 10; i++) this.drawVector(enemy, enemy.angle + (i + .5) * TAU / 10, 70, 1, alpha);
       } else if (enemy.kind === 'riftmaker' || enemy.kind === 'chronograph' || enemy.kind === 'singularity' ||
           enemy.kind === 'zeroSegment' && enemy.attack === 2 || enemy.kind === 'zeroCore' && enemy.attack === 2) {
-        const { x, y } = enemy.laserEnd;
         const radius = enemy.kind === 'riftmaker' || enemy.kind === 'zeroSegment' ? 25 : 39;
-        tell.fillStyle(color, .13).fillCircle(x, y, radius);
-        tell.lineStyle(2, color, alpha).strokeCircle(x, y, radius);
+        this.field(enemy.laserEnd, radius, color, alpha);
         if (enemy.kind === 'zeroCore') for (const offset of [-.36, 0, .36]) this.drawVector(enemy, enemy.angle + offset, 74, 1, alpha);
       } else {
         const offsets = enemy.kind === 'zeroCore' ? zeroAngles : enemy.kind === 'reflection' ? [-.13,.13] : [-.33,0,.33];
@@ -1499,8 +1522,7 @@ export class EnemyForce {
         enemy.kind === 'chorus' && enemy.attack === 2) {
       const point = enemy.kind === 'singular' ? enemy : enemy.laserEnd;
       const radius = enemy.kind === 'singular' ? 102 : enemy.kind === 'interceptor' ? 37 : enemy.attackPhase === 2 ? 52 : 40;
-      tell.fillStyle(0xd29aff, .15).fillCircle(point.x, point.y, radius);
-      tell.lineStyle(2, color, alpha).strokeCircle(point.x, point.y, radius);
+      this.field(point, radius, color, alpha, 0xd29aff);
       if (enemy.kind === 'chorus' && enemy.attackPhase === 2) {
         for (const offset of [-.5, 0, .5]) this.drawVector(enemy, enemy.angle + offset, 74, 1, alpha);
       }
@@ -1509,8 +1531,7 @@ export class EnemyForce {
     } else if (enemy.kind === 'sporebearer' || (enemy.kind === 'matriarch' && enemy.attack === 1)) {
       const point = enemy.laserEnd;
       const radius = enemy.kind === 'sporebearer' ? 37 : enemy.attackPhase === 2 ? 49 : 40;
-      tell.fillStyle(0xc8fa66, .18).fillCircle(point.x, point.y, radius);
-      tell.lineStyle(2, 0xffab68, alpha).strokeCircle(point.x, point.y, radius);
+      this.field(point, radius, 0xffab68, alpha, 0xc8fa66);
       if (enemy.kind === 'matriarch' && enemy.attackPhase === 2) {
         for (const offset of [-.4, 0, .4]) this.drawVector(enemy, enemy.angle + offset, 67, 1, alpha);
       }
@@ -1525,8 +1546,7 @@ export class EnemyForce {
       }
     } else if (enemy.kind === 'regenerator' || enemy.kind === 'rotMite' || enemy.kind === 'chimera') {
       const radius = enemy.kind === 'regenerator' ? 59 : enemy.kind === 'rotMite' ? 34 : 64;
-      tell.fillStyle(color, .12).fillCircle(enemy.x, enemy.y, radius);
-      tell.lineStyle(2, color, alpha).strokeCircle(enemy.x, enemy.y, radius);
+      this.field(enemy, radius, color, alpha);
     } else if (enemy.kind === 'architect' || enemy.kind === 'breaker' || enemy.kind === 'disposer' || enemy.kind === 'magnetGuard') {
       if (enemy.kind === 'architect' && enemy.attack === 2 && enemy.attackPhase === 1) {
         for (const [dx, dy] of dronePorts) {
@@ -1540,8 +1560,7 @@ export class EnemyForce {
         const surge = enemy.kind === 'architect' && enemy.attack === 2;
         const point = surge ? enemy.laserEnd : enemy;
         const radius = surge ? surgeRadius : enemy.kind === 'magnetGuard' ? enemies.magnetGuard.range : coastRadius(enemy);
-        tell.fillStyle(color, .14).fillCircle(point.x, point.y, radius);
-        tell.lineStyle(2, color, alpha).strokeCircle(point.x, point.y, radius);
+        this.field(point, radius, color, alpha);
         if (surge) {
           for (let i = 0; i < 10; i++) {
             const angle = enemy.angle + i * TAU / 10;
@@ -1556,8 +1575,7 @@ export class EnemyForce {
     } else if (enemy.kind === 'butcher' || enemy.kind === 'samurai') {
       if (enemy.kind === 'butcher' && enemy.attack === 1) {
         const radius = butcherArc(enemy.attackPhase);
-        tell.fillStyle(color, .17).fillCircle(enemy.x, enemy.y, radius);
-        tell.lineStyle(2, color, alpha).strokeCircle(enemy.x, enemy.y, radius);
+        this.field(enemy, radius, color, alpha);
       } else {
         const offsets = enemy.kind === 'butcher' && enemy.attack === 2 ? butcherFan(enemy.attackPhase) : [0];
         for (const offset of offsets) {
@@ -1590,8 +1608,7 @@ export class EnemyForce {
       }
     } else if (enemy.kind === 'cyborg' || enemy.kind === 'brute' || enemy.kind === 'psycho') {
       const radius = enemy.kind === 'cyborg' ? 27 : enemy.kind === 'psycho' ? 39 : 36;
-      tell.fillStyle(color, 0.12).fillCircle(enemy.x, enemy.y, radius);
-      tell.lineStyle(1, color, alpha).strokeCircle(enemy.x, enemy.y, radius);
+      this.field(enemy, radius, color, alpha, color, 1);
     }
   }
 }
