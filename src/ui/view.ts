@@ -6,6 +6,7 @@ import { attitude, bond, voices } from '../game/data/contacts';
 import { divers } from '../game/data/outcasts';
 import type { Variant } from '../game/variants';
 import { notebook, tapeTitle } from '../game/data/home';
+import { furnished, keepsakes, type Keepsake } from '../game/data/keepsakes';
 import { shelterWall } from './shelter-wall';
 import { bossTitles } from '../game/data/airwaves';
 import { attackerName, fieldLog, medicDebrief, postmortem } from './field-log';
@@ -81,7 +82,7 @@ export interface FieldChoice {
   action: () => void;
 }
 
-export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   readonly trial?: Trial;
@@ -144,6 +145,8 @@ export class View {
   readonly language = defaultLanguage;
   readonly settings = loadSettings();
   readonly stats = loadStats();
+  things = furnished(this.stats);
+  readonly newThings = new Set<Keepsake>();
   run?: RunView;
   panel?: Panel;
   private lastHUD?: Hud;
@@ -326,6 +329,9 @@ export class View {
           if (!this.stats.activeRun && !this.stats.story.flags.includes('intro') && !this.stats.runs) this.playOpening(true,true);
           else this.goHome();
           break;
+        case 'keepsakes':
+          if (this.atHome) this.inspectHome();
+          break;
         case 'workshop':
           if (this.atHome || this.run?.trial) this.show('workshop');
           break;
@@ -473,6 +479,8 @@ export class View {
           if (action==='trial-toggle' && this.panel==='workshop') {
             this.workshop.change('toggle',choice);
             this.show('workshop');
+          } else if (action === 'thing' && this.panel==='keepsakes') {
+            this.inspectHome(this.things.find(id=>id===choice));
           } else if (action === 'page' && this.panel === 'bunk') {
             this.bunk(Number(choice));
           } else if (action === 'preferences' && Object.hasOwn(preferenceTabs, choice)) {
@@ -677,6 +685,10 @@ export class View {
     this.menu.hidden = true;
     this.hud.hidden = false;
     this.atHome = true;
+    const items=furnished(this.stats);
+    for(const id of this.newThings) if(!items.includes(id)) this.newThings.delete(id);
+    for(const id of items) if(!this.things.includes(id)) this.newThings.add(id);
+    this.things=items;
     this.root.parentElement!.classList.add('in-shelter');
     this.enterHome(arrival);
   }
@@ -1576,6 +1588,31 @@ export class View {
     card.querySelector('small')!.textContent='Убежище';
   }
 
+  inspectHome(id:Keepsake=this.newThings.values().next().value ?? this.things[this.things.length-1]) {
+    if (!this.atHome || !this.things.includes(id)) return;
+    const item=keepsakes[id];
+    const icon=(key:Keepsake)=>{
+      const frame=keepsakes[key].frame;
+      return `<i aria-hidden="true" style="background-position:${frame%3*50}% ${Math.floor(frame/3)*50}%"></i>`;
+    };
+    this.newThings.delete(id);
+    if (!this.newThings.size) this.shelterHud.querySelector('[data-action=keepsakes]')?.classList.remove('unseen');
+    this.open('keepsakes',`
+      <div class="dialog-kicker">УБЕЖИЩЕ · НАШИ ВЕЩИ</div>
+      <section class="house-story">${icon(id)}
+        <div><h2>${item.title}</h2><p>${item.origin}</p>
+          ${id==='cat'?'<small>Коснись Шпалы в убежище, чтобы погладить её.</small>':''}</div>
+      </section>
+      <aside class="radio-card" aria-live="polite"></aside>
+      <div class="house-album">${this.things.map(key=>`
+        <button data-action="thing/${key}" aria-label="${keepsakes[key].title}" title="${keepsakes[key].title}"
+          aria-pressed="${key===id}" class="${this.newThings.has(key)?'unseen':''}">${icon(key)}</button>`).join('')}
+      </div>
+      <div class="dialog-actions">${button('Закрыть','close','primary')}</div>`);
+    this.sayAtHome(this.modal.querySelector<HTMLElement>('.radio-card')!,item.voice);
+    this.modal.querySelector<HTMLElement>('[aria-pressed=true]')?.focus({preventScroll:true});
+  }
+
   private bunk(index:number) {
     // Similar returns share one page. Keep the latest occurrence and the opening entry.
     const pages = new Map<string,string>();
@@ -1599,6 +1636,7 @@ export class View {
       <div class="dialog-actions">
         ${index+1<pages.size ? button('← Раньше','page/'+(index+1)) : ''}
         ${index>0 ? button('Позже →','page/'+(index-1)) : ''}
+        ${this.things.length ? button('Наши вещи','keepsakes') : ''}
         ${button('Встать','close','primary')}
       </div>`,false);
   }

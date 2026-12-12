@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import things from '../art/shelter/keepsakes.webp';
+import { ShelterDetails } from './shelter-details';
 import shift from '../art/shelter/shift.webp';
 import { shelterCrew, team, updateResident, type Residents } from './shelter-crew';
 import { houseTalk } from './data/home';
@@ -19,6 +21,7 @@ import { isCrewId } from './data/shelter-story';
 
 export function preloadShelter(scene: Phaser.Scene) {
   scene.load.image('home-station', refuge);
+  scene.load.spritesheet('home-things', things, {frameWidth:256, frameHeight:256});
   scene.load.spritesheet('home-shift', shift, {frameWidth:144, frameHeight:160});
   scene.load.spritesheet('home-crew', people, {frameWidth:512, frameHeight:1024});
 }
@@ -81,6 +84,9 @@ export class Shelter extends Phaser.Scene {
   private wasTouch?: boolean;
   private flash?: Phaser.GameObjects.Arc;
   private staff!:Residents;
+  private details!:ShelterDetails;
+  private atCat=false;
+  private approachingCat=false;
   private talk!:HTMLElement;
   private pins!:Record<Stop,HTMLButtonElement>;
   private lines:readonly StoryLine[]=[];
@@ -105,9 +111,11 @@ export class Shelter extends Phaser.Scene {
     audio.scene('menu','safe',true);
     this.add.image(256,144,'home-station').setDisplaySize(512,288);
     this.glow=this.add.graphics().setDepth(1);
+    this.details=new ShelterDetails(this,view.things,view.stats.evacuations+view.stats.wins);
+    this.atCat=this.approachingCat=false;
     this.staff=shelterCrew(this);
     this.exchange=view.stats.runs;
-    this.lines=houseTalk(this.exchange,view.stats.activeRun ? undefined : view.stats.history[0]);
+    this.lines=houseTalk(this.exchange,view.stats.activeRun ? undefined : view.stats.history[0],view.things);
     this.line=0;
     this.quiet=arrival==='start' ? 5 : 1;
     // Returning contacts gather by the table. The other names remain in the table log.
@@ -125,7 +133,9 @@ export class Shelter extends Phaser.Scene {
 
     const ui=this.panel=view.shelterHud;
     ui.innerHTML=`
-      <div class="home-banner"><b>УБЕЖИЩЕ</b><span>Ядра <strong data-cores></strong></span></div>
+      <div class="home-banner">${view.things.length ?
+        '<button data-action="keepsakes" aria-label="Осмотреть вещи в убежище" class="'+(view.newThings.size?'unseen':'')+'">УБЕЖИЩЕ ›</button>' :
+        '<b>УБЕЖИЩЕ</b>'}<span>Ядра <strong data-cores></strong></span></div>
       <nav class="home-nav">${view.stats.activeRun ? '<button data-action="continue">Продолжить</button>' : ''}
         <button data-action="menu">Меню</button></nav>
       ${ids.map(id=>`<button type="button" class="home-pin" data-place="${id}" style="--ink:${places[id].color}"><span>${places[id].label}</span></button>`).join('')}
@@ -144,6 +154,20 @@ export class Shelter extends Phaser.Scene {
       for(const id of team) {
         const a=this.staff[id];
         if(Math.abs(p.x-a.x)<19 && p.y>a.y-48 && p.y<=a.y+4) { this.visit(id);return; }
+      }
+      const item=this.details.inspect(p);
+      if (item) {
+        this.cancelWalk();
+        if (item==='cat') {
+          const cat=this.details.cat!;
+          if (this.atCat) this.pet();
+          else {
+            this.walkTo({x:cat.x+(cat.x<256 ? 21 : -21),y:cat.y+3});
+            this.approachingCat=true;
+          }
+        } else view.inspectHome(item);
+        this.hints();
+        return;
       }
       if(p.x>215 && p.x<295 && p.y<110) this.visit('lift');
       else if (p.x<76 && p.y<121) this.visit('bunk');
@@ -191,6 +215,7 @@ export class Shelter extends Phaser.Scene {
     const x=clamp(p.x,39,472), bounds=floor(x);
     const end={x,y:clamp(p.y,bounds.top,bounds.bottom)};
     const a=this.feet;
+    this.approachingCat=false;
     this.goal=id;
     this.route=[];
     // Use a direct line whenever it clears the furniture and people's feet.
@@ -209,12 +234,19 @@ export class Shelter extends Phaser.Scene {
   }
 
   private cancelWalk() {
+    this.approachingCat=false;
     this.goal=undefined;
     this.route.length=0;
     this.flash?.setVisible(false);
   }
 
+  private pet() {
+    this.facing=this.details.cat!.x<this.feet.x ? 4 : 0;
+    if(this.details.stroke(this.clock)) this.opt.audio.play('ui',.68,.37);
+  }
+
   private use() {
+    if (!this.near && this.atCat && !this.opt.view.panel) {this.pet();return;}
     if(!this.near || this.opt.view.panel) return;
     this.cancelWalk();
     this.opt.controls.reset();
@@ -233,10 +265,11 @@ export class Shelter extends Phaser.Scene {
     ui.querySelector<HTMLElement>('[data-cores]')!.textContent=String(view.stats.cores);
     const help=ui.querySelector<HTMLElement>('[data-help]')!;
     const use=ui.querySelector<HTMLButtonElement>('[data-use]')!;
-    use.hidden=!near || !!this.route.length;
+    use.hidden=(!near && !this.atCat) || !!this.route.length;
     help.hidden=!use.hidden;
-    if(near) use.textContent=(controls.touch?'':keyName(keys.interact[0])+' · ')+places[near].action;
-    help.textContent=this.goal ? 'Идём · '+places[this.goal].label : controls.touch ? 'Левый стик или касание места' :
+    if(!use.hidden) use.textContent=(controls.touch?'':keyName(keys.interact[0])+' · ')+
+      (near ? places[near].action : 'Погладить Шпалу');
+    help.textContent=this.approachingCat ? 'Идём к Шпале' : this.goal ? 'Идём · '+places[this.goal].label : controls.touch ? 'Левый стик или касание места' :
       [keys.up,keys.left,keys.down,keys.right].map(k=>keyName(k[0])).join('')+' · идти    '+keyName(keys.interact[0])+' · действие';
   }
 
@@ -268,6 +301,7 @@ export class Shelter extends Phaser.Scene {
     const input=controls.movement, magnitude=Math.hypot(input.x,input.y);
     const step=115*dt;
     let arrived:Stop|undefined;
+    let petOnArrival=false;
     const movingTo=this.route.length>0;
     if(magnitude>.01) {
       this.cancelWalk();
@@ -281,7 +315,11 @@ export class Shelter extends Phaser.Scene {
       if(d<=step) {
         a.x=p.x; a.y=p.y;
         this.route.shift();
-        if(!this.route.length) {arrived=this.goal;this.cancelWalk();}
+        if(!this.route.length) {
+          arrived=this.goal;
+          petOnArrival=this.approachingCat;
+          this.cancelWalk();
+        }
       } else {
         a.x+=(p.x-a.x)*step/d;
         a.y+=(p.y-a.y)*step/d;
@@ -303,7 +341,9 @@ export class Shelter extends Phaser.Scene {
       }
     }
     const near=arrived ?? closestStop(a,this.staff);
-    if(near!==this.near || this.wasTouch!==controls.touch || movingTo!==!!this.route.length) {
+    const atCat=this.details.nearCat(a);
+    if(atCat!==this.atCat || near!==this.near || this.wasTouch!==controls.touch || movingTo!==!!this.route.length) {
+      this.atCat=atCat;
       this.near=near;
       this.hints();
     }
@@ -311,7 +351,8 @@ export class Shelter extends Phaser.Scene {
       const target=isCrewId(arrived) ? this.staff[arrived] : {x:places[arrived].pin[0],y:places[arrived].pin[1]};
       this.facing=facingOctant(Math.atan2(target.y-a.y,target.x-a.x));
     }
-    this.paintPilot(!arrived && travel>.01);
+    if(petOnArrival) this.pet();
+    this.paintPilot(!arrived && !petOnArrival && travel>.01);
     if(controls.take('interact') || arrived) this.use();
     this.conversation(dt, travel>0 || !!view.panel || !!this.route.length);
     const frame=Math.floor(this.clock*(view.settings.quality==='light' ? 6 : 12));
@@ -320,10 +361,10 @@ export class Shelter extends Phaser.Scene {
 
   private conversation(dt:number,moving:boolean) {
     // Background banter cedes the space to the action prompt and never blocks input.
-    if (moving || this.near || this.feet.y>215) {
+    if (moving || this.near || this.atCat || this.feet.y>215) {
       if (!this.talk.hidden) {
         this.talk.hidden=true;
-        this.lines=houseTalk(++this.exchange);
+        this.lines=houseTalk(++this.exchange,undefined,this.opt.view.things);
         this.line=0;
         this.quiet=15;
       }
@@ -334,7 +375,7 @@ export class Shelter extends Phaser.Scene {
     if (this.quiet>0) return;
     if (this.line===this.lines.length) {
       this.talk.hidden=true;
-      this.lines=houseTalk(++this.exchange);
+      this.lines=houseTalk(++this.exchange,undefined,this.opt.view.things);
       this.line=0;
       this.quiet=24;
       return;
@@ -363,6 +404,7 @@ export class Shelter extends Phaser.Scene {
     g.fillStyle(0x5cfdb3,beat*.17).fillEllipse(128,52,48,37,12)
       .fillStyle(0xa6fdff,.45).fillRect(354,58+Math.floor(t*20)%17,22,1)
       .fillStyle(0xffcc66,beat*.14).fillEllipse(256,100,75,15,12);
+    this.details.animate(g,t,low,beat);
     if(low) return;
     for(const [x,y] of [[47,183],[406,202],[481,169]]) {
       g.fillStyle(0xff8726,beat*.13).fillEllipse(x,y,42,37,10);

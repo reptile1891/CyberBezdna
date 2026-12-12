@@ -1,3 +1,4 @@
+import type { Keepsake } from './keepsakes';
 import type { RunRecord } from '../checkpoint';
 import type { StoryLine } from './story';
 import { weapons } from '../catalog';
@@ -12,7 +13,19 @@ const chatter: readonly StoryLine[][] = [
   [['Кира','Вера, давай я посижу на дежурстве.'],['Вера','Разбудишь через час. И чай мне оставь.']]
 ];
 
-export function houseTalk(index:number, last?:RunRecord): readonly StoryLine[] {
+const domestic:Record<Keepsake,readonly StoryLine[]>={
+  cat:[['Марк','Кто научил Шпалу вызывать лифт?'],['Кира','Она просто знает, на какой кнопке у нас теплее всего.']],
+  kettle:[['Вера','Кира, ты сахар в какую кружку положила?'],['Кира','В ту, что со сколом. Осторожно, ручка опять нагрелась.']],
+  cart:[['Марк','Вера, тележка опять скрипит. Смазать?'],['Вера','Давай. А я тебе за это заштопаю карман.']],
+  radio:[['Кира','Слышишь? Это же наша песня!'],['Марк','Тише, я хочу наконец разобрать второй куплет.']],
+  rug:[['Марк','Ботинки у лифта оставляйте, я только вытряхнул ковёр.'],['Вера','А ты посмотри, откуда следы. От твоего верстака.']],
+  drone:[['Марк','Кира, отвлеки его хоть на минутку.'],['Кира','Он опять за твоей отвёрткой охотится?']],
+  bloom:[['Вера','Кира, заберёшь черенок? У тебя лампа хорошая.'],['Кира','Ставь между мониторами. Я буду по утрам поливать.']],
+  skyline:[['Кира','Нашла на проекции кинотеатр, куда мы бегали после школы.'],['Вера','С синими креслами? Я там билеты продавала.']],
+  photos:[['Вера','Только уговор, в следующий раз снимаю я.'],['Марк','Тогда я встану рядом с Кирой. У неё свет лучше.']]
+};
+
+export function houseTalk(index:number, last?:RunRecord, items:readonly Keepsake[]=[]): readonly StoryLine[] {
   if (last?.finale) return [['Кира','Я сохранила последнюю передачу.'],['Марк','Оставь приёмник включённым, ладно?']];
   if (last?.outcome==='death') return index%2
     ? [['Вера','Кира, убавь немного свет.'],['Кира','Уже. Риф, мы рядом. Вставай, когда сможешь.']]
@@ -22,7 +35,8 @@ export function houseTalk(index:number, last?:RunRecord): readonly StoryLine[] {
   if (last?.outcome==='evacuation') return last.secured
     ? [['Марк','Ядра у меня. Ставлю на считывание.'],['Кира','А ты садись, Риф. Чай ещё горячий.']]
     : [['Кира','Я уже тянулась за аварийным маяком.'],['Вера','Хорошо, что ты решил вернуться.']];
-  return chatter[index%chatter.length];
+  if(items.length && index%2) return domestic[items[Math.floor(index/2)%items.length]];
+  return chatter[(items.length ? Math.floor(index/2) : index)%chatter.length];
 }
 
 // Reconstruct the notebook from settled results only. Reading never mutates a save.

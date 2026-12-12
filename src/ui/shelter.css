@@ -110,3 +110,38 @@
   .bunk-date { margin-top:8px; font-size:12px; }
   .modal[data-panel="bunk"] article p { font-size:calc(14px * var(--text-scale,1)); line-height:1.35; }
 }
+
+.home-banner button { letter-spacing:.09em; color:#92f2ff; min-height:38px; }
+.home-banner button:hover { color:#ffe2ae; }
+.home-banner .unseen,.house-album .unseen { position:relative; }
+.home-banner .unseen::after,.house-album .unseen::after {
+  content:''; position:absolute; width:7px; height:7px; top:3px; right:0;
+  background:#ffbe50; box-shadow:0 0 7px #ff9456;
+}
+.modal[data-panel="keepsakes"] { width:min(100%,740px); --glyph:3; border-top-color:#feb570; }
+.house-story { display:flex; align-items:center; gap:20px; margin:14px 0; }
+.house-story i,.house-album i {
+  display:block; image-rendering:pixelated; background-image:url('../art/shelter/keepsakes.webp');
+  background-size:300% 300%; aspect-ratio:1;
+}
+.house-story i {
+  width:clamp(96px,19vh,154px); flex:none;
+  background-color:#101525; border:1px solid #524359;
+}
+.modal .house-story h2 { margin:0; color:#ffe4bb; }
+.modal .house-story h2::before { display:none; }
+.modal .house-story p { margin:4px 0; color:#8ce4df; }
+.house-story small { color:#c7cfd5; }
+.house-album { display:flex; gap:6px; flex-wrap:wrap; margin-top:14px; }
+.house-album button { width:clamp(44px,7vw,65px); padding:3px; background:#101725; border:1px solid #344d61; }
+.house-album button[aria-pressed=true] { border-color:#ffbf69; background:#352325; }
+.house-album button:hover { border-color:#72eada; }
+@media (max-height:510px) {
+  .house-story { margin:7px 0; gap:12px; }
+  .house-story i { width:76px; }
+  .modal .house-story h2 { font-size:clamp(18px,5vh,24px); }
+  .modal .house-story p { margin:1px 0; font-size:13px; }
+  .house-album { margin-top:6px; }
+  .house-album button { width:45px; }
+  .modal[data-panel="keepsakes"] .dialog-actions { margin-top:8px; }
+}
