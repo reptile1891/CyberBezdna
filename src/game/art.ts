@@ -1,3 +1,5 @@
+import streetlife from '../art/streetlife.png';
+import streetFrames from '../art/streetlife.json';
 import { EREBUS_ATLAS, EREBUS_TILES, DISTRICT_TILES, ELEVATIONS, loadErebusWalls } from './erebus-walls';
 import livingEffects from '../art/metro/living-effects.png';
 import livingEffectFrames from '../art/metro/living-effects.json';
@@ -59,6 +61,7 @@ import dataMotion from '../art/data/motion.png';
 import dataMotionFrames from '../art/data/motion.json';
 
 export function preloadArt(scene: Phaser.Scene) {
+  scene.load.atlas('streetlife', streetlife, streetFrames);
   loadMetroPilot(scene);
   preloadArchitecture(scene);
   loadSlumNight(scene);

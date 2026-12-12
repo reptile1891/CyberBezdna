@@ -2,7 +2,8 @@ import type { District } from './city';
 import Phaser from 'phaser';
 import type { Effects } from './fx';
 import type { Sound } from './audio';
-import { MAP_W, TILE, Tile, solid, type Metro, type Point, type Room } from './world';
+import type { MetroProp } from './metro-pilot-decor';
+import { MAP_H, MAP_W, TILE, Tile, solid, type Metro, type Point, type Room } from './world';
 
 // Small sacrificial faceplates. Routes, business signs and usable devices are never targets.
 const plates = {
@@ -50,7 +51,12 @@ interface Mount extends Point {
   debris?: Phaser.GameObjects.Image;
 }
 
+// Furniture keeps its solid base after a hit. It never replaces pickups or terminals.
+const wrecks = { cargo:'scrap', bench:'torn', case:'shards' } as const;
+type Furnishing = { id:number; kind:keyof typeof wrecks; sprite:Phaser.GameObjects.Image; width:number };
+
 export class Fixtures {
+  private furniture = new Map<number, Furnishing>();
   private mounts = new Map<number, Mount>();
   private damaged = new Set<number>();
   private next = 0;
@@ -158,6 +164,36 @@ export class Fixtures {
     }
   }
 
+  dress(world:Metro, props:readonly MetroProp[], saved?:number[]) {
+    for (const sprite of props) {
+      if (!(sprite instanceof Phaser.GameObjects.Image) || sprite.originY !== 1) continue;
+      const frame = String(sprite.frame.name);
+      const kind = frame==='bench' || frame==='station-bench' || frame==='seat' ? 'bench' :
+        frame==='clinic-storage' || world.biome==='slums' && frame==='metro-pallet' ? 'case' :
+        frame==='metro-pallet' || frame==='mill-cover' || frame==='slum-wall' || frame==='battery' ? 'cargo' : undefined;
+      if (!kind || sprite.displayWidth>52) continue;
+      const col=Math.floor(sprite.x/TILE), row=Math.floor((sprite.y-1)/TILE);
+      if (!solid(world.tiles[row]?.[col])) continue;
+      const id=MAP_W*MAP_H + row*MAP_W + col;
+      const width=Math.round(sprite.displayWidth);
+      const piece:Furnishing={id,kind,sprite,width};
+      if (saved?.includes(id)) this.damaged.add(id);
+      this.skin(piece);
+      const left=Math.floor((sprite.x-width/2+1)/TILE), right=Math.floor((sprite.x+width/2-1)/TILE);
+      for (let x=left;x<=right;x++) {
+        for(let y=row;y>=row-Math.floor(width/32);y--) {
+          if (!solid(world.tiles[y]?.[x])) break;
+          this.furniture.set(y*MAP_W+x,piece);
+        }
+      }
+    }
+  }
+
+  private skin({id,kind,sprite,width}:Furnishing) {
+    sprite.setTexture('streetlife', this.damaged.has(id) ? wrecks[kind] : kind);
+    sprite.setScale(width/sprite.width);
+  }
+
   canProject(point: Point) {
     return !this.tag || Math.abs(this.tag.x-point.x) > 22 || Math.abs(this.tag.y-point.y) > 22;
   }
@@ -175,7 +211,19 @@ export class Fixtures {
     for (const distance of [0, 3, 6, 9, 12]) {
       const col = Math.floor((point.x - Math.cos(outward) * distance) / TILE);
       const row = Math.floor((point.y - Math.sin(outward) * distance) / TILE);
-      const at = this.mounts.get(row * MAP_W + col);
+      const key = row * MAP_W + col;
+      const piece = this.furniture.get(key);
+      if (piece?.sprite.visible && piece.sprite.active) {
+        if (this.damaged.has(piece.id)) return;
+        this.damaged.add(piece.id);
+        this.skin(piece);
+        const glass=piece.kind==='case';
+        fx.burst(point,glass ? 0x8ffaff : piece.kind==='cargo' ? 0xffba57 : 0xe9aa94,8,66,outward);
+        if (!fx.light) fx.atmosphere(point,'motes',glass ? 0x99ddff : 0xcda988,outward);
+        sound(glass ? 'rot-glass' : 'crate',point);
+        return;
+      }
+      const at = this.mounts.get(key);
       if (!at || !at.sprite.visible || Math.hypot(at.x - point.x, at.y - point.y) > 15) continue;
       if (this.damaged.has(at.id)) return;
       this.damaged.add(at.id);
@@ -183,8 +231,12 @@ export class Fixtures {
       at.light?.setVisible(false);
       at.debris?.setVisible(true);
       at.sprite.setTexture('fixture-off-' + at.kind);
-      if (!fx.light) {
-        fx.atmosphere(at,at.kind==='pipe' ? 'steam' : 'motes',0xb7d2ef,outward);
+      if (at.kind==='pipe' || at.kind==='cable') {
+        fx.atmosphere(at,at.kind==='pipe' ? 'steam' : 'spark',at.kind==='pipe' ? 0xe7fbff : 0xff984d,outward);
+        at.next=0;
+      }
+      else if (!fx.light) {
+        fx.atmosphere(at,'motes',0xb7d2ef,outward);
         if(at.kind==='monitor' || at.kind==='lamp' || at.kind==='advert') fx.armorPlate(at,outward);
       }
       const glass = at.kind === 'bottles' || at.kind === 'window' || at.kind === 'lamp';

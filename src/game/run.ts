@@ -337,6 +337,7 @@ export class Run extends Phaser.Scene implements RunView {
         const district = this.telemetry.city?.districts[this.metro.biome];
         if (district) district.scar = scar;
       });
+    for (const room of this.metro.rooms) this.fixtures.dress(this.metro, this.scenery.props(room), this.options.checkpoint?.broken);
   }
 
   private createCombat() {
@@ -456,6 +457,7 @@ export class Run extends Phaser.Scene implements RunView {
         if (hostile) {
           if (!this.fx.light) this.living.contact(point, this.elapsed);
           this.fixtures?.hit(point, angle, this.fx, (sound, at) => audio.at(sound, at));
+          if (this.scenery.hasSurveyed(point)) this.traces.stamp({x,y,kind:'chip',angle},this.fx.light || this.options.controls.touch);
           this.fx.impact(point, tint, angle);
           audio.at('wall', point);
         } else this.wallContact(point, angle, weapon);
@@ -1580,8 +1582,11 @@ export class Run extends Phaser.Scene implements RunView {
         const x=at.x+dx*n, y=at.y+dy*n;
         const tile=this.metro.tiles[Math.floor(y/TILE)]?.[Math.floor(x/TILE)] ?? Tile.Void;
         if (!solid(tile)) continue;
-        if (tile!==Tile.Void && this.scenery.hasSurveyed({x,y}))
-          this.traces.stamp({x,y,angle:Math.atan2(dy,dx),kind:'burn'},light);
+        if (tile!==Tile.Void && this.scenery.hasSurveyed({x,y})) {
+          const outward=Math.atan2(-dy,-dx);
+          this.fixtures.hit({x,y},outward,this.fx,(sound,p)=>this.options.audio.at(sound,p));
+          this.traces.stamp({x,y,angle:outward,kind:'burn'},light);
+        }
         break;
       }
     }

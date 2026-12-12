@@ -316,6 +316,10 @@ export class Scenery {
     }
   }
 
+  props(room: Room): readonly MetroProp[] {
+    return this.decor.get(room.id) ?? [];
+  }
+
   private furnish(room: Room, items: MetroProp[], lights: RoomLight[], board: Phaser.GameObjects.Image,
     label: SignId) {
     this.signs.set(room.id, board);

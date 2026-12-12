@@ -4,9 +4,11 @@ import type { Point } from './world';
 export interface BattleTrace extends Point {
   kind: 'chip' | 'brass' | 'shell' | 'drop' | 'burn' | 'wet' | 'red' | 'oil' | 'blood';
   angle: number;
+  opacity?: number;
 }
 
 export const TRACE_LIMIT = 48;
+const short = (t: BattleTrace) => t.kind==='shell' || t.kind==='brass' || t.kind==='drop' || t.kind==='chip';
 
 export class BattleTraces {
   private marks: { trace: BattleTrace; sprite: Phaser.GameObjects.Image }[] = [];
@@ -44,7 +46,7 @@ export class BattleTraces {
     this.soles--;
     const side = foot % 2 ? 3 : -3;
     this.stamp({ kind: this.fluid, x: at.x - Math.sin(angle)*side, y: at.y + Math.cos(angle)*side + 4,
-      angle: angle + Math.PI/2 }, light);
+      angle: angle + Math.PI/2, opacity:.32+this.soles*.13 }, light);
   }
 
   inBlood(at: Point) {
@@ -54,9 +56,20 @@ export class BattleTraces {
   stamp(trace: BattleTrace, light: boolean) {
     // Repeated fire at the same spot should leave one readable mark.
     if (this.marks.some(({ trace: old }) => old.kind === trace.kind && Math.hypot(old.x - trace.x, old.y - trace.y) < 6)) return;
+    // A long burst must not sweep away every pool, footprint and scorch on the floor.
     const limit = light ? TRACE_LIMIT / 2 : TRACE_LIMIT;
     while (this.marks.length > limit) this.marks.shift()!.sprite.destroy();
-    const sprite = this.marks.length === limit ? this.marks.shift()!.sprite : this.scene.add.image(0, 0, '__WHITE');
+    let recycle=0;
+    if (this.marks.length===limit && short(trace)) {
+      let count=0;
+      for (let i=0;i<limit;i++) {
+        if (!short(this.marks[i].trace)) continue;
+        if (++count===1) recycle=i;
+        if (count>=limit/2) break;
+      }
+      if (count<limit/2) recycle=0;
+    }
+    const sprite = this.marks.length === limit ? this.marks.splice(recycle,1)[0].sprite : this.scene.add.image(0, 0, '__WHITE');
     sprite.clearTint().setPosition(Math.round(trace.x), Math.round(trace.y)).setRotation(trace.angle)
       .setScale(1).setDepth(5.1).setAlpha(.88);
     this.marks.push({ trace, sprite });
@@ -70,11 +83,11 @@ export class BattleTraces {
       return;
     }
     if (trace.kind === 'burn') {
-      sprite.setTexture('plasma-burn');
+      sprite.setTexture('plasma-burn').setDepth(6.34).setScale(1.3);
       return;
     }
     if (trace.kind === 'wet' || trace.kind === 'red') {
-      sprite.setTexture('boot-print').setTint(trace.kind === 'wet' ? 0x7ad4dc : 0xb42748).setAlpha(.62);
+      sprite.setTexture('boot-print').setTint(trace.kind === 'wet' ? 0x7ad4dc : 0xe4314c).setAlpha(trace.opacity ?? .62);
       return;
     }
     const blood = trace.kind === 'drop';

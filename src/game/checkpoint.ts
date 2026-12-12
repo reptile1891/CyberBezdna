@@ -309,10 +309,10 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
       typeof c.echo.read !== 'boolean' || !isSignal(c.echo.signal))) return null;
   if (c.outing !== undefined && !validOuting(c.outing, position)) return null;
   if (c.telemetry !== undefined && !validTelemetry(c.telemetry)) return null;
-  if (c.broken !== undefined && !list(c.broken, 128, natural)) return null;
+  if (c.broken !== undefined && !list(c.broken, MAP_W * MAP_H * 2, id => natural(id) && id < MAP_W * MAP_H * 2)) return null;
   if (c.battleTraces !== undefined && !list(c.battleTraces, TRACE_LIMIT, value => {
     const mark = asObject<BattleTrace>(value);
-    return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell', 'drop', 'wet', 'red', 'burn', 'oil', 'blood'].some(kind => kind === mark?.kind);
+    return position(value) && finite(mark?.angle) && (mark?.opacity === undefined || finite(mark.opacity) && mark.opacity >= 0 && mark.opacity <= 1) && ['chip', 'brass', 'shell', 'drop', 'wet', 'red', 'burn', 'oil', 'blood'].some(kind => kind === mark?.kind);
   })) return null;
   if (c.cacheDrops !== undefined && !list(c.cacheDrops, 16, item => {
     const drop = asObject<NonNullable<RunCheckpoint['cacheDrops']>[number]>(item);
