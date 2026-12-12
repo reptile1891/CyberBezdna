@@ -79,3 +79,34 @@
   .home-pin[data-place="archive"] { left:92%!important; }
   .home-instructions span { white-space:normal; }
 }
+
+.home-pin[data-place="bunk"] { left:max(10%,calc(52px + env(safe-area-inset-left)))!important; }
+.home-talk.radio-card {
+  position:absolute; bottom:max(1.6vh,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  width:min(33%,446px); --avatar:clamp(38px,5.6vh,60px); gap:8px;
+  padding:6px; font-size:clamp(12px,1.7vh,16px);
+}
+.home-talk:not([hidden]) + .home-instructions, .home-talk .radio-header > i { display:none; }
+.home-talk .radio-header { letter-spacing:.03em; }
+.home-talk .radio-header small { font-size:9px; }
+
+.modal[data-panel="bunk"] { width:min(100%,740px); --glyph:3; border-top-color:#feb570; }
+.bunk-picture {
+  display:flex; align-items:end; min-height:clamp(110px,29vh,235px);
+  aspect-ratio:3; width:100%; padding:14px; image-rendering:pixelated;
+  background:linear-gradient(90deg,#090b1cbf,transparent 58%), url('../art/shelter/bunk.webp') 72% 45%/cover;
+  border-bottom:2px solid #bb7349;
+}
+.modal .bunk-picture h2 { margin:0; color:#ffe7c0; text-shadow:1px 2px 3px #040617; }
+.bunk-picture h2::before { display:none; }
+.bunk-date { display:flex; justify-content:space-between; gap:5px; font:13px var(--mono); color:#ffcb86; margin:14px 0 6px; }
+.bunk-date span { white-space:nowrap; color:#a0b7c8; }
+.modal[data-panel="bunk"] article p { color:#eeeae5; font-size:calc(16px * var(--text-scale,1)); margin:0 0 12px; line-height:1.55; }
+.modal[data-panel="bunk"] .primary { margin-left:auto; }
+@media (max-height:510px),(max-width:760px) {
+  .home-talk .radio-header small { display:none; }
+  .home-talk.radio-card { --avatar:34px; padding:4px; gap:5px; width:35%; line-height:1.2; }
+  .bunk-picture { aspect-ratio:auto; min-height:28vh; padding:8px; }
+  .bunk-date { margin-top:8px; font-size:12px; }
+  .modal[data-panel="bunk"] article p { font-size:calc(14px * var(--text-scale,1)); line-height:1.35; }
+}

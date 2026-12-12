@@ -3,6 +3,7 @@ import { remembered } from '../game/city';
 import { attitude, bond, voices } from '../game/data/contacts';
 import { divers } from '../game/data/outcasts';
 import type { Variant } from '../game/variants';
+import { notebook, tapeTitle } from '../game/data/home';
 import { shelterWall } from './shelter-wall';
 import { bossTitles } from '../game/data/airwaves';
 import { attackerName, fieldLog, medicDebrief, postmortem } from './field-log';
@@ -78,7 +79,7 @@ export interface FieldChoice {
   action: () => void;
 }
 
-export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'bunk' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   readonly textures: Phaser.Textures.TextureManager;
@@ -440,7 +441,9 @@ export class View {
         case 'close': this.close(); break;
         default: {
           const [action, choice] = element.dataset.action?.split('/') ?? [];
-          if (action === 'preferences' && Object.hasOwn(preferenceTabs, choice)) {
+          if (action === 'page' && this.panel === 'bunk') {
+            this.bunk(Number(choice));
+          } else if (action === 'preferences' && Object.hasOwn(preferenceTabs, choice)) {
             this.preferenceTab = choice as PreferenceTab;
             this.show('settings');
             this.modal.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -670,7 +673,8 @@ export class View {
       const lines = shelterTalk(place,this.stats.story.discovered,this.stats.history[0]?.outcome);
       this.converse(crew[place].name,[...lines,[crew[place].name,replayTalk(place,this.stats)]],
         ()=>this.hidePanel(),{portrait:place});
-    } else this.show(place==='gear' ? 'loadout' : place==='table' ? 'commons' : place==='lift' ? 'expeditions' : 'archive');
+    } else if (place==='bunk') this.bunk(0);
+    else this.show(place==='gear' ? 'loadout' : place==='table' ? 'commons' : place==='lift' ? 'expeditions' : 'archive');
   }
 
   private launchPlan() {
@@ -1531,6 +1535,38 @@ export class View {
       </div>`);
   }
 
+  sayAtHome(card:HTMLElement,line:StoryLine) {
+    this.radio.display(card,line);
+    card.querySelector('small')!.textContent='Убежище';
+  }
+
+  private bunk(index:number) {
+    // Similar returns share one page. Keep the latest occurrence and the opening entry.
+    const pages = new Map<string,string>();
+    for (const entry of this.stats.history) {
+      if (entry.outcome==='abandoned') continue;
+      const note=notebook(entry);
+      if (!pages.has(note)) pages.set(note,tapeTitle(entry));
+    }
+    pages.set(notebook(),tapeTitle());
+    if (!Number.isInteger(index) || index<0 || index>=pages.size) return;
+    const [note,title]=[...pages][index];
+    this.open('bunk',`
+      <div class="bunk-picture">
+        <h2>Дневник Рифа</h2>
+      </div>
+      <article aria-live="polite">
+        <div class="bunk-date"><strong>${title}</strong><span>${index+1} / ${pages.size}</span></div>
+        <p>${note}</p>
+      </article>
+      ${shelterWall(this.stats)}
+      <div class="dialog-actions">
+        ${index+1<pages.size ? button('← Раньше','page/'+(index+1)) : ''}
+        ${index>0 ? button('Позже →','page/'+(index-1)) : ''}
+        ${button('Встать','close','primary')}
+      </div>`,false);
+  }
+
   private commons() {
     const city = remembered(this.stats.history);
     const guests = city.contacts ?? [];
@@ -1538,7 +1574,6 @@ export class View {
       <div class="dialog-kicker">УБЕЖИЩЕ · ЗОНА ОТДЫХА</div><h2>Стол дайверов</h2>
       ${guests.length ? guests.map(id => `<aside class="radio-card" data-guest="${id}"></aside>`).join('') :
         '<p>На столе ещё тёплый чай. Сюда заходят дайверы, с которыми ты познакомишься внизу.</p>'}
-      ${shelterWall(this.stats)}
       <div class="dialog-actions">
         ${button('Журнал экспедиций', 'history')}${button('Досье', 'statistics')}
         ${button('Первый разговор', 'briefing', 'quiet')}${button('Встать', 'close', 'quiet')}
