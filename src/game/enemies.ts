@@ -1,3 +1,5 @@
+import type { BiomeId } from './biomes';
+import { collapseDuration } from './last-stand';
 import { patrol, type Post } from './patrol';
 import type { Report } from './data/airwaves';
 import { finishPose, type Finish } from './finishes';
@@ -93,7 +95,8 @@ const gaitRate: Record<EnemyId, number> = { cyborg: 2.8, gunner: 2.3, sniper: 1.
   spitter: 1.6, incubator: 1.08, regenerator: 1.95, chimera: 1.42, rotMite: 3.3, rotTurret: 1.0, matriarch: .72, dataGhost: 2.45, phantom: 2.5, archivist: 1.4, dataVirus: 2.7,
   projector: 1.3, interceptor: 2.6, singular: 1.5, avatar: 1.55, dataClone: 2.3, chorusVoice: 1.85, chorus: .72, zeroGuard: 1.65, fragment: 2.85, singularity: 1.35, reflection: 2.45, chronograph: 1.50,
   riftmaker: 1.9, executor: 3.1, seraph: 1.26, zeroSegment: 1.18, zeroCore: .65 };
-const collapseTime = (enemy: Enemy) => enemy.kind === 'zeroCore' ? 2.65 : enemy.kind === 'chorus' ? 2.4 : enemy.kind === 'matriarch' ? 2.3 : enemy.kind === 'architect' ? 2.15 : enemy.kind === 'butcher' ? 1.5 : enemy.kind === 'warden' ? 1.12 : 0.55;
+const collapseTime = (enemy: Enemy, biome: BiomeId) =>
+  enemy.kind === biomes[biome].boss ? collapseDuration(biome) : .55;
 const coastRadius = (enemy: Enemy) => enemy.kind === 'architect' ? 78 : enemy.kind === 'breaker' ? 58 : 48;
 const ironRay = (enemy: Enemy) => enemy.kind === 'welder' || enemy.kind === 'laserDeck' ||
   (enemy.kind === 'architect' && enemy.attack === 0);
@@ -135,11 +138,18 @@ export class EnemyForce {
   private nextId = 0;
   private time = 0;
   private nextSight = 0;
+  private smokeAt = 0;
+  bloodAt(point: Point) {
+    return this.remains.some(({record}) => Math.abs(record.x-point.x) < 12 &&
+      distance(record, point) < 12 && enemyMaterial(record.kind) === 'organic');
+  }
+
   private readonly awakeUntil = new Map<Enemy, number>();
   private readonly glimpsed = new WeakMap<Enemy, number>();
   private sector?: Room;
 
   constructor(private readonly scene: Phaser.Scene, private readonly metro: Metro, private readonly hooks: {
+    smoke: (point: Point) => void;
     panel: (unit: Enemy) => Point | undefined;
     report: (unit: Enemy, type: Report) => void;
     launch: (origin: Point, spec: ShotSpec) => void;
@@ -195,7 +205,7 @@ export class EnemyForce {
     for (const sector of this.sectors.values()) {
       let kept = 0;
       for (const enemy of sector) {
-        if (enemy.hp <= 0 && time - (enemy.visual.deathAt ?? -Infinity) >= collapseTime(enemy)) {
+        if (enemy.hp <= 0 && time - (enemy.visual.deathAt ?? -Infinity) >= collapseTime(enemy, this.metro.biome)) {
           this.settleDeath(enemy);
           continue;
         }
@@ -236,7 +246,7 @@ export class EnemyForce {
           shadows++;
         }
       } else {
-        const age = (time - (enemy.visual.deathAt ?? time)) / collapseTime(enemy);
+        const age = (time - (enemy.visual.deathAt ?? time)) / collapseTime(enemy, this.metro.biome);
         enemy.sprite.setAlpha(enemy.kind === 'dataClone' ? Phaser.Math.Clamp((1 - age) * 3, 0, 1) : 1);
       }
       if (!enemy.room.discovered) {
@@ -250,6 +260,11 @@ export class EnemyForce {
     for (const { record, sprite } of this.remains) {
       const visible = this.onScreen(record, enemies[record.kind].radius + 18) && this.hooks.surveyed(record);
       if (sprite.visible !== visible) sprite.setVisible(visible);
+      if (visible && time >= this.smokeAt && !record.summoned && enemyMaterial(record.kind) === 'metal' &&
+          canSee(this.metro, player, record)) {
+        this.smokeAt = time + 1.8;
+        this.hooks.smoke(record);
+      }
     }
     for (let i = shadows; i < this.shadowCount; i++) this.shadows[i].setVisible(false);
     this.shadowCount = shadows;
@@ -1024,7 +1039,7 @@ export class EnemyForce {
     for (const enemy of this.active) {
       if (enemy.state === 'dead') {
         const age = time - (enemy.visual.deathAt ?? time);
-        const fraction = Math.min(1, age / collapseTime(enemy));
+        const fraction = Math.min(1, age / collapseTime(enemy, this.metro.biome));
         drawEnemyFrame(enemy.sprite, enemy.kind + '-death', enemy.visual.facing, fraction, false);
         const material = enemyMaterial(enemy.kind);
         if (enemy.visual.finish) enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y));

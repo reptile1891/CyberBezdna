@@ -1,3 +1,4 @@
+import { oddSounds, transmissions, type Oddity } from './data/oddities';
 import type Phaser from 'phaser';
 import type { Effects } from './fx';
 import { solid, TILE, Tile, type Metro, type Point, type Room } from './world';
@@ -33,6 +34,9 @@ export class Incidents {
   private frame = -1;
   private width = 0;
   private announced = false;
+  private strange?: Oddity;
+  private empty = false;
+  private listener?: Point;
 
   constructor(scene: Phaser.Scene, private world: Metro, elapsed: number) {
     this.ink = scene.add.graphics().setDepth(5.04);
@@ -40,21 +44,26 @@ export class Incidents {
   }
 
   quiet(room: Room, player: Point, time: number, known: (at: Point) => boolean,
-    broadcast: (line: StoryLine) => boolean, audio: Audio) {
+    broadcast: (line: StoryLine) => boolean, audio: Audio, strange?: Oddity) {
     if (time < this.next || room.kind === 'boss') return;
     this.next = time + 3;
     const at = frontage(this.world, room, player, known);
     if (!at) return;
     const biome = this.world.biome;
-    if (!this.announced && !broadcast(announcements[biome])) return;
+    if (strange && (room.kind === 'entry' || room.safe || !room.cleared)) return;
+    if (strange ? !broadcast(transmissions[strange]) : !this.announced && !broadcast(announcements[biome])) return;
+    this.strange = strange;
+    this.listener = player;
+    this.empty = false;
     this.announced = true;
-    audio.at(sounds[biome], at, .94, true);
+    audio.at(strange ? oddSounds[strange] : sounds[biome], at, strange ? .72 : .94, true);
     this.active = room;
     this.width = at.width;
     this.start = time;
     this.frame = -1;
     this.ink.setPosition(at.x, at.y);
     this.next = time + 53 + (room.id * 17 + this.world.seed) % 29;
+    return !!strange;
   }
 
   tick(room: Room, time: number, fx: Effects, fighting: boolean) {
@@ -78,16 +87,50 @@ export class Incidents {
       if (right > left) g.fillStyle(color, alpha).fillRect(left, Math.round(y), right-left, h);
     };
     pane(l, -8, w, 26, 0x080622, .32);
-    if (biome === 'metro') {
+    if (this.strange === 'ward') {
+      // Four staggered rows reflected in an observation window.
+      pane(l, -10, w, 23, 0x072433);
+      for (let i=0; i<20; i++) {
+        const x = l+(i%5+.5)*w/5, y = Math.floor(i/5)*5-8;
+        pane(x-4,y,8,3,0x537485);
+        pane(x-2,y-1,4,3,0xaacbcc);
+        pane(x-4,y-1,2,2,0x162436);
+        pane(x-2,y+1,1,1,0xef837f);
+      }
+      for (let x=l; x<-l; x+=18) pane(x, -10, 2, 23, 0x102032);
+      pane(l, -10+t*6, w, 2, 0x8bf7ff,.27);
+    } else if (this.strange === 'date') {
+      pane(-15,-9,30,18,0x181325);
+      pane(-14,-8,28,16,0x441d27);
+      const digits = ['111001111100111','010110010010111','111101111101111','111101111001111'];
+      digits.forEach((bits,i)=>{
+        for (let j=0;j<bits.length;j++) if (bits[j]==='1') pane(i*7-13+j%3*2,-5+Math.floor(j/3)*2,2,2,0xffcb77);
+      });
+      pane(-14,-8+t*4,28,1,0xffef99,.58);
+    } else if (this.strange === 'phone' || this.strange === 'double') {
+      const silent = this.strange === 'phone';
+      pane(l,-7,w,14,0x0b1021);
+      for (let x=l+1; x<-l; x+=2) {
+        const height = silent && t<1 ? 0 : Math.round(5*Math.sin(x*.48+t*8)*Math.cos(x*.17-t*4));
+        pane(x,-Math.abs(height),1,Math.abs(height)*2+1,silent ? 0x8effed : 0xe9a0ff);
+      }
+    } else if (biome === 'metro') {
       // Lit carriage windows and paired doors sweep past the slats.
-      pane(l, -6, w, 12, 0x080d21, .94);
-      for (let x = l - 48 + t*85 % 48; x < -l; x += 48) {
-        pane(x, -5, 46, 10, 0x394659);
-        pane(x, 3, 46, 2, 0xd3544e);
+      pane(l, -6, w, 12, 0x080d21, this.strange ? .52 : .94);
+      if (this.strange && (t > 2.85 || t > .75 && this.listener && Math.hypot(this.listener.x-g.x,this.listener.y-g.y)<55)) this.empty = true;
+      for (let x = l - 48 + t*(this.strange ? 23 : 85) % 48; x < -l; x += 48) {
+        pane(x, -5, 46, 10, this.strange ? 0x256079 : 0x394659, this.strange ? .45 : 1);
+        pane(x, 3, 46, 2, this.strange ? 0x69edfa : 0xd3544e, this.strange ? .55 : 1);
         for (const dx of [2,16,30,38]) {
           const n = dx < 30 ? 11 : 6;
           pane(x+dx, -4, n, 5, 0x78dedc);
           pane(x+dx, -4, n, 1, 0xfffbc3);
+          if (this.strange && !this.empty && n > 6) {
+            for (const seat of [1,6]) {
+              pane(x+dx+seat+1,-3,2,2,0x232339);
+              pane(x+dx+seat,-1,4,2,0x141629);
+            }
+          }
           pane(x+dx, 9, n, 8, 0x70edee, .14);
         }
         pane(x+37, -5, 1, 10, 0x101324);

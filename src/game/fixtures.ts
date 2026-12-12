@@ -1,3 +1,4 @@
+import type { District } from './city';
 import Phaser from 'phaser';
 import type { Effects } from './fx';
 import type { Sound } from './audio';
@@ -41,9 +42,12 @@ const palette = { ...Phaser.Create.Palettes.ARNE16, 0:'#090e1b',1:'#3b465c',2:'#
 interface Mount extends Point {
   id: number;
   kind: Kind;
+  style: number;
   sprite: Phaser.GameObjects.Image;
   room: number;
   next: number;
+  light?: Phaser.GameObjects.Image;
+  debris?: Phaser.GameObjects.Image;
 }
 
 export class Fixtures {
@@ -51,7 +55,28 @@ export class Fixtures {
   private damaged = new Set<number>();
   private next = 0;
 
-  constructor(scene: Phaser.Scene, world: Metro, saved: number[] = []) {
+  private tag?: Phaser.GameObjects.Image;
+
+  constructor(scene: Phaser.Scene, world: Metro, saved: number[] = [], past?: District,
+    private remember?: (scar: NonNullable<District['scar']>) => void) {
+    if (!scene.textures.exists('reef-tag')) {
+      scene.textures.generate('reef-tag', { pixelWidth: 1, palette, data: [
+        '....................4.......',
+        '..66666...6...66..44444.....',
+        '..66..66..6..666.44.4.44....',
+        '..66..66..6.6.66.44.4.44....',
+        '.666666..666..6..44.4.44....',
+        '.66......66...6...44444.....',
+        '.6.......6....6.....4....44.',
+        '......666666666644444444....',
+        '666666..........4...4.......',
+        '.....6..........4...........'
+      ]});
+      scene.textures.generate('shattered', { pixelWidth: 1, palette, data: [
+        '..25....5...','..5...4.....','.....2....55','4..55....2..','......2.....'
+      ]});
+    }
+    let oldScar = past?.scar;
     for (const [prefix, set] of [['on-', plates], ['off-', broken]] as const) {
       for (const [kind, data] of Object.entries(set)) {
         const key = 'fixture-' + prefix + kind;
@@ -92,12 +117,47 @@ export class Fixtures {
         if (this.mounts.has(id)) return;
         const kind = kinds[(offset + i) % kinds.length];
         const at = { x: x * TILE + 8, y: y * TILE + (i < count ? 12 : 8) };
+        if (room.kind === 'combat' && !room.safe && oldScar?.style === room.style && oldScar.fixture === kind) {
+          this.damaged.add(id);
+          oldScar = undefined;
+        }
         if (saved.includes(id)) this.damaged.add(id);
         const sprite = scene.add.image(at.x, at.y, 'fixture-' + (this.damaged.has(id) ? 'off-' : 'on-') + kind)
           .setDepth(6.6).setVisible(false);
-        this.mounts.set(id, { ...at, id, sprite, room: room.id, kind, next: 0 });
+        const light = kind === 'lamp' || kind === 'monitor' || kind === 'advert'
+          ? scene.add.image(at.x, at.y, 'effects', 'local-light').setDisplaySize(36,24).setDepth(6.5)
+            .setBlendMode(Phaser.BlendModes.ADD).setTint(kind === 'advert' ? 0xff368a : 0x4bddff)
+            .setAlpha(.54).setVisible(false) : undefined;
+        const debris = kind === 'lamp' || kind === 'monitor' || kind === 'window' || kind === 'bottles'
+          ? scene.add.image(at.x - Math.sign(x-room.x)*(i<count ? 0 : 13), at.y+(i<count ? 11 : 0),
+            'shattered').setDepth(5.2).setVisible(false) : undefined;
+        this.mounts.set(id, { ...at, id, sprite, light, debris, room: room.id, kind, next: 0, style: room.style });
       });
+      if (past && !this.tag && room.kind === 'combat' && !room.safe && room.relay) {
+        // Fit a complete stencil to two unused wall tiles, including side walls.
+        const position = (x: number, y: number, vertical: boolean) => {
+          const second = { x: x + Number(!vertical), y: y + Number(vertical) };
+          if (world.tiles[y]?.[x] !== Tile.Wall || world.tiles[second.y]?.[second.x] !== Tile.Wall ||
+              this.mounts.has(y*MAP_W+x) || this.mounts.has(second.y*MAP_W+second.x)) return false;
+          this.tag = scene.add.image((x+second.x+1)*8, (y+second.y+1)*8, 'reef-tag')
+            .setDepth(6.4).setVisible(false).setAngle(vertical ? -84 : -5).setAlpha(.88)
+            .setTint(past.boss ? 0xffec94 : 0xffffff);
+          return true;
+        };
+        if (!spots.some(({x,y}) => position(x,y,false))) {
+          for (let dy = -ry; dy < ry && !this.tag; dy++) {
+            for (const sign of [-1,1]) {
+              const x = room.x + sign*(rx+1), y = room.y+dy;
+              if (!solid(world.tiles[y][x-sign]) && !solid(world.tiles[y+1][x-sign]) && position(x,y,true)) break;
+            }
+          }
+        }
+      }
     }
+  }
+
+  canProject(point: Point) {
+    return !this.tag || Math.abs(this.tag.x-point.x) > 22 || Math.abs(this.tag.y-point.y) > 22;
   }
 
   servicePoint(room: number, point: Point) {
@@ -110,13 +170,16 @@ export class Fixtures {
 
   hit(point: Point, outward: number, fx: Effects, sound: (sound: Sound, point: Point) => void) {
     // Projectile contact is up to one simulation sub-step outside the solid tile.
-    for (const distance of [0, 3, 6, 9]) {
+    for (const distance of [0, 3, 6, 9, 12]) {
       const col = Math.floor((point.x - Math.cos(outward) * distance) / TILE);
       const row = Math.floor((point.y - Math.sin(outward) * distance) / TILE);
       const at = this.mounts.get(row * MAP_W + col);
       if (!at || !at.sprite.visible || Math.hypot(at.x - point.x, at.y - point.y) > 15) continue;
       if (this.damaged.has(at.id)) return;
       this.damaged.add(at.id);
+      this.remember?.({ style: at.style, fixture: at.kind });
+      at.light?.setVisible(false);
+      at.debris?.setVisible(true);
       at.sprite.setTexture('fixture-off-' + at.kind);
       const glass = at.kind === 'bottles' || at.kind === 'window' || at.kind === 'lamp';
       fx.burst(at, glass ? 0x9feafa : 0xffc167, 6, 62, outward);
@@ -128,9 +191,12 @@ export class Fixtures {
   tick(room: Room, elapsed: number, fx: Effects, surveyed: (at: Point) => boolean) {
     if (elapsed < this.next) return;
     this.next = elapsed + .2;
+    if (this.tag && !this.tag.visible && surveyed(this.tag)) this.tag.setVisible(true);
     let budget = fx.light ? 1 : 3;
     for (const at of this.mounts.values()) {
       if (!at.sprite.visible && surveyed(at)) at.sprite.setVisible(true);
+      if (at.light) at.light.visible = at.sprite.visible && at.room === room.id && !fx.light && !this.damaged.has(at.id);
+      if (at.debris) at.debris.visible = at.sprite.visible && this.damaged.has(at.id);
       if (at.room !== room.id || !at.sprite.visible || !budget || elapsed < at.next || !this.damaged.has(at.id)) continue;
       if (at.kind !== 'pipe' && at.kind !== 'cable') continue;
       const steam = at.kind === 'pipe';

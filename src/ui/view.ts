@@ -828,6 +828,10 @@ export class View {
   }
 
   relayStory(id: StoryId) { this.radio.push(storyBeats[id].radio); }
+  lidaCall() {
+    this.radio.push(['Лида', 'Риф? Как же тихо стало. Я слышу, как ты дышишь. Подойди к пульту, я здесь.']);
+  }
+
   bossCall(biome: BiomeId) {
     this.clearTip();
     this.radio.boss(storyBeats[`${biome}.contact`].radio, bossTitles[biome]);
@@ -1029,6 +1033,7 @@ export class View {
       }
       const fatal = run.telemetry.incoming.at(-1);
       const record: RunRecord = {
+        city: plan.mode === 'campaign' ? run.telemetry.city : undefined,
         signal: outcome === 'death' && fatal && plan.mode === 'campaign'
           ? { gun: run.gunIds[run.selectedSlot], from: fatal.from, loss: fatal.loss, elapsed: run.elapsed, cores: run.cores } : undefined,
         id: run.expeditionId, seed: run.seed, biome: run.metro.biome, elapsed: run.elapsed, kills: run.kills, secured,

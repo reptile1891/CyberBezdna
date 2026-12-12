@@ -84,7 +84,7 @@ interface ProjectileHandlers {
   hurt: (amount: number, payload?: WeaponPayload, shooter?: EnemyId) => void;
   cell: (x: number, y: number, damage: number) => boolean;
   lure: () => Point | undefined;
-  impact: (x: number, y: number, tint: number, hostile: boolean, angle: number) => void;
+  impact: (x: number, y: number, tint: number, hostile: boolean, angle: number, weapon?: WeaponId) => void;
   field: (point: Point, payload: FieldPayload, hostile: boolean) => void;
 }
 
@@ -320,7 +320,7 @@ export class Projectiles {
         const phase = terrain && (shot.phase ?? 0) > 0 && this.phaseThrough(metro, nextX, nextY);
         if (phase) shot.phase = Math.max(0, shot.phase! - speed * stepTime);
         if (terrain && !phase) {
-          this.handlers.impact(shot.x, shot.y, shot.tint, shot.hostile, Math.atan2(-shot.vy, -shot.vx));
+          this.handlers.impact(shot.x, shot.y, shot.tint, shot.hostile, Math.atan2(-shot.vy, -shot.vx), shot.weapon);
           trailX = shot.x;
           trailY = shot.y;
           if (shot.bounce <= 0) {

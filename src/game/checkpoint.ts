@@ -1,3 +1,4 @@
+import { validCity, type City } from './city';
 import { validFinish } from './finishes';
 import { hazards, validTelemetry, type Attacker, type Telemetry } from './telemetry';
 import { TRACE_LIMIT, type BattleTrace } from './battle-traces';
@@ -35,6 +36,7 @@ export type RunOutcome = 'victory' | 'evacuation' | 'death';
 export interface DeathSignal { gun: WeaponId; from: Attacker; loss: number; elapsed: number; cores: number }
 export interface EchoSite extends Point { signal: DeathSignal; roomId: number; read: boolean }
 export type RunRecord = {
+  city?: City;
   signal?: DeathSignal;
   id: string;
   seed: number;
@@ -304,7 +306,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (c.broken !== undefined && !list(c.broken, 128, natural)) return null;
   if (c.battleTraces !== undefined && !list(c.battleTraces, TRACE_LIMIT, value => {
     const mark = asObject<BattleTrace>(value);
-    return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell', 'drop'].some(kind => kind === mark?.kind);
+    return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell', 'drop', 'wet', 'red', 'burn'].some(kind => kind === mark?.kind);
   })) return null;
   if (c.cacheDrops !== undefined && !list(c.cacheDrops, 16, item => {
     const drop = asObject<NonNullable<RunCheckpoint['cacheDrops']>[number]>(item);
@@ -376,7 +378,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
 
 export function isRunRecord(value: unknown): value is RunRecord {
   const r = asObject<RunRecord>(value);
-  return !!r && (r.signal === undefined || isSignal(r.signal)) && id(r.id) && seed(r.seed) && finite(r.elapsed) && r.elapsed >= 0 &&
+  return !!r && (r.city === undefined || validCity(r.city)) && (r.signal === undefined || isSignal(r.signal)) && id(r.id) && seed(r.seed) && finite(r.elapsed) && r.elapsed >= 0 &&
     (r.biome === undefined || isBiome(r.biome)) &&
     (r.finale === undefined || r.biome === 'zero' && r.outcome === 'victory' && inCatalog(r.finale, finales)) &&
     (r.mode === undefined || r.mode === 'campaign' || r.mode === 'dive') &&

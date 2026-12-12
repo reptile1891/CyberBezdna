@@ -8,6 +8,7 @@ import { cyberSummary, loadPreview } from './cybernetics';
 import { gearIcon } from './gear-art';
 
 export interface MerchantStatus {
+  greeting?: string;
   credits: number;
   stock: MerchantOffer[];
   refresh: number;
@@ -48,6 +49,7 @@ export function merchantMarkup(state: MerchantStatus) {
       <h2>Торговый пост</h2>
       <div class="shelter-balance">КРЕДИТЫ <strong data-wallet>${state.credits}</strong></div>
     </div>
+    ${state.greeting ? `<p class="shop-memory">${state.greeting}</p>` : ''}
     <p>Оружие можно сравнить и выбрать слот перед покупкой.</p>
     <div class="starter-grid facility-stock">${state.stock.map((offer, index) => {
       const item = merchandise(offer);

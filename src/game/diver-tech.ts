@@ -13,6 +13,10 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
   const m = profile.modifiers;
   const electric = m.chain || gear.has('conductor') || gear.has('ionFangs') || gear.has('arcBoots');
   const drone = m.drones || gear.has('broodSkin') || gear.has('hive') || gear.has('weldSwarm');
+  // Silhouette upgrades occupy different attachment points on the same atlas rig.
+  const coils = m.chain + Number(gear.has('conductor')) + Number(gear.has('arcBoots'));
+  const tanks = Number(m.hitHealing > 0) + Number(m.killHealing > 0) + Number(gear.has('bloodMesh') || gear.has('feeder'));
+  const rack = drone && (m.droneDamage || gear.has('hive') || gear.has('swarm'));
   for (const sign of [-1, 1]) {
     const pixel: Ink = (x, y, w, h, color) => ink(sign > 0 ? x : -x - w, y, w, h, color);
     const shoulder = side ? 7 : 10;
@@ -50,7 +54,33 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
         pixel(shoulder + 5 + d, -5, 1, 2 + d, 0xc8ffff);
       }
     }
+    if (coils >= 2 && (!side || (facing === 0 ? -1 : 1) === sign)) {
+      // Forked induction poles behind the helmet.
+      pixel(shoulder, -20, 3, 11, 0x15233c);
+      pixel(shoulder+1, -22, 1, 12, 0x95c6ed);
+      for (let i=0; i<3; i++)
+        pixel(shoulder-1, -14-i*3, 5, 2, i===pulse%3 ? 0xbefaff : 0x2876be);
+      pixel(shoulder, -23, 3, 3, 0x55eaff);
+    }
+    if (tanks >= 2) {
+      // External reservoirs, with a moving meniscus and return line.
+      pixel(shoulder+2, -6, 6, 13, 0x261834);
+      pixel(shoulder+3, -4, 4, 9, 0x922344);
+      pixel(shoulder+3, -4+Math.floor(pulse/3), 4, 2, 0xff8290);
+      pixel(shoulder+4, 6, 2, 4, 0xb92f54);
+      pixel(shoulder, 9, 5, 2, 0x762341);
+    }
+    if (rack) {
+      pixel(shoulder+5, -12, 4, 9, 0x2d4754);
+      pixel(shoulder+8, -15, 5, 13, 0x132335);
+      pixel(shoulder+10, -17, 2, 3, 0xadb9b8);
+      for (let i=0;i<3;i++) pixel(shoulder+9, -13+i*4, 3, 2, i===pulse%3 ? 0xc3fffb : 0x40b697);
+    }
     if (profile.tier === 3) {
+      for (let i=0;i<3;i++) {
+        pixel(shoulder+4+i*3, -9+i*2, 4, 6, 0x593140);
+        pixel(shoulder+5+i*3, -10+i*2, 2, 5, pulse%3===i ? 0xffcb70 : 0xff5727);
+      }
       pixel(2, -4, 3, 1, 0xff5620);
       pixel(4, -3, 1, 5, pulse < 3 ? 0xffde80 : 0xff742a);
       pixel(2, 2, 3, 2, 0xff7832);

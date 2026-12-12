@@ -365,6 +365,12 @@ export class Scenery {
     return this.routes.path(this.metro, this.surveyed, this.topologyRevision, from, gate);
   }
 
+  puddle(room: Room, point: Point) {
+    return this.decor.get(room.id)?.some(item => item instanceof Phaser.GameObjects.Image &&
+      (item.frame.name === 'wet' || item.frame.name === 'station-wet') &&
+      Math.abs(item.x-point.x) < item.displayWidth*.4 && Math.abs(item.y-point.y) < item.displayHeight*.4) ?? false;
+  }
+
   hasSurveyed(point: Point) {
     return this.surveyed.has(Math.floor(point.y / TILE) * MAP_W + Math.floor(point.x / TILE));
   }
