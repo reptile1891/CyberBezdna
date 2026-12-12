@@ -1,3 +1,4 @@
+import { Passage, preloadPassages } from './game/passage';
 import Phaser from 'phaser';
 import './style.css';
 import './ui/shelter.css';
@@ -38,7 +39,7 @@ const controls = new Controls(app, command, view.settings);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
-  preload() { preloadArt(this); preloadShelter(this); preloadRange(this); }
+  preload() { preloadArt(this); preloadShelter(this); preloadPassages(this); preloadRange(this); }
   create() {
     usePixelFiltering(this);
     mobile = new MobileDisplay(app, this.game.canvas, (width, height) => this.scale.resize(width, height), () => controls.reset());
@@ -56,7 +57,7 @@ export const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.NONE, width: 440, height: 248 },
   audio: { noAudio: true },
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
-  scene: [Boot, Shelter, Quarters, Run, new Run('range')]
+  scene: [Boot, Shelter, Quarters, Run, new Run('range'), Passage]
 });
 view.bind((seed, checkpoint, plan, trial) => {
   if (view.atHome) {
@@ -65,6 +66,7 @@ view.bind((seed, checkpoint, plan, trial) => {
   }
   if (view.run) {
     view.showMenu();
+    game.scene.stop('passage');
     game.scene.stop('run');
     game.scene.stop('range');
   }
@@ -74,6 +76,7 @@ view.bind((seed, checkpoint, plan, trial) => {
   game.scene.stop('shelter');
   game.scene.stop('quarters');
   view.showMenu();
+  game.scene.stop('passage');
   game.scene.stop('run');
   game.scene.stop('range');
   mobile.useMetroPilot(false);

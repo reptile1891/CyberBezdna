@@ -1,4 +1,4 @@
-import { planLandmark } from './landmarks';
+import { planLandmark, visitPlace } from './landmarks';
 import { shift, shiftKey, shiftRewards } from './data/second-shift';
 import { lines, lineProgress } from './data/metro-lines';
 import { distress } from './data/residents';
@@ -79,7 +79,7 @@ import { installArchitecture, roomLoot } from './architecture';
 import { architectureBiomes } from './data/architecture';
 import type { ArchitecturePlacement } from './data/architecture';
 
-interface RunOptions {
+export interface RunOptions {
   trial?: Trial;
   seed: number;
   checkpoint?: RunCheckpoint;
@@ -337,7 +337,10 @@ export class Run extends Phaser.Scene implements RunView {
       view.begin(this,true);
       audio.scene('menu','safe',true);
       this.syncHud();
-    } else this.startFloor();
+    } else {
+      this.startFloor();
+      if(this.encounters.state.landmark?.inside) this.enterPassage();
+    }
   }
 
   private createScenery() {
@@ -782,6 +785,23 @@ export class Run extends Phaser.Scene implements RunView {
     if (!this.dive && this.metro.biome === 'metro' && this.room === this.metro.entry) {
       this.options.view.campaignBriefing();
     }
+  }
+
+  enterPassage() {
+    const site=this.encounters.state.landmark;
+    if(!site || this.ended || this.trial) return;
+    const {view,controls,mobile,audio}=this.options;
+    site.inside??={x:256,y:222};
+    controls.reset();
+    this.scene.launch('passage',{view,controls,mobile,audio,site,
+      decide:(leave:()=>void)=>visitPlace(this,view,site,message=>{
+        leave();
+        view.notice(message);
+        this.syncHud();
+        audio.play('pickup');
+      })
+    });
+    this.scene.sleep();
   }
 
   checkpoint(): RunCheckpoint | null {
@@ -2467,7 +2487,7 @@ export class Run extends Phaser.Scene implements RunView {
     const interacting = this.options.controls.take('interact');
     if (interacting) this.interact();
     this.trainAtEntry();
-    if (this.paused || this.ended) return;
+    if (this.paused || this.ended || this.encounters.state.landmark?.inside) return;
     if (this.options.controls.take('medkit')) this.useConsumable('medkit');
     if (this.options.controls.take('jammer')) this.useConsumable('jammer');
 

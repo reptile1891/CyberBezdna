@@ -1,7 +1,7 @@
 /* Only the movement pad is shared with combat. All place names are live controls. */
 #app.in-shelter #game { visibility: visible; }
 .in-shelter #game canvas { cursor: pointer; }
-#app:not(.in-shelter) .home-ui,
+#app:not(.in-shelter) .home-ui:not(.passage),
 .in-shelter .hud > :not(.home-ui):not(.touch-controls),
 .in-shelter .touch-controls > :not([data-zone="left"]) { display:none; }
 .in-shelter .hud { zoom: 1; }
@@ -185,3 +185,19 @@
 .home-pin.has-story span::before { content:'! '; color:#ffca60; }
 .room-photo img { max-height:33vh; object-fit:contain; background:#0b1523; }
 .film-strip img { height:clamp(34px,6vh,60px); object-fit:cover; }
+
+/* The passage shares the walking stick and the shelter's interactive labels. */
+.hud:not(.visiting) .passage,
+.hud.visiting > :not(.passage):not(.touch-controls),
+.hud.visiting .touch-controls > :not([data-zone="left"]) { display:none; }
+.hud.visiting { zoom:1; }
+#app.in-run:has(.visiting) #game canvas { cursor:pointer; }
+.passage .home-pin { max-width:29vw; }
+.passage .home-pin span { white-space:normal; }
+.passage .home-instructions { bottom:max(6px,env(safe-area-inset-bottom)); }
+.passage .home-nav button { min-width:40px; }
+@media (max-width:575px) {
+  .passage .home-nav { gap:3px; }
+  .passage .home-banner { max-width:53vw; }
+  .passage .home-instructions span { font-size:11px; }
+}

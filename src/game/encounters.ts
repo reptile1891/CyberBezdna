@@ -1,5 +1,4 @@
 import { places } from './data/places';
-import { visitPlace } from './landmarks';
 import { weapons } from './catalog';
 import { residents, type Destination } from './data/residents';
 import { bond, remember, voices } from './data/contacts';
@@ -223,11 +222,11 @@ export class Encounters {
         detail:ready ? 'Помочь выбраться' : 'Устрани угрозу в секторе',action:()=>this.rescue()};
     }
     const link=this.state.landmark;
-    if(link && !link.done && this.door?.image.visible && reachable(link)) {
+    if(link && this.door?.image.visible && reachable(link)) {
       const ready=this.door.room.cleared && this.h.safeToTalk();
       return {distance:gap(link,this.r.player),label:places[link.id].name,ready,
-        detail:ready ? 'Осмотреть за шлюзом' : 'Блокировка · зачисти подход',
-        action:()=>{if(ready) visitPlace(this.r,this.h.view,link,this.h.commit);}};
+        detail:ready ? (link.done ? 'Вернуться за шлюз' : 'Войти за шлюз') : 'Блокировка · зачисти подход',
+        action:()=>{if(ready) this.r.enterPassage();}};
     }
     if (g && (g.state === 'waiting' || g.state === 'down') && this.body?.visible && reachable(g)) {
       return { distance: gap(g,this.r.player), label: g.robbed ? 'Вернуть ' + g.robbed + ' кр.' : divers[g.index].name, ready:true,

@@ -15,7 +15,7 @@ export type Guest = Site & {
   ready: number; met: boolean; familiar: boolean; robbed: number; escape?: number;
 };
 export interface Outing {
-  landmark?:Site & {id:PlaceId; done:boolean};
+  landmark?:Site & {id:PlaceId; done:boolean; inside?:Point};
   rival?:Rival;
   guest?: Guest;
   rescue?: Site & { id:ResidentId; called?:boolean; destination?:Destination };
@@ -102,7 +102,9 @@ export function validOuting(s: Outing, position: (p: unknown) => boolean) {
   if (!s || !s.rep || ![s.rep.frame, s.rep.thorns].every(v => Number.isInteger(v) && Math.abs(v) <= 2)) return false;
   if (s.rival!==undefined && (!validRival(s.rival) || s.rival.index!==s.hunter)) return false;
   const place=s.landmark;
-  if (place!==undefined && (!place || !site(place) || !isPlace(place.id) || !flag(place.done))) return false;
+  if (place!==undefined && (!place || !site(place) || !isPlace(place.id) || !flag(place.done) ||
+      place.inside!==undefined && (!position(place.inside) || place.inside.x<45 || place.inside.x>467 ||
+        place.inside.y<160 || place.inside.y>252))) return false;
   const { guest, cache, post, wave, evacuation, trophy, surge, rescue } = s;
   if (rescue!==undefined && (!rescue || !site(rescue) || !isResident(rescue.id) ||
       rescue.called!==undefined && !flag(rescue.called) ||

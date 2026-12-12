@@ -1,3 +1,4 @@
+import { locals } from '../game/data/interiors';
 import { isPlace, places, rescued } from '../game/data/places';
 import { lines as metroLines, isLine } from '../game/data/metro-lines';
 import { isResident, readyToTalk, residentSpeaker, residents, type ResidentId } from '../game/data/residents';
@@ -172,6 +173,7 @@ export class View {
   private launch = (_seed?: number, _checkpoint?: RunCheckpoint, _plan?: ExpeditionPlan, _trial?: Trial) => {};
   atHome = false;
   readonly shelterHud: HTMLElement;
+  readonly passageHud: HTMLElement;
   private enterHome = (_arrival: Arrival) => {};
   private draft: ExpeditionPlan = { ...campaign };
   private pendingLaunch?: ExpeditionPlan;
@@ -256,6 +258,7 @@ export class View {
         </div>
         <pre class="debug" data-field="debug" hidden></pre>
         <section class="home-ui" aria-label="Убежище"></section>
+        <section class="home-ui passage" aria-label="За шлюзом"></section>
         ${livePad(this.settings.touch)}
       </section>
       <section class="modal-layer" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title"></div></section>
@@ -264,6 +267,7 @@ export class View {
     this.menu = root.querySelector('#menu')!;
     this.hud = root.querySelector('#hud')!;
     this.shelterHud = this.hud.querySelector('.home-ui')!;
+    this.passageHud = this.hud.querySelector('.passage')!;
     this.modal = root.querySelector('.modal')!;
     const activationTarget = (target: EventTarget | null) => target instanceof Element
       ? target.closest('button, a, summary') ?? target.closest('label') ?? target.closest('select') ?? target : undefined;
@@ -1063,15 +1067,19 @@ export class View {
     }, { required });
   }
 
+  placeTalk(title:string,lines:StoryLine[]) {
+    if(!this.panel && this.run) this.converse(title,lines,()=>this.hidePanel(),{location:true});
+  }
+
   private converse(title: string, lines: readonly StoryLine[], exit: (read: boolean) => void,
-    { portrait, required = false }: { portrait?: CrewId | ResidentId; required?: boolean } = {}) {
+    { portrait, required = false, location }: { portrait?: CrewId | ResidentId; required?: boolean; location?:boolean } = {}) {
     this.dialogueRequired = required;
     this.dialogueEnd = read => {
       this.dialogueEnd = undefined;
       this.dialogueRequired = false;
       exit(read);
     };
-    this.open('dialogue', `<div class="dialog-kicker">${portrait ? 'УБЕЖИЩЕ' : 'ЗАПИСЬ КАНАЛА'}</div><h2>${title}</h2>
+    this.open('dialogue', `<div class="dialog-kicker">${location ? 'ЗА ШЛЮЗОМ' : portrait ? 'УБЕЖИЩЕ' : 'ЗАПИСЬ КАНАЛА'}</div><h2>${title}</h2>
       <div class="story-conversation">
         <figure class="story-portrait" hidden><img alt=""><figcaption></figcaption></figure>
         <div class="story-turn" aria-live="polite"><small></small><p></p></div>
@@ -1088,7 +1096,7 @@ export class View {
     const show = () => {
       const [voice, text] = lines[index];
       const shown = crewForSpeaker(voice);
-      const faceData=shown ? {portrait:portraits[shown],role:crew[shown].role} : residentSpeaker(voice);
+      const faceData=shown ? {portrait:portraits[shown],role:crew[shown].role} : residentSpeaker(voice) || locals.find(actor=>actor.name===voice);
       face.hidden=!faceData;
       if(faceData && image.alt!==voice) {
         image.alt=voice;
