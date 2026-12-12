@@ -33,6 +33,8 @@ type Achievement = keyof typeof achievements;
 export { achievements };
 
 export type Career = {
+  bestKills: number;
+  bestHaul: number;
   boardSeed: number;
   deepest: number;
   bosses: number;
@@ -47,6 +49,7 @@ export type Career = {
 };
 
 export const emptyCareer: Career = {
+  bestKills: 0, bestHaul: 0,
   boardSeed: 0, deepest: 0, bosses: 0, grossCores: 0, contracts: 0,
   conditions: {}, shots: {}, bestReturn: 0, bestCampaign: 0, bestDives: {}, badges: []
 };
@@ -61,6 +64,8 @@ export function readCareer(value: Career | null, history: RunRecord[]): Career {
   const historical = !value || !value.boardSeed;
   const prior = historical ? history : [];
   return {
+    bestKills: Math.max(count(value?.bestKills), ...history.map(run => run.kills)),
+    bestHaul: count(value?.bestHaul),
     boardSeed: count(value?.boardSeed) >>> 0,
     deepest: Math.min(depths.length, Math.max(count(value?.deepest), ...prior.map(r => depthOf(r.biome ?? 'metro')))),
     bosses: historical ? prior.reduce((total, r) => total + Math.max(0, depthOf(r.biome ?? 'metro') - 1) + Number(r.outcome === 'victory'), 0) : count(value?.bosses),

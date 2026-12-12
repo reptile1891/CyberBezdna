@@ -11,6 +11,8 @@ export class StoryRadio {
     this.words = ribbon.querySelector('span')!;
   }
 
+  get busy() { return !!this.queue.length || !this.ribbon.hidden; }
+
   push(line: StoryLine) { this.queue.push(line); }
 
   tick(dt: number) {

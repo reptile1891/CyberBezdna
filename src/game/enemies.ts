@@ -1,3 +1,4 @@
+import { finishPose, type Finish } from './finishes';
 import { enemyMaterial, MAX_SUMMONED_REMAINS } from './enemy-look';
 import Phaser from 'phaser';
 import { drawEnemyFrame, facingOctant } from './enemy-art';
@@ -22,7 +23,7 @@ export interface Enemy extends Target {
   elite?: boolean;
   room: Room;
   sprite: Phaser.GameObjects.Image;
-  visual: { strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; facing: number; moving: boolean; deathAt?: number; guardAt?: number; muzzleAt?: number; plateAt?: number; contactAt?: number };
+  visual: { strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; facing: number; moving: boolean; deathAt?: number; finish?: Finish; guardAt?: number; muzzleAt?: number; plateAt?: number; contactAt?: number };
   state: State;
   until: number;
   phase: number;
@@ -46,6 +47,7 @@ export type EnemyCheckpoint = Omit<Enemy, 'room' | 'sprite' | 'visual'>;
 export interface RemainsCheckpoint extends Point {
   kind: EnemyId;
   facing: number;
+  finish?: Finish;
   summoned?: boolean;
 }
 
@@ -137,7 +139,7 @@ export class EnemyForce {
 
   constructor(private readonly scene: Phaser.Scene, private readonly metro: Metro, private readonly hooks: {
     launch: (origin: Point, spec: ShotSpec) => void;
-    hurt: (amount: number) => void;
+    hurt: (amount: number, source: EnemyId) => void;
     pullPlayer: (dx: number, dy: number) => void;
     collapseCover: (at: Point, radius: number) => void;
     cloud: (at: Point, radius: number, duration: number, warning?: number) => void;
@@ -347,7 +349,7 @@ export class EnemyForce {
     const sectors = [...this.sectors].map(([roomId, enemies]) => ({
       roomId, enemies: enemies.flatMap(({ room, sprite: _sprite, visual, laserEnd, ...state }) => {
         if (state.hp <= 0) {
-          if (state.kind !== 'dataClone') remains.push(this.deathPose(state, room, visual.facing));
+          if (state.kind !== 'dataClone') remains.push(this.deathPose(state, room, visual.facing, visual.finish));
           return [];
         }
         return [{ ...state, laserEnd: { ...laserEnd }, lastContact: state.lastContact && { ...state.lastContact } }];
@@ -445,7 +447,7 @@ export class EnemyForce {
         enemy.angle, large || enemy.radius >= 14);
     }
     this.hooks.launch(origin, { angle, damage: this.attackDamage(enemy, damage), speed, range: payload === 'acid' ? 225 : 450,
-      tint: payload ? 0xb9fb68 : 0xff794d, hostile: true, gang: gangOf(enemy.kind), large, payload, bounce });
+      tint: payload ? 0xb9fb68 : 0xff794d, hostile: true, shooter: enemy.kind, gang: gangOf(enemy.kind), large, payload, bounce });
   }
 
   private laser(enemy: Enemy, player: Point, damage: number, width: number) {
@@ -470,7 +472,7 @@ export class EnemyForce {
   private harm(target: Point, amount: number, source: Enemy) {
     amount = this.attackDamage(source, amount);
     if ('kind' in target) this.hooks.rivalHit(target as Enemy, amount);
-    else if (target !== this.hooks.lure() && !this.sector?.safe) this.hooks.hurt(amount);
+    else if (target !== this.hooks.lure() && !this.sector?.safe) this.hooks.hurt(amount, source.kind);
   }
 
   private opponent(enemy: Enemy, player: Point): Point {
@@ -1021,12 +1023,14 @@ export class EnemyForce {
         const fraction = Math.min(1, age / collapseTime(enemy));
         drawEnemyFrame(enemy.sprite, enemy.kind + '-death', enemy.visual.facing, fraction, false);
         const material = enemyMaterial(enemy.kind);
+        if (enemy.visual.finish) enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y));
         if (material === 'flight') {
           const landing = this.deathPose(enemy, enemy.room, enemy.visual.facing);
           enemy.sprite.setPosition(Math.round(Phaser.Math.Linear(enemy.x, landing.x, fraction)),
             Math.round(Phaser.Math.Linear(enemy.y, landing.y, fraction)));
         }
         if (material === 'signal') enemy.sprite.setPosition(Math.round(enemy.x + Math.sin(age * 76) * (1 - fraction) * 3), Math.round(enemy.y));
+        if (enemy.visual.finish) finishPose(enemy.sprite, enemy.visual.finish, fraction, enemy.sprite.x, enemy.sprite.y);
         continue;
       }
       const boss = enemy.kind === biomes[this.metro.biome].boss;
@@ -1262,7 +1266,7 @@ export class EnemyForce {
       this.hooks.infected(enemy.id) ? 0xaaffbc : this.hooks.light?.(enemy) ?? 0xffffff);
   }
 
-  private deathPose(enemy: Pick<Enemy, 'kind' | 'angle' | 'x' | 'y'>, room: Room, facing: number): RemainsCheckpoint {
+  private deathPose(enemy: Pick<Enemy, 'kind' | 'angle' | 'x' | 'y'>, room: Room, facing: number, finish?: Finish): RemainsCheckpoint {
     const { kind } = enemy;
     let { x, y } = enemy;
     if (enemyMaterial(kind) === 'flight') {
@@ -1270,7 +1274,7 @@ export class EnemyForce {
       if (!blocked(this.metro, landing.x, landing.y, enemies[kind].radius)) ({ x, y } = landing);
     }
     const summoned = summonedKinds.has(kind) && (this.metro.biome !== 'metro' || room.kind === 'boss');
-    return { kind, x, y, facing, summoned: summoned || undefined };
+    return { kind, x, y, facing, finish, summoned: summoned || undefined };
   }
 
   private leaveRemains(record: RemainsCheckpoint, sprite?: Phaser.GameObjects.Image) {
@@ -1284,12 +1288,13 @@ export class EnemyForce {
     drawEnemyFrame(sprite, kind + '-death', facing, 1, false);
     sprite.setPosition(Math.round(x), Math.round(y)).setOrigin(.5, .61).setDepth(5.5).setAlpha(1).setVisible(false);
     sprite.setTint(this.hooks.light?.(record) ?? 0xffffff);
+    if (record.finish) finishPose(sprite, record.finish, 1, sprite.x, sprite.y);
     this.remains.push({ record, sprite });
   }
 
   private settleDeath(enemy: Enemy) {
     if (enemy.kind === 'dataClone') enemy.sprite.destroy();
-    else this.leaveRemains(this.deathPose(enemy, enemy.room, enemy.visual.facing), enemy.sprite);
+    else this.leaveRemains(this.deathPose(enemy, enemy.room, enemy.visual.facing, enemy.visual.finish), enemy.sprite);
     this.awakeUntil.delete(enemy);
   }
 

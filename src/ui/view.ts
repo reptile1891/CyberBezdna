@@ -1,3 +1,5 @@
+import { fieldLog, postmortem } from './field-log';
+import type { Telemetry } from '../game/telemetry';
 import { lessonLength } from '../game/entry-guide';
 import type { LessonAction } from '../game/entry-guide';
 import { depthTip, terminalGuide, tips } from '../game/mechanics-guide';
@@ -63,6 +65,9 @@ export interface Hud {
 export type Panel = 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'shelter' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
+  telemetry: Telemetry;
+  supplies: Pouch;
+  portrait: (canvas: HTMLCanvasElement) => void;
   lessonAction: (action: LessonAction) => void;
   expeditionId: string;
   expedition: ExpeditionProgress;
@@ -805,6 +810,11 @@ export class View {
   }
 
   relayStory(id: StoryId) { this.radio.push(storyBeats[id].radio); }
+  crewCall(name: string, text: string) {
+    if (this.panel || !this.fields.notice.hidden || !this.fields.guide.hidden || !this.fields['mechanic-tip'].hidden || this.radio.busy) return false;
+    this.radio.push([name, text]);
+    return true;
+  }
   tickRadio(dt: number) { this.radio.tick(dt); }
 
   private freshScene(id: StoryId) {
@@ -969,6 +979,15 @@ export class View {
       const { complete, status, contracted, modified, contract, condition, secured } = this.returnReward(run, outcome);
       latest.cores += secured;
       latest.kills += run.kills;
+      const records: string[] = [];
+      if (run.kills > latest.career.bestKills) {
+        records.push('целей за выход ' + run.kills);
+        latest.career.bestKills = run.kills;
+      }
+      if (run.cores > latest.career.bestHaul) {
+        records.push('ядер найдено ' + run.cores);
+        latest.career.bestHaul = run.cores;
+      }
       if (outcome === 'victory') {
         latest.wins++;
         if (!latest.best || run.elapsed < latest.best) latest.best = run.elapsed;
@@ -988,7 +1007,7 @@ export class View {
       recordCareer(latest, run.metro.biome, run.expedition, run.cores, run.elapsed, outcome, complete, contracted, modified, !!finale);
       latest.history = [record, ...latest.history].slice(0, HISTORY_LIMIT);
       latest.activeRun = null;
-      return { secured, contract, condition };
+      return { secured, contract, condition, records };
     });
     return value && { saved, ...value };
   }
@@ -1073,6 +1092,7 @@ export class View {
         <span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span>
         <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : receipt?.saved === false ? 'ЯДЕР В ЭТОЙ ВКЛАДКЕ' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
+      ${died ? postmortem(run, receipt.records) : ''}
       ${progress || condition ? `<ul class="dispatch-receipt">
         ${progress ? `<li><strong>${progress.title}</strong><span>${receipt?.contract ? 'Выполнен · +' + receipt.contract + ' ядра' : 'Не выполнен'}</span></li>` : ''}
         ${condition ? `<li><strong>${conditions[condition].name}</strong><span>${receipt?.condition ? 'Пройдено · +' + receipt.condition + ' ядра' : 'Бонус не получен'}</span></li>` : ''}
@@ -1541,7 +1561,7 @@ export class View {
       linkMap(this.modal, run, () => this.updateMap());
       run.lessonAction('map');
     } else if (panel === 'inventory' && this.run) {
-      this.open(panel, `<h2>Снаряжение</h2>${cyberSummary(this.run.cyber)}
+      this.open(panel, `<h2>Снаряжение</h2>${fieldLog(this.run)}${cyberSummary(this.run.cyber)}
         <div class="gear-list">${this.run.gunIds.map((id, i) => {
           const gun = weapons[id];
           const chosen = this.lastHUD?.weapon === id;
@@ -1552,6 +1572,7 @@ export class View {
             <p>${gun.description}</p></div>`;
         }).join('')}</div>
         <div class="inventory-list">${[...this.run.implants].map(id => `<div><b class="gear-label" style="color:${implants[id].color}">${gearIcon(`implant-${id}`)}${implants[id].name}</b><span>${implants[id].text}</span></div>`).join('') || '<p>Импланты пока не установлены.</p>'}</div>${close}`);
+      this.run.portrait(this.modal.querySelector<HTMLCanvasElement>('.reef-model canvas')!);
     }
   }
 

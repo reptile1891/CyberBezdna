@@ -880,3 +880,19 @@ button:disabled { cursor: progress; opacity: .46; }
 
 [data-route-status] { display: block; color: #ffdb84; }
 [data-map-status]:empty { display: none; }
+
+.field-log, .last-signal {
+  padding: 10px 12px; margin: 10px 0; background: #101927; border-left: 2px solid var(--cyan);
+  font-size: 14px; line-height: 1.55; color: #c9d6e5;
+}
+.field-log { display: grid; grid-template-columns: clamp(94px, 23vh, 156px) 1fr; gap: 6px 16px; align-items: center; }
+.field-log p { grid-column: 1 / -1; margin: 0; }
+.field-log strong, .last-signal strong { font-family: var(--mono); color: var(--cyan); }
+.field-log b { float: right; color: #8efcd8; margin-left: 6px; }
+.reef-model { overflow: hidden; aspect-ratio: 1; background: repeating-linear-gradient(#17293b 0 1px, #102035 1px 5px); }
+.reef-model canvas { width: 1200%; max-width: none; height: 100%; display: block; image-rendering: pixelated; animation: reef-idle 1.8s steps(12) infinite; }
+@keyframes reef-idle { to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .reef-model canvas { animation: none; } }
+.last-signal { border-color: #ff5675; }
+.last-signal small { display: block; color: #a7bdd3; }
+.last-signal p { margin: 6px 0; }

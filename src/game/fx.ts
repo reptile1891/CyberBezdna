@@ -218,6 +218,19 @@ export class Effects {
     this.add(point, 'orb', color, duration, 1.3, 0.5);
   }
 
+  implode(point: Point) {
+    const wave = this.add(point, 'ripple', 0xb798ff, .32, .94, .08);
+    wave?.sprite.setDepth(9);
+    for (let i = 0; i < (this.light ? 2 : 5); i++) {
+      const dx = Math.cos(i * 2.4), dy = Math.sin(i * 2.4);
+      const shard = this.add({ x: point.x + dx * 14, y: point.y + dy * 14 }, 'fragment', 0xc499ff, .3, 1, .14);
+      if (!shard) break;
+      shard.vx = -dx * 54;
+      shard.vy = -dy * 54;
+      shard.turn = 9;
+    }
+  }
+
   wreck(point: Point, angle: number, color: number, heavy: boolean, material: EnemyMaterial = 'metal') {
     if (material === 'metal' || material === 'flight') {
       if (this.flashes) this.add(point, 'flash-plasma', color, .20, heavy ? 1.0 : .65, heavy ? 1.9 : 1.05);

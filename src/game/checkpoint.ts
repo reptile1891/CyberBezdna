@@ -1,3 +1,5 @@
+import { validFinish } from './finishes';
+import { validTelemetry, type Telemetry } from './telemetry';
 import { TRACE_LIMIT, type BattleTrace } from './battle-traces';
 import { isCondition, isContractOffer, readExpedition } from './expedition';
 import type { ExpeditionProgress } from './expedition';
@@ -80,6 +82,8 @@ export interface RunCheckpoint {
   guns: Gun[];
   rooms: Pick<Room, 'id' | 'cleared' | 'discovered' | 'relay'>[];
   lootUsed: number[];
+  telemetry?: Telemetry;
+  broken?: number[];
   battleTraces?: BattleTrace[];
   groundGuns?: (Point & { gun: Gun })[];
   cacheDrops?: { roomId: number; weapon: WeaponId }[];
@@ -140,7 +144,7 @@ function isEnemy(value: unknown) {
 function isRemains(value: unknown) {
   const body = asObject<RemainsCheckpoint>(value);
   return !!body && position(body) && inCatalog(body.kind, enemies) && body.kind !== 'dataClone' &&
-    natural(body.facing) && body.facing < 8 && (body.summoned === undefined || body.summoned === true);
+    (body.finish === undefined || validFinish(body.finish)) && natural(body.facing) && body.facing < 8 && (body.summoned === undefined || body.summoned === true);
 }
 
 function isProjectile(value: unknown) {
@@ -152,6 +156,8 @@ function isProjectile(value: unknown) {
     (p.flight === undefined || p.flight === 'return' || p.flight === 'homing' || p.flight === 'zigzag') &&
     [p.phase, p.bend, p.turnAt].every(value => value === undefined || finite(value)) &&
     (p.biotic === undefined || typeof p.biotic === 'boolean') &&
+    (p.shooter === undefined || inCatalog(p.shooter, enemies)) &&
+    (p.module === undefined || inCatalog(p.module, implants)) &&
     (p.weapon === undefined || inCatalog(p.weapon, weapons)) &&
     (p.returning === undefined || typeof p.returning === 'boolean') &&
     (p.secondary === undefined || p.secondary === 'echo' || p.secondary === 'support') &&
@@ -283,6 +289,8 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
     const item = asObject<{ gun: Gun }>(value);
     return position(value) && isGun(item?.gun);
   })) return null;
+  if (c.telemetry !== undefined && !validTelemetry(c.telemetry)) return null;
+  if (c.broken !== undefined && !list(c.broken, 128, natural)) return null;
   if (c.battleTraces !== undefined && !list(c.battleTraces, TRACE_LIMIT, value => {
     const mark = asObject<BattleTrace>(value);
     return position(value) && finite(mark?.angle) && ['chip', 'brass', 'shell'].some(kind => kind === mark?.kind);
@@ -332,11 +340,11 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
     const spec = shot?.spec;
     return !!shot && finite(shot.at) && position(shot.origin) && !!spec && typeof spec === 'object' &&
       [spec.angle, spec.speed, spec.range, spec.damage, spec.tint].every(finite) && spec.speed > 0 && spec.range > 0 &&
-      spec.secondary === 'echo' && spec.hostile !== true;
+      (spec.module === undefined || inCatalog(spec.module, implants)) && spec.secondary === 'echo' && spec.hostile !== true;
   })) return null;
   if (combat.drones !== undefined && !list(combat.drones, 2, item => {
     const drone = asObject<NonNullable<CombatCheckpoint['drones']>[number]>(item);
-    return !!drone && (drone.slot === 0 || drone.slot === 1) && natural(drone.shots) && drone.shots > 0 &&
+    return !!drone && (drone.module === undefined || inCatalog(drone.module, implants)) && (drone.slot === 0 || drone.slot === 1) && natural(drone.shots) && drone.shots > 0 &&
       drone.shots <= 4 && finite(drone.next) && drone.next >= 0 && finite(drone.damage) && drone.damage > 0;
   })) return null;
 

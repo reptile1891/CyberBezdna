@@ -1,0 +1,102 @@
+import type Phaser from 'phaser';
+import type { ImplantId } from './catalog';
+import type { CyberProfile } from './cybernetics';
+import type { Effects } from './fx';
+
+type Ink = (x: number, y: number, w: number, h: number, color: number) => void;
+
+// Same 64 px rig as the diver atlas. Coordinates are relative to the spine.
+function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, facing: number, tick: number, active: boolean) {
+  const pulse = tick % 6;
+  const side = facing === 0 || facing === 4;
+  const back = facing >= 5;
+  const m = profile.modifiers;
+  const electric = m.chain || gear.has('conductor') || gear.has('ionFangs') || gear.has('arcBoots');
+  const drone = m.drones || gear.has('broodSkin') || gear.has('hive') || gear.has('weldSwarm');
+  for (const sign of [-1, 1]) {
+    const pixel: Ink = (x, y, w, h, color) => ink(sign > 0 ? x : -x - w, y, w, h, color);
+    const shoulder = side ? 7 : 10;
+    if (m.hitHealing || m.killHealing || gear.has('feeder') || gear.has('bloodMesh')) {
+      pixel(shoulder - 3, -6, 4, 10, 0x300f2c);
+      pixel(shoulder - 2, -6, 2, 10, 0xc01855);
+      pixel(shoulder - 5, 3, 5, 2, 0xff3262);
+      pixel(shoulder - 2, pulse - 5, 2, 3, 0xffbab5);
+      pixel(shoulder - 3, -7, 4, 2, 0x9a8da4);
+    }
+    if (m.dashDamage || gear.has('wire') || gear.has('ionFangs') || gear.has('bloodRush') || gear.has('arcBoots')) {
+      const wrist = side ? (facing === 0 ? sign : -sign) > 0 ? 13 : 6 : back ? 11 : 9;
+      pixel(wrist, -1, 5, 7, 0x281945);
+      pixel(wrist, 4, 4, 3, 0xb245fc);
+      pixel(wrist + 3, -3, 2, 8, 0xff4cf6);
+      pixel(wrist + 3, pulse - 3, 1, 4, 0xffeeff);
+    }
+    if (drone || active) {
+      const y = -16 - Number(pulse === 1 || pulse === 2) - (active ? 3 : 0);
+      pixel(shoulder - 1, y + 3, 4, -y - 9, 0x3e5770);
+      pixel(shoulder - 2, y + 1, 9, 6, 0x071325);
+      pixel(shoulder, y, 5, 2, 0x88afba);
+      pixel(shoulder, y + 3, 4, 2, active ? 0xf6ffff : 0x43f4be);
+      pixel(shoulder + 6, y + 2, 2, 3, 0x537392);
+      if (active) pixel(shoulder, y + 7, 3, 1 + pulse % 3, 0x28ebff);
+    }
+    if (electric) {
+      pixel(shoulder, -9, 5, 3, 0x237fec);
+      pixel(shoulder + 1, -9, 3, 2, 0xb8ffff);
+      if ((pulse + sign + 1) % 6 < 3) {
+        const d = pulse % 3;
+        pixel(shoulder + 4, -9, 3 + d, 1, 0x30ebff);
+        pixel(shoulder + 6 + d, -8, 1, 3, 0x93ffff);
+        pixel(shoulder + 5 + d, -6, 2, 1, 0x30ebff);
+        pixel(shoulder + 5 + d, -5, 1, 2 + d, 0xc8ffff);
+      }
+    }
+    if (profile.tier === 3) {
+      pixel(2, -4, 3, 1, 0xff5620);
+      pixel(4, -3, 1, 5, pulse < 3 ? 0xffde80 : 0xff742a);
+      pixel(2, 2, 3, 2, 0xff7832);
+      pixel(shoulder, -6, 4, 2, 0xff9233);
+    }
+  }
+}
+
+export class DiverTech {
+  private layer: Phaser.GameObjects.Graphics;
+  private next = 0;
+  private direction = -1;
+  private ventAt = 0;
+  constructor(private scene: Phaser.Scene) {
+    this.layer = scene.add.graphics().setDepth(13.05).setScale(.5);
+  }
+  hide() { this.layer.setVisible(false); }
+  draw(pilot: Phaser.GameObjects.Image, gear: ReadonlySet<ImplantId>, profile: CyberProfile,
+    facing: number, time: number, active: boolean, fx: Effects) {
+    if (!gear.size) return;
+    this.layer.setPosition(pilot.x, pilot.y);
+    if (time < this.next && this.direction === facing) return;
+    this.next = time + (fx.light ? .22 : .12);
+    this.direction = facing;
+    this.layer.clear();
+    paint((x, y, w, h, color) => this.layer.fillStyle(color).fillRect(x, y, w, h), gear, profile, facing, Math.floor(time * 7), active);
+    if (!fx.light && profile.tier === 3 && time > this.ventAt) {
+      fx.atmosphere({x: pilot.x - 6, y: pilot.y - 5}, 'steam', 0xffcdaa, -2);
+      this.ventAt = time + 1.15;
+    }
+  }
+
+  portrait(canvas: HTMLCanvasElement, gear: ReadonlySet<ImplantId>, profile: CyberProfile, active: boolean) {
+    const context = canvas.getContext('2d')!;
+    const atlas = this.scene.textures.get('metro-pilot-diver');
+    const source = atlas.getSourceImage() as HTMLImageElement;
+    for (let i = 0; i < 12; i++) {
+      const frame = Math.floor(i / 4);
+      for (const part of ['legs', 'body']) {
+        const f = atlas.get('diver-' + part + '-2-idle/' + (part === 'legs' ? Math.min(frame, 1) : frame));
+        context.drawImage(source, f.cutX, f.cutY, f.cutWidth, f.cutHeight, i * 64, 0, 64, 64);
+      }
+      paint((x, y, w, h, color) => {
+        context.fillStyle = '#' + color.toString(16).padStart(6, '0');
+        context.fillRect(i * 64 + x + 32, y + 32, w, h);
+      }, gear, profile, 2, i, active);
+    }
+  }
+}
