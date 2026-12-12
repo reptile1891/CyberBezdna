@@ -1,3 +1,4 @@
+import { distress } from './data/residents';
 import { Range, rangeMap, type Trial } from './range';
 import { DistrictPulse } from './district-pulse';
 import { bond, voices } from './data/contacts';
@@ -642,12 +643,15 @@ export class Run extends Phaser.Scene implements RunView {
       stats.story.flags.includes('recovery-explained'), stats.story.read.includes('data.victory'));
     this.incidents = new Incidents(this, this.metro, this.elapsed);
     this.echo = site ? new Echo(this, structuredClone(site)) : undefined;
+    const person=distress[this.metro.biome];
     const outing = this.options.checkpoint?.outing ? structuredClone(this.options.checkpoint.outing) :
-      planOuting(this.metro, site ? [...this.loot, site] : this.loot, stats.story.flags.includes('recovery-explained'));
+      planOuting(this.metro, site ? [...this.loot, site] : this.loot, stats.story.flags.includes('recovery-explained'),
+        this.dive || this.options.checkpoint || stats.residents[person] ? undefined : person);
     if (this.telemetry.city?.rep) outing.rep = { ...this.telemetry.city.rep };
     this.encounters = new Encounters(this, outing, {
       view: this.options.view, audio, force: this.force, shots: this.projectiles, fx: this.fx,
       seen: p => this.inCombatView(p, 18) && this.scenery.hasSurveyed(p),
+      safeToTalk: () => this.quiet(),
       hit: () => this.hurt(12, 'trap'), evacuate: () => this.finish('evacuation'),
       maxHp: () => this.maxHp, heal: n => this.heal(n),
       alarm: n => this.security?.add(n), quiet: n => this.security?.reduce(n), equip: (id, slot) => this.takeWeapon(id, slot),

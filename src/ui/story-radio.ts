@@ -1,3 +1,4 @@
+import { residentSpeaker } from '../game/data/residents';
 import { diverPortrait } from './diver-portrait';
 import type Phaser from 'phaser';
 import type { StoryLine } from '../game/data/story';
@@ -83,10 +84,12 @@ export class StoryRadio {
     card.querySelector('b')!.textContent = speaker;
     card.querySelector('span')!.textContent = text;
     const avatar = card.querySelector('.radio-avatar')!;
-    if (crew) {
+    const resident=residentSpeaker(speaker);
+    if (crew || resident) {
       const photo = new Image();
       photo.alt = '';
-      photo.src = this.portraits[crew];
+      photo.src = crew ? this.portraits[crew] : resident!.portrait;
+      if(resident) photo.style.transform='none';
       avatar.append(photo);
       return;
     }

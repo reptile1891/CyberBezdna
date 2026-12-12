@@ -1,3 +1,4 @@
+import { residents, type Destination } from './data/residents';
 import { bond, remember, voices } from './data/contacts';
 import type Phaser from 'phaser';
 import type { Run } from './run';
@@ -16,6 +17,7 @@ import { factions, FieldDeals, type Services } from './field-deals';
 import { gap, type Guest, type Outing, type Site } from './outings';
 
 interface Hooks extends Services {
+  safeToTalk: () => boolean;
   view: View; audio: Audio; fx: Effects; force: EnemyForce; shots: Projectiles;
   seen: (p: Point) => boolean;
   hit: () => void;
@@ -44,6 +46,7 @@ export class Encounters {
   private hitUntil = 0;
   private room: Room;
   private beaconRoom?: Room;
+  private survivor?: {room:Room; body:Image; tag:Phaser.GameObjects.Text};
   private nextWave = 0;
   private nextAlarm = 0;
 
@@ -56,7 +59,17 @@ export class Encounters {
     const label = (name: string, color: string) => r.add.text(0,0,name, {
       fontFamily:'monospace', fontSize:'15px', fontStyle:'bold', color, stroke:'#090a19',strokeThickness:3
     }).setScale(.5).setOrigin(.5,1).setDepth(15).setVisible(false);
-    const { guest, cache, post } = state;
+    const { guest, cache, post, rescue } = state;
+    if (rescue && !rescue.destination && !h.view.stats.residents[rescue.id]) {
+      const room=r.metro.rooms.find(r=>r.id===rescue.roomId);
+      const who=residents[rescue.id];
+      if(room) {
+        room.rescue=who.name;
+        const body=r.add.image(rescue.x,rescue.y+5,'home-residents',who.frame)
+          .setOrigin(.5,1).setDisplaySize(29,30).setDepth(9).setVisible(false);
+        this.survivor={room,body,tag:label(who.name,'#ffcb71').setPosition(rescue.x,rescue.y-26)};
+      }
+    }
     if (guest) {
       const who = divers[guest.index];
       this.body = r.add.image(0,0,'metro-pilot-diver','diver-body-0-idle/0').setScale(.5).setDepth(10).setVisible(false);
@@ -100,6 +113,12 @@ export class Encounters {
   }
 
   hail() {
+    const site=this.state.rescue;
+    if(this.survivor && site && !site.called && !site.destination && !this.pending) {
+      const who=residents[site.id];
+      if(this.h.view.broadcast([who.name,who.call+' Ищи отметку SOS.'])) site.called=true;
+      return;
+    }
     const g = this.state.guest;
     if (g && g.state === 'waiting' && !g.call && !g.met && !g.robbed && !this.body?.visible &&
         this.h.view.broadcast(['Кира','Риф, ловлю слабый сигнал с аварийного маяка дайвера. Будешь проверять?'])) g.call = 'pending';
@@ -152,9 +171,40 @@ export class Encounters {
     return true;
   }
 
+  private rescue() {
+    const site=this.state.rescue, actor=this.survivor;
+    if(!site || !actor || site.destination) return;
+    if(!actor.room.cleared || !this.h.safeToTalk()) {
+      this.h.view.notice('Сначала устрани угрозу в секторе.');
+      return;
+    }
+    const who=residents[site.id];
+    const send=(destination:Destination)=>{
+      if(site.destination) return;
+      site.destination=destination;
+      delete actor.room.rescue;
+      actor.body.setVisible(false);
+      actor.tag.setVisible(false);
+      this.survivor=undefined;
+      this.h.commit(who.name+' · '+(destination==='home' ? 'Ждёт тебя в убежище' : 'В безопасности на станции'));
+      this.h.view.updateMap();
+      this.h.view.transmit([who.name,who.arrival]);
+    };
+    this.h.view.encounter(who.name,'СИГНАЛ SOS · '+who.role,who.request,[
+      {label:'Позвать в убежище',detail:'Кира выведет по служебному ходу. Встретитесь дома за столом дайверов.',action:()=>send('home')},
+      {label:'Проводить на станцию',detail:'Проводник встретит у выхода. Пригласить к себе можно позже за столом дайверов.',action:()=>send('station')}
+    ],who.name);
+  }
+
   nearby() {
     const g = this.state.guest;
     const reachable = (p: Point) => gap(this.r.player, p) < 30 && canSee(this.r.metro, this.r.player, p);
+    const site=this.state.rescue;
+    if (site && this.survivor?.tag.visible && reachable(site)) {
+      const ready=this.survivor.room.cleared && this.h.safeToTalk();
+      return {distance:gap(site,this.r.player), label:'SOS · '+residents[site.id].name,ready,
+        detail:ready ? 'Помочь выбраться' : 'Устрани угрозу в секторе',action:()=>this.rescue()};
+    }
     if (g && (g.state === 'waiting' || g.state === 'down') && this.body?.visible && reachable(g)) {
       return { distance: gap(g,this.r.player), label: g.robbed ? 'Вернуть ' + g.robbed + ' кр.' : divers[g.index].name, ready:true,
         detail: g.state === 'down' ? 'Проверить снаряжение' : 'Другой дайвер · поговорить', action: () => this.deals.guest(g) };
@@ -457,6 +507,14 @@ export class Encounters {
     this.room = room;
     this.mark.clear();
     this.decor.clear();
+    const site=this.state.rescue;
+    if (this.survivor && site) {
+      const {room,body,tag}=this.survivor;
+      const seen=room.discovered && this.h.seen(site);
+      body.setVisible(seen && room.cleared);
+      tag.setVisible(seen);
+      if (seen) this.beacon(site,amber,room.cleared ? 42 : 13);
+    }
     const guest = this.state.guest;
     if (guest) {
       this.diver(guest,dt);

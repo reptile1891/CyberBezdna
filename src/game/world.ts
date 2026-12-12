@@ -37,6 +37,7 @@ export interface Room extends Point {
   relay?: 'offline' | 'online';
   discovered: boolean;
   beacon?: string;
+  rescue?: string;
 }
 
 export interface Metro {

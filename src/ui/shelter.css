@@ -145,3 +145,22 @@
   .house-album button { width:45px; }
   .modal[data-panel="keepsakes"] .dialog-actions { margin-top:8px; }
 }
+
+.resident-card {
+  display:flex; gap:14px; align-items:flex-start; margin:10px 0;
+  padding:12px; border:1px solid #3c6170; border-left:3px solid #ffbc65;
+  background:linear-gradient(110deg,#182637,#0d1521);
+}
+.resident-card img {
+  width:clamp(64px,12vh,116px); background:#0b0f1b;
+  border-bottom:2px solid #67828c; image-rendering:pixelated;
+}
+.modal .resident-card h3 { margin:0; color:#ffe3bf; }
+.modal .resident-card p { margin:5px 0; font-size:14px; color:#8ce4df; }
+.resident-card small,.resident-card summary { color:#c6d6e5; font-size:14px; font-weight:400; }
+.resident-card summary { cursor:pointer; padding:9px 0; }
+.modal .resident-card .btn { margin:3px 4px 0 0; white-space:normal; }
+@media (max-height:510px) {
+  .resident-card { padding:7px; gap:9px; }
+  .modal .resident-card .btn { padding:7px 10px; min-height:38px; }
+}

@@ -1,3 +1,5 @@
+import neighbors from '../art/shelter/residents.webp';
+import { readyToTalk, residentIds, residents, type ResidentId } from './data/residents';
 import Phaser from 'phaser';
 import things from '../art/shelter/keepsakes.webp';
 import { ShelterDetails } from './shelter-details';
@@ -21,6 +23,7 @@ import { isCrewId } from './data/shelter-story';
 
 export function preloadShelter(scene: Phaser.Scene) {
   scene.load.image('home-station', refuge);
+  scene.load.spritesheet('home-residents', neighbors, {frameWidth:256, frameHeight:258});
   scene.load.spritesheet('home-things', things, {frameWidth:256, frameHeight:256});
   scene.load.spritesheet('home-shift', shift, {frameWidth:144, frameHeight:160});
   scene.load.spritesheet('home-crew', people, {frameWidth:512, frameHeight:1024});
@@ -94,6 +97,8 @@ export class Shelter extends Phaser.Scene {
   private exchange=0;
   private quiet=0;
   private guests:Phaser.GameObjects.Image[]=[];
+  private neighbor?:ResidentId;
+  private tenants=new Map<ResidentId,Phaser.GameObjects.Image>();
 
   create(options:Options) {
     this.opt=options;
@@ -118,10 +123,13 @@ export class Shelter extends Phaser.Scene {
     this.lines=houseTalk(this.exchange,view.stats.activeRun ? undefined : view.stats.history[0],view.things);
     this.line=0;
     this.quiet=arrival==='start' ? 5 : 1;
+    this.tenants.clear();
+    this.neighbor=undefined;
+    this.syncResidents();
     // Returning contacts gather by the table. The other names remain in the table log.
     const contacts=remembered(view.stats.history).contacts ?? [];
     for(const [i,index] of contacts.slice(-2).entries()) {
-      const x=385+i*45, y=195-i*9;
+      const x=378+i*39, y=195-i*9;
       this.add.ellipse(x,y,24,6,0x10091d,.56).setDepth(y-1);
       for(const part of ['legs','body']) this.guests.push(this.add.image(x,y-17,'metro-pilot-diver',
         'diver-'+part+'-2-idle/0').setTint(divers[index].tint).setDepth(y));
@@ -154,6 +162,14 @@ export class Shelter extends Phaser.Scene {
       for(const id of team) {
         const a=this.staff[id];
         if(Math.abs(p.x-a.x)<19 && p.y>a.y-48 && p.y<=a.y+4) { this.visit(id);return; }
+      }
+      for(const [id,sprite] of this.tenants) {
+        if(Math.abs(p.x-sprite.x)<14 && p.y>sprite.y-59 && p.y<=sprite.y+3) {
+          this.cancelWalk();
+          this.hints();
+          view.visitResident(id);
+          return;
+        }
       }
       const item=this.details.inspect(p);
       if (item) {
@@ -195,11 +211,23 @@ export class Shelter extends Phaser.Scene {
       this.scale.off(Phaser.Scale.Events.RESIZE,fit);
       canvas.removeEventListener('click',tap);
       controls.enable(false);
+      this.tenants.clear();
       ui.replaceChildren();
     });
     this.near=closestStop(this.feet,this.staff);
     this.paintPilot(false);
     this.hints();
+  }
+
+  private syncResidents() {
+    const stats=this.opt.view.stats;
+    for(const id of residentIds) {
+      if(stats.residents[id]?.place!=='home' || this.tenants.has(id)) continue;
+      const {x,y,frame}=residents[id];
+      this.add.ellipse(x,y,25,6,0x080716,.62).setDepth(y-1);
+      const sprite=this.add.image(x,y+1,'home-residents',frame).setOrigin(.5,1).setDisplaySize(46,46).setDepth(y);
+      this.tenants.set(id,sprite);
+    }
   }
 
   private visit(id:Stop) {
@@ -246,6 +274,12 @@ export class Shelter extends Phaser.Scene {
   }
 
   private use() {
+    if(this.neighbor && !this.opt.view.panel) {
+      this.cancelWalk();
+      this.opt.controls.reset();
+      this.opt.view.visitResident(this.neighbor);
+      return;
+    }
     if (!this.near && this.atCat && !this.opt.view.panel) {this.pet();return;}
     if(!this.near || this.opt.view.panel) return;
     this.cancelWalk();
@@ -265,10 +299,10 @@ export class Shelter extends Phaser.Scene {
     ui.querySelector<HTMLElement>('[data-cores]')!.textContent=String(view.stats.cores);
     const help=ui.querySelector<HTMLElement>('[data-help]')!;
     const use=ui.querySelector<HTMLButtonElement>('[data-use]')!;
-    use.hidden=(!near && !this.atCat) || !!this.route.length;
+    use.hidden=(!near && !this.atCat && !this.neighbor) || !!this.route.length;
     help.hidden=!use.hidden;
     if(!use.hidden) use.textContent=(controls.touch?'':keyName(keys.interact[0])+' · ')+
-      (near ? places[near].action : 'Погладить Шпалу');
+      (this.neighbor ? residents[this.neighbor].name+' · Поговорить' : near ? places[near].action : 'Погладить Шпалу');
     help.textContent=this.approachingCat ? 'Идём к Шпале' : this.goal ? 'Идём · '+places[this.goal].label : controls.touch ? 'Левый стик или касание места' :
       [keys.up,keys.left,keys.down,keys.right].map(k=>keyName(k[0])).join('')+' · идти    '+keyName(keys.interact[0])+' · действие';
   }
@@ -295,6 +329,7 @@ export class Shelter extends Phaser.Scene {
       }
       return;
     }
+    if (this.wasTouch===undefined) this.syncResidents();
     const dt=Math.min(.05,delta/1000);
     this.clock+=dt;
     const a=this.feet, before={...a};
@@ -340,9 +375,21 @@ export class Shelter extends Phaser.Scene {
         pin.style.left=(50+(actor.sprite.x-256)*this.cameras.main.zoom*100/this.scale.width)+'%';
       }
     }
-    const near=arrived ?? closestStop(a,this.staff);
+    let near=arrived ?? closestStop(a,this.staff);
+    // Keep an explicitly selected destination ahead of nearby residents.
+    let neighbor:ResidentId|undefined;
+    if(!arrived && !this.route.length) {
+      for(const [id,sprite] of this.tenants) {
+        const d=distance(a,sprite);
+        if(d>24 || near && distance(a,isCrewId(near) ? this.staff[near] : places[near])<=d) continue;
+        near=undefined;
+        neighbor=id;
+        break;
+      }
+    }
     const atCat=this.details.nearCat(a);
-    if(atCat!==this.atCat || near!==this.near || this.wasTouch!==controls.touch || movingTo!==!!this.route.length) {
+    if(neighbor!==this.neighbor || atCat!==this.atCat || near!==this.near || this.wasTouch!==controls.touch || movingTo!==!!this.route.length) {
+      this.neighbor=neighbor;
       this.atCat=atCat;
       this.near=near;
       this.hints();
@@ -361,7 +408,7 @@ export class Shelter extends Phaser.Scene {
 
   private conversation(dt:number,moving:boolean) {
     // Background banter cedes the space to the action prompt and never blocks input.
-    if (moving || this.near || this.atCat || this.feet.y>215) {
+    if (moving || this.near || this.neighbor || this.atCat || this.feet.y>215) {
       if (!this.talk.hidden) {
         this.talk.hidden=true;
         this.lines=houseTalk(++this.exchange,undefined,this.opt.view.things);
@@ -390,6 +437,16 @@ export class Shelter extends Phaser.Scene {
     const t=this.clock,g=this.glow.clear();
     const {quality,flashes,effects}=this.opt.view.settings;
     const low=quality==='light' || effects==='reduced';
+    for(const [id,sprite] of this.tenants) {
+      const {wins,evacuations,residents}=this.opt.view.stats;
+      const dx=this.feet.x-sprite.x;
+      if(Math.abs(dx)>10) sprite.setFlipX(dx<0);
+      if(readyToTalk(id,residents,wins+evacuations)) {
+        const x=sprite.x,y=sprite.y-53;
+        g.fillStyle(0x0b1524).fillRoundedRect(x-9,y-5,18,10,3).fillTriangle(x-3,y+4,x,y+8,x+3,y+4)
+          .fillStyle(0xffcc79).fillRect(x-5,y-1,2,2).fillRect(x-1,y-1,2,2).fillRect(x+3,y-1,2,2);
+      }
+    }
     this.guests.forEach((sprite,i)=>{
       const part=i%2 ? 'body' : 'legs';
       animate(sprite,'diver-'+part+'-'+(i<2 ? 1 : 3)+'-idle',t*.55+i*.01,true,true);

@@ -1,3 +1,5 @@
+import { isResident, readyToTalk, residentSpeaker, residents, type ResidentId } from '../game/data/residents';
+import { residentCards } from './residents';
 import { Workshop } from './workshop';
 import type { Trial, Results } from '../game/range';
 import type { Arrival, Stop } from '../game/shelter';
@@ -475,8 +477,16 @@ export class View {
           break;
         case 'close': this.close(); break;
         default: {
-          const [action, choice] = element.dataset.action?.split('/') ?? [];
-          if (action==='trial-toggle' && this.panel==='workshop') {
+          const [action, choice, chapter] = element.dataset.action?.split('/') ?? [];
+          if (this.atHome && this.panel==='commons' && isResident(choice) && (action==='invite' || action==='resident')) {
+            if (action==='invite') {
+              updateStats(this.stats,latest=>{
+                const row=latest.residents[choice];
+                if(row?.place==='station') row.place='home';
+              });
+              this.commons(choice);
+            } else this.residentTalk(choice,chapter===undefined ? undefined : Number(chapter));
+          } else if (action==='trial-toggle' && this.panel==='workshop') {
             this.workshop.change('toggle',choice);
             this.show('workshop');
           } else if (action === 'thing' && this.panel==='keepsakes') {
@@ -897,6 +907,11 @@ export class View {
       latest.activeRun = current;
       latest.career.deepest = Math.max(latest.career.deepest, depthOf(current.biome ?? 'metro'));
       if (record && !latest.records.includes(record)) latest.records.push(record);
+      // The guide leaves immediately. Commit both sides of the rescue in this checkpoint.
+      const rescue=current.outing?.rescue;
+      if(rescue?.destination && current.expedition?.plan.mode==='campaign') {
+        latest.residents[rescue.id] ??= {place:rescue.destination,read:0,nextAt:0};
+      }
     });
   }
 
@@ -982,7 +997,7 @@ export class View {
   }
 
   private converse(title: string, lines: readonly StoryLine[], exit: (read: boolean) => void,
-    { portrait, required = false }: { portrait?: CrewId; required?: boolean } = {}) {
+    { portrait, required = false }: { portrait?: CrewId | ResidentId; required?: boolean } = {}) {
     this.dialogueRequired = required;
     this.dialogueEnd = read => {
       this.dialogueEnd = undefined;
@@ -1006,11 +1021,12 @@ export class View {
     const show = () => {
       const [voice, text] = lines[index];
       const shown = crewForSpeaker(voice);
-      face.hidden = !shown;
-      if (shown && image.alt !== crew[shown].name) {
-        image.alt = crew[shown].name;
-        image.src = portraits[shown];
-        label.textContent = crew[shown].role;
+      const faceData=shown ? {portrait:portraits[shown],role:crew[shown].role} : residentSpeaker(voice);
+      face.hidden=!faceData;
+      if(faceData && image.alt!==voice) {
+        image.alt=voice;
+        image.src=faceData.portrait;
+        label.textContent=faceData.role;
       }
       speaker.textContent = voice;
       words.textContent = text;
@@ -1641,17 +1657,44 @@ export class View {
       </div>`,false);
   }
 
-  private commons() {
+  private residentTalk(id:ResidentId,index?:number) {
+    const row=this.stats.residents[id], who=residents[id];
+    if(!row || row.place!=='home') return;
+    const page=index ?? row.read;
+    const chapter=who.chapters[page];
+    if (!chapter || page>row.read || (page===row.read && row.nextAt>this.stats.evacuations+this.stats.wins)) return;
+    this.converse(chapter.title,chapter.lines,finished=>{
+      if(finished && page===row.read) updateStats(this.stats,latest=>{
+        const current=latest.residents[id], returns=latest.evacuations+latest.wins;
+        if(current?.place==='home' && current.read===page && current.nextAt<=returns) {
+          current.read++;
+          current.nextAt=returns+1;
+        }
+      });
+      this.commons(id);
+    },{portrait:id});
+  }
+
+  visitResident(id:ResidentId) {
+    if(!this.atHome || this.panel) return;
+    const {wins,evacuations,residents}=this.stats;
+    if(readyToTalk(id,residents,wins+evacuations)) this.residentTalk(id);
+    else this.commons(id);
+  }
+
+  private commons(first?:ResidentId) {
+    if(!this.atHome) return;
     const city = remembered(this.stats.history);
     const guests = city.contacts ?? [];
     this.open('commons',`
       <div class="dialog-kicker">УБЕЖИЩЕ · ЗОНА ОТДЫХА</div><h2>Стол дайверов</h2>
+      ${residentCards(this.stats,first)}
       ${guests.length ? guests.map(id => `<aside class="radio-card" data-guest="${id}"></aside>`).join('') :
-        '<p>На столе ещё тёплый чай. Сюда заходят дайверы, с которыми ты познакомишься внизу.</p>'}
+        ''}
       <div class="dialog-actions">
         ${button('Журнал экспедиций', 'history')}${button('Досье', 'statistics')}
         ${button('Первый разговор', 'briefing', 'quiet')}${button('Встать', 'close', 'quiet')}
-      </div>`);
+      </div>`,false);
     for (const id of guests) {
       const rep = bond(city,id);
       const card = this.modal.querySelector<HTMLElement>(`[data-guest="${id}"]`)!;
@@ -1808,6 +1851,7 @@ export class View {
         <div class="map-objective">${this.lastHUD?.objective ?? ''}${contract ? ' · ' + contract.title + ' · ' + (contract.ready ? 'Готов к сдаче' : contract.text) : ''}</div>
         <p class="map-exits">${mapExits(run.metro, run.player)}</p>
         ${run.metro.rooms.filter(r=>r.beacon).map(r=>`<p class="map-exits">Маяк «!» · ${r.beacon} · сектор ${r.id}</p>`).join('')}
+        ${run.metro.rooms.filter(r=>r.rescue).map(r=>`<p class="map-exits">SOS · ${r.rescue} · сектор ${r.id} · ${r.cleared?'Подойди и поговори':'Зачисти сектор'}</p>`).join('')}
         <div class="map-tools" aria-label="Управление картой">
           <button type="button" class="btn quiet" data-map-zoom="out" aria-label="Уменьшить карту">−</button>
           <button type="button" class="btn quiet" data-map-zoom="in" aria-label="Увеличить карту">+</button>

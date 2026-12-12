@@ -1,3 +1,4 @@
+import { isResident, type ResidentId, type Destination } from './data/residents';
 import { center, inRoom, randomFrom, TILE, type Metro, type Point, type Room } from './world';
 import { blocked } from './motion';
 import { curseIds, divers, enclaves, hunters, legendIds } from './data/outcasts';
@@ -13,6 +14,7 @@ export type Guest = Site & {
 };
 export interface Outing {
   guest?: Guest;
+  rescue?: Site & { id:ResidentId; called?:boolean; destination?:Destination };
   surge?: {roomId:number; age:number; stage:number; marks?:Point[]; hits?:number[]};
   cache?: Site & { index: number; prize: number; done: boolean };
   post?: Site & { sided: boolean; rested: boolean; bought: boolean };
@@ -27,7 +29,7 @@ export interface Outing {
 }
 
 export const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-export function planOuting(world: Metro, loot: readonly Point[], recovered: boolean): Outing {
+export function planOuting(world: Metro, loot: readonly Point[], recovered: boolean, rescue?:ResidentId): Outing {
   const rand = randomFrom(world.seed ^ 0x94ea40);
   const roll = (n: number) => Math.floor(rand() * n);
   const floor = (room: Room, space: number) => {
@@ -66,6 +68,24 @@ export function planOuting(world: Metro, loot: readonly Point[], recovered: bool
     const pos = floor(world.entry, 13) ?? floor(world.entry, 7);
     if (pos) state.post = { ...pos, sided: false, rested: false, bought: false };
   }
+  // Plan last so that the survivor never shifts any existing encounter or reward rolls.
+  if (rescue) {
+    const rooms = world.rooms.filter(r=>r.kind==='combat' && !r.safe && !r.relay && r.id!==state.guest?.roomId);
+    const start=roll(rooms.length);
+    for(const room of rooms.slice(start).concat(rooms.slice(0,start))) {
+      const choices:Point[]=[];
+      for(let dx=-7;dx<=7;dx++) for(let dy=-6;dy<=6;dy++) {
+        const p=center({x:room.x+dx,y:room.y+dy});
+        if (!inRoom(room,p.x,p.y,-1) || blocked(world,p.x,p.y,11)) continue;
+        if (room.spawns.some(spawn=>gap(spawn,p)<24) || loot.some(site=>gap(site,p)<38)) continue;
+        choices.push(p);
+      }
+      if(choices.length) {
+        state.rescue={...choices[roll(choices.length)],roomId:room.id,id:rescue};
+        break;
+      }
+    }
+  }
   return state;
 }
 
@@ -76,7 +96,10 @@ export function validOuting(s: Outing, position: (p: unknown) => boolean) {
   const flag = (b: boolean) => typeof b === 'boolean';
   const gang = (g?: Gang) => g === undefined || g === 'frame' || g === 'thorns';
   if (!s || !s.rep || ![s.rep.frame, s.rep.thorns].every(v => Number.isInteger(v) && Math.abs(v) <= 2)) return false;
-  const { guest, cache, post, wave, evacuation, trophy, surge } = s;
+  const { guest, cache, post, wave, evacuation, trophy, surge, rescue } = s;
+  if (rescue!==undefined && (!rescue || !site(rescue) || !isResident(rescue.id) ||
+      rescue.called!==undefined && !flag(rescue.called) ||
+      rescue.destination!==undefined && rescue.destination!=='station' && rescue.destination!=='home')) return false;
   if (surge !== undefined && (!surge || !count(surge.roomId,16) || !time(surge.age) || surge.age > 12 ||
       !count(surge.stage,4) || surge.marks !== undefined && (!Array.isArray(surge.marks) || surge.marks.length > 2 ||
       !surge.marks.every(position)) || surge.hits !== undefined && (!Array.isArray(surge.hits) ||
