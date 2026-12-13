@@ -134,7 +134,7 @@ export interface RunView {
   kills: number;
 }
 
-interface ServiceStatus { credits: number; hp: number; maxHp: number; healAmount: number; threat: number }
+interface ServiceStatus { spent: boolean; credits: number; hp: number; maxHp: number; healAmount: number; threat: number }
 const threatNames = ['Тихо', 'Поиск', 'Тревога', 'Блокировка'] as const;
 
 const arrow = '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" aria-hidden="true"><path d="M1 7h18m-6-5 6 5-6 5" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -1657,8 +1657,8 @@ export class View {
 
   serviceTerminal(status: () => ServiceStatus, buy: (service: SupplyService) => string | undefined, receipt?: string) {
     if (!this.run || (this.panel && this.panel !== 'service')) return;
-    const { credits, hp, maxHp, healAmount, threat } = status();
-    const available = { heal: hp < maxHp, jam: threat > 0 };
+    const { credits, hp, maxHp, healAmount, threat, spent } = status();
+    const available = { heal: !spent && hp < maxHp, jam: threat > 0 };
     const services: SupplyService[] = ['heal', 'jam'];
     this.open('service', terminalScreen('service', 'ПОЛЕВАЯ СЕТЬ ЭРЕБУСА', `
       <h2>Сервисный терминал</h2>
@@ -1673,7 +1673,7 @@ export class View {
         ${services.map(id => {
           const service = supplies[id];
           return `<article>
-            <div><h3>${service.title}</h3><p>${id === 'heal' ? 'Восстановит до ' + healAmount + ' HP.' : service.description}</p></div>
+            <div><h3>${service.title}</h3><p>${id === 'heal' ? (spent ? 'Медкассета израсходована. Ищи другой терминал.' : 'Одна кассета на терминал. Восстановит до ' + healAmount + ' HP.') : service.description}</p></div>
             <button type="button" class="btn primary" data-service="${id}" aria-label="${service.title} за ${service.cost} кредитов"
               ${credits < service.cost || !available[id] ? 'disabled' : ''}>${service.cost} кр.</button>
           </article>`;
@@ -1779,15 +1779,16 @@ export class View {
     }
   }
 
-  chooseImplant(options: ImplantId[], receive: (id: ImplantId) => void) {
+  chooseImplant(options: ImplantId[], receive: (id: ImplantId) => void, price = 0) {
     const run = this.run;
     if (!run || !options.length) return;
     this.open('implants', `
-      <div class="dialog-kicker">ТЕХНОЛОГИЯ ОБНАРУЖЕНА</div><h2>Выбери имплант</h2>${this.tipsMarkup('implants', 'load')}
+      <div class="dialog-kicker">${price ? 'СТЕРИЛЬНЫЙ НАБОР · ' + price + ' КР. · У ТЕБЯ ' + run.credits + ' КР.' : 'НАБОР В КОМПЛЕКТЕ · БЕСПЛАТНО'}</div>
+      <h2>${run.credits < price ? 'Не хватает кредитов. Вернись позже' : 'Выбери имплант'}</h2>${this.tipsMarkup('implants', 'load')}
       ${cyberSummary(run.cyber)}
       <div class="implant-grid" aria-label="Доступные импланты">${options.map(id => {
         const item = implants[id];
-        return `<button class="implant" data-implant="${id}" style="--implant:${item.color}"><small>${gearIcon(`implant-${id}`, true)}${item.family}${!this.stats.career.testedImplants.includes(id) ? ' · Новый' : ''}</small>
+        return `<button class="implant" data-implant="${id}" ${run.credits < price ? 'disabled' : ''} style="--implant:${item.color}"><small>${gearIcon(`implant-${id}`, true)}${item.family}${!this.stats.career.testedImplants.includes(id) ? ' · Новый' : ''}</small>
           <b>${item.name}</b><span>${item.text}</span><em>+${item.load} к исходной нагрузке</em>
           ${loadPreview(run.cyber, run.implantPreview(id))}${implantSynergies(id, run.implants)}</button>`;
       }).join('')}</div>

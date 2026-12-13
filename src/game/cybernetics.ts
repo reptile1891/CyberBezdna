@@ -103,9 +103,12 @@ export function cyberProfile(installed: Iterable<ImplantId>, calibrated = false,
   const benefits = tier > 0 ? ids.filter(id => effects[id]?.overloaded) : [];
   for (const id of benefits) apply(modifiers, effects[id]?.overloaded);
   const band = tiers[tier];
+  // Even after the last unlock, surplus hardware competes for cooling.
+  const stress = Math.min(10, Math.floor(Math.max(0, load - capacity - 50) / 20));
   return {
-    raw, load, capacity, tier, title: band.title, abilityFactor: band.ability,
-    dashFactor: band.dash * (1 - modifiers.dashHaste / 100), healingFactor: band.healing,
+    raw, load, capacity, tier, title: band.title, abilityFactor: band.ability + stress * .035,
+    dashFactor: band.dash * (1 - modifiers.dashHaste / 100),
+    healingFactor: (Math.round(band.healing * 100) - stress * 2) / 100,
     heatGain: Math.round((band.heat + modifiers.heatBonus) * (1 - modifiers.heatReduction / 100)),
     benefits, modifiers
   };

@@ -89,6 +89,7 @@ export interface RunCheckpoint {
   guns: Gun[];
   rooms: Pick<Room, 'id' | 'cleared' | 'discovered' | 'relay'>[];
   lootUsed: number[];
+  spentMedStations?: number[];
   telemetry?: Telemetry;
   echo?: EchoSite;
   broken?: number[];
@@ -252,6 +253,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
 
   if (![c.abilityDuration, c.dashDuration].every(value => value === undefined || finite(value) && value > 0 && value < 60)) return null;
   if (c.maxHp !== undefined && (!natural(c.maxHp) || c.maxHp < 1 || c.maxHp > 100 || c.hp > c.maxHp)) return null;
+  if (c.spentMedStations !== undefined && !list(c.spentMedStations, 2, roomId)) return null;
   if (c.pouch !== undefined && (!c.pouch || !natural(c.pouch.medkit) || !natural(c.pouch.jammer))) return null;
   if (c.facilities !== undefined &&
       (!list(c.facilities, 2, isFacility) || new Set(c.facilities.map(site => site.kind)).size !== c.facilities.length)) return null;
@@ -333,6 +335,11 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
         return !!sector && roomId(sector.roomId) && list(sector.enemies, 32, isEnemy);
       })) return null;
 
+  if (combat.salvage !== undefined) {
+    const pool = combat.salvage;
+    if (!pool || !finite(pool.reset) || pool.reset < 0 || !natural(pool.health) || pool.health > 8 ||
+        !natural(pool.armor) || pool.armor > 6) return null;
+  }
   if (combat.charge !== undefined) {
     const charge = asObject<NonNullable<CombatCheckpoint['charge']>>(combat.charge);
     if (!charge || ![charge.chainAt, charge.hitUntil, charge.reloadAt].every(value => finite(value) && value >= 0) ||
@@ -342,7 +349,7 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
   if (combat.heat !== undefined && (!finite(combat.heat) || combat.heat < 0 || combat.heat > 100)) return null;
   if (combat.armor !== undefined && (!natural(combat.armor) || combat.armor > 24)) return null;
   if (combat.hitSerial !== undefined && !natural(combat.hitSerial)) return null;
-  if (![combat.siphonAt, combat.regenAt, combat.scarAt, combat.mutedUntil, combat.counterAt, combat.refractAt].every(value => value === undefined || finite(value) && value >= 0)) return null;
+  if (![combat.fractureAt, combat.siphonAt, combat.regenAt, combat.scarAt, combat.mutedUntil, combat.counterAt, combat.refractAt].every(value => value === undefined || finite(value) && value >= 0)) return null;
   if (![combat.digitalHits, combat.tempoHits].every(value => value === undefined || natural(value))) return null;
   if (combat.phaseCharged !== undefined && typeof combat.phaseCharged !== 'boolean') return null;
   if (combat.paradoxOrigin !== undefined && !position(combat.paradoxOrigin)) return null;

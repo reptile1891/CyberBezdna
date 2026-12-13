@@ -9,7 +9,7 @@ export const ironWeapons = {
     damage:25, magazine:7, reload:1.28, interval:.46, pellets:1, spread:.019, speed:440, range:285, pierce:0, bounce:0, tint:0x9da2ff, payload:'magnetic' },
   cutter: { name:'Резак', type:'Непрерывный энергорез', description:'Удерживай спуск. Луч наносит урон несколько раз в секунду и нагревает импланты.',
     damage:10, magazine:24, reload:1.34, interval:.079, pellets:1, spread:0, speed:900, range:205, pierce:0, bounce:0, tint:0x92efff },
-  overloader: { name:'Перегрузчик', type:'Реакторная винтовка', description:'Каждая ступень перегрузки усиливает выстрел. При критической нагрузке возникает второй заряд.',
+  overloader: { name:'Перегрузчик', type:'Реакторная винтовка', description:'Каждая ступень перегрузки даёт +4 урона. При критической нагрузке под углом вылетает второй заряд с 32% урона.',
     damage:32, magazine:10, reload:1.21, interval:.32, pellets:1, spread:.022, speed:588, range:315, pierce:0, bounce:0, tint:0xff7048 }
 } as const;
 

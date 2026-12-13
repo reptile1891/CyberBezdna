@@ -49,7 +49,7 @@ export function makeStock(seed: number, roomId: number, rotation: number, previo
   return stock;
 }
 
-export const restockPrice = (merchant: Merchant) => 12 + Math.min(36, merchant.rotation * 7);
+export const restockPrice = (merchant: Merchant) => 12 + Math.min(72, merchant.rotation * 18);
 
 export function retainsRoute(metro: Metro, blocked: readonly number[]) {
   const known = new Set([metro.entry.id]);

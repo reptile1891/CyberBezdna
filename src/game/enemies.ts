@@ -92,6 +92,7 @@ const aimedThreats = new Set<EnemyId>([
   'sniper', 'runner', 'welder', 'laserDeck', 'sporebearer', 'interceptor', 'singularity', 'riftmaker', 'seraph', 'zeroSegment'
 ]);
 
+export const bossBraced = (boss: Enemy) => boss.state === 'windup' || boss.state === 'attack';
 export const bossExposed = (boss: Enemy, time: number) =>
   boss.state === 'recover' && time < (boss.exposedUntil ?? 0);
 
@@ -458,18 +459,25 @@ export class EnemyForce {
   }
   get liveCount() { return this.active.reduce((count, enemy) => count + Number(enemy.hp > 0), 0); }
 
+  shieldSource(boss: Enemy) {
+    if (boss.phase !== 1) return;
+    const source = boss.kind === 'zeroCore' ? 'zeroSegment' : boss.kind === 'chorus' ? 'chorusVoice' : undefined;
+    if (source && this.active.some(unit => unit.kind === source && unit.hp > 0)) return source;
+  }
+
   damage(enemy: Enemy, amount: number, time: number, knock?: Point, push = true) {
-    if (enemy.hp <= 0) return 0;
-    const vulnerable = enemy.kind === biomes[this.metro.biome].boss && bossExposed(enemy, time);
-    let applied = vulnerable ? Math.round(amount * 1.22) : amount;
-    if (this.phased(enemy, time)) return 0;
-    if (enemy.kind === 'chorus' && enemy.phase === 1 && this.active.some(unit => unit.kind === 'chorusVoice' && unit.hp > 0)) {
-      applied = Math.ceil(applied * .56);
-    }
-    if (enemy.kind === 'zeroCore') {
-      const minimum = [.74, .48, .23, 0][enemy.phase] * enemies.zeroCore.hp;
-      if (enemy.phase === 1 && this.active.some(unit => unit.kind === 'zeroSegment' && unit.hp > 0)) applied = Math.ceil(applied * .28);
-      applied = Math.min(applied, Math.max(0, enemy.hp - Math.floor(minimum)));
+    if (enemy.hp <= 0 || this.phased(enemy, time)) return 0;
+    let applied = amount;
+    if (enemy.kind === biomes[this.metro.biome].boss) {
+      // Projection shields replace the stance bonus, never multiply it.
+      const source = this.shieldSource(enemy);
+      if (bossExposed(enemy, time)) applied = Math.round(amount * 1.22);
+      if (source) applied = Math.ceil(applied * (source === 'zeroSegment' ? .28 : .56));
+      else if (bossBraced(enemy)) applied = Math.ceil(amount * .65);
+      if (enemy.kind === 'zeroCore') {
+        const minimum = [.74, .48, .23, 0][enemy.phase] * enemies.zeroCore.hp;
+        applied = Math.min(applied, Math.max(0, enemy.hp - Math.floor(minimum)));
+      }
     }
     if ((enemy.kind === 'zeroGuard' && !this.silenced(enemy) || enemy.kind === 'guard' || enemy.kind === 'merc' || enemy.kind === 'archivist' && !this.silenced(enemy)) &&
         knock && enemy.state !== 'recover') {
@@ -1146,6 +1154,7 @@ export class EnemyForce {
         if (enemy.kind === 'zeroCore') {
           enemy.state = 'recover';
           enemy.until = time + .65;
+          enemy.exposedUntil = 0;
           enemy.attack = phase === 1 ? 1 : phase;
           if (phase === 1 && !enemy.split) {
             enemy.split = true;
@@ -1325,7 +1334,7 @@ export class EnemyForce {
             enemy.attack = phase === 2 ? (enemy.attack === 0 ? 2 : 0) : (enemy.attack + 1) % (phase === 3 ? 4 : 2);
           }
           enemy.until = time + def.recovery * (enemy.kind === 'zeroCore' ? [1,.99,.87,.70][phase] : enemy.kind === 'butcher' || enemy.kind === 'architect' || enemy.kind === 'matriarch' || enemy.kind === 'chorus' ? 1 - phase * 0.12 : phase ? 0.77 : 1);
-          if (boss) enemy.exposedUntil = Math.min(enemy.until, time + 1.55);
+          if (boss) enemy.exposedUntil = Math.min(enemy.until, time + .95);
         }
       }
       this.separate(enemy, dt);

@@ -448,6 +448,8 @@ export interface CombatCheckpoint {
   heat?: number;
   armor?: number;
   hitSerial?: number;
+  salvage?: { reset: number; health: number; armor: number };
+  fractureAt?: number;
   siphonAt?: number;
   regenAt?: number;
   scarAt?: number;
@@ -473,6 +475,8 @@ export class Combat {
   private temperature = 0;
   private plating = 0;
   private hitSerial = 0;
+  private salvage = { reset: 0, health: 0, armor: 0 };
+  private fractureAt = 0;
   private siphonAt = 0;
   private regenAt = 0;
   private scarAt = 0;
@@ -524,7 +528,8 @@ export class Combat {
         this.paradoxOrigin = { ...origin };
       }
       this.lastFire = { origin: { ...origin }, spec: { ...spec } };
-      if (this.techOnline && this.cyber.tier === 3 && this.has('limitBurn') && serial % 4 === 0) {
+      if (this.techOnline && this.cyber.tier === 3 && this.has('limitBurn') && serial % 4 === 0 && this.time >= this.fractureAt) {
+        this.fractureAt = this.time + .75;
         this.hooks.launch(origin, { ...spec, angle: spec.angle + .15, range: 176, damage: 15,
           tint: 0xff8a9e, payload: 'fracture', module: 'limitBurn', secondary: 'echo' });
       }
@@ -610,18 +615,26 @@ export class Combat {
       }
     });
     this.on('kill', ({ target, source, infected }) => {
-      if (source === 'machine') return;
-      if (this.has('inertiaLoop') && target.slowUntil > this.time) this.repairArmor(4, 'inertiaLoop');
-      if ((target.silencedUntil ?? 0) > this.time && this.has('cacheArmor')) this.repairArmor(5, 'cacheArmor');
+      if (source === 'machine' || source === 'rival') return;
+      // A single salvo may kill several targets, including nested explosions.
+      // Spend the same recovery budget before any secondary kills are emitted.
+      if (this.time >= this.salvage.reset) {
+        this.salvage = { reset: this.time + 1.5, health: 8, armor: 6 };
+      }
+      if (this.has('inertiaLoop') && target.slowUntil > this.time) this.salvageArmor(4, 'inertiaLoop');
+      if ((target.silencedUntil ?? 0) > this.time && this.has('cacheArmor')) this.salvageArmor(5, 'cacheArmor');
       if (this.cyber.tier && this.has('paradox')) this.changeHeat(-8);
       if (infected && this.has('broodSkin')) this.deployDrones(1, 2, 'broodSkin');
-      if ((source === 'acid' || source === 'infection') && this.has('mycoArmor')) this.repairArmor(5, 'mycoArmor');
-      if (source === 'bone' && this.has('boneLatch')) this.repairArmor(6, 'boneLatch');
+      if ((source === 'acid' || source === 'infection') && this.has('mycoArmor')) this.salvageArmor(5, 'mycoArmor');
+      if (source === 'bone' && this.has('boneLatch')) this.salvageArmor(6, 'boneLatch');
       if (source === 'plasma' && this.has('slagFall')) this.hooks.field(target, 'magnetic');
-      if (this.has('forgePlate')) this.repairArmor(4, 'forgePlate');
-      const healing = Math.min(10, this.cyber.modifiers.killHealing + (infected && this.has('bloodMesh') ? 4 : 0));
+      if (this.has('forgePlate')) this.salvageArmor(4, 'forgePlate');
+      const healing = Math.min(this.salvage.health, this.cyber.modifiers.killHealing +
+        (infected && this.has('bloodMesh') ? 4 : 0) + (this.has('bloodPact') ? 7 : 0));
       if (healing) {
+        this.salvage.health -= healing;
         const sources: ImplantId[] = [];
+        if (this.has('bloodPact')) sources.push('bloodPact');
         if (this.has('harvest')) sources.push('harvest');
         if (this.cyber.tier && this.has('hematite')) sources.push('hematite');
         if (infected && this.has('bloodMesh')) sources.push('bloodMesh');
@@ -752,6 +765,13 @@ export class Combat {
     this.plating -= blocked;
     return amount - blocked;
   }
+  private salvageArmor(amount: number, source: ImplantId) {
+    const restored = Math.min(amount, this.salvage.armor);
+    if (!restored) return;
+    this.salvage.armor -= restored;
+    this.repairArmor(restored, source);
+  }
+
   private repairArmor(amount: number, source: ImplantId) {
     const before = this.plating;
     this.plating = Math.min(16 + (this.has('bunker') ? 8 : 0), this.plating + amount);
@@ -856,6 +876,7 @@ export class Combat {
     return {
       implants: [...this.installed], charge: { ...this.charge }, serial: this.serial, rammed: [...this.rammed],
       calibrated: this.calibrated, heat: this.temperature, armor: this.plating, hitSerial: this.hitSerial,
+      salvage: { ...this.salvage }, fractureAt: this.fractureAt,
       siphonAt: this.siphonAt, regenAt: this.regenAt, scarAt: this.scarAt, drones: this.drones.map(drone => ({ ...drone })),
       mutedUntil: this.mutedUntil, counterAt: this.counterAt, digitalHits: this.digitalHits,
       echoCharged: this.echoCharged, delayed: this.delayed.map(shot => ({ at: shot.at, origin: { ...shot.origin }, spec: { ...shot.spec } })),
@@ -873,6 +894,8 @@ export class Combat {
     this.temperature = saved.heat ?? 0;
     this.plating = saved.armor ?? 0;
     this.hitSerial = saved.hitSerial ?? 0;
+    if (saved.salvage) this.salvage = { ...saved.salvage };
+    this.fractureAt = saved.fractureAt ?? 0;
     this.siphonAt = saved.siphonAt ?? 0;
     this.regenAt = saved.regenAt ?? 0;
     this.scarAt = saved.scarAt ?? 0;
@@ -993,13 +1016,13 @@ export class Combat {
     }
     if (gun.id === 'overloader') {
       const tier = this.cyber.tier;
-      spec.damage += tier * 6;
+      spec.damage += tier * 4;
       this.changeHeat(tier * 2.7);
       if (this.has('boilerHeart') && this.temperature >= 40) {
         spec.pierce = (spec.pierce ?? 0) + 1;
         this.changeHeat(-12);
       }
-      if (tier === 3) this.hooks.launch(origin, { ...spec, angle: angle + .14, damage: Math.floor(spec.damage * .46), secondary: 'echo' });
+      if (tier === 3) this.hooks.launch(origin, { ...spec, angle: angle + .24, damage: Math.floor(spec.damage * .32), secondary: 'echo' });
     }
     if (beam) {
       const heavy = gun.id !== 'cutter';
@@ -1066,8 +1089,13 @@ export class Combat {
 
   private area(origin: Point, radius: number, amount: number, source: DamageSource) {
     for (const target of this.hooks.targets()) {
-      if (target.hp > 0 && Math.hypot(origin.x - target.x, origin.y - target.y) <= radius &&
-          this.hooks.visible(origin, target)) this.hooks.damage(target, amount, source, undefined, undefined, source === 'blast' ? ['rupture'] : undefined);
+      if (target.hp <= 0) continue;
+      const distance = Math.hypot(origin.x - target.x, origin.y - target.y);
+      if (distance > radius || !this.hooks.visible(origin, target)) continue;
+      // The stock EMP retains its full reach. Only boosted pulses lose power at the fringe.
+      const fringe = source === 'ability' && radius > 72 ? Math.max(0, distance / radius - .5) : 0;
+      const damage = Math.round(amount * (1 - fringe));
+      this.hooks.damage(target, damage, source, undefined, undefined, source === 'blast' ? ['rupture'] : undefined);
     }
   }
 
@@ -1079,7 +1107,8 @@ export class Combat {
     const black = this.cyber.tier === 3 && this.has('blackCore');
     this.temperature = Math.min(100, this.temperature + this.cyber.heatGain + (black ? 25 : 0));
     if (this.cyber.tier && this.has('adrenalSac')) {
-      this.hooks.heal(11, ['adrenalSac']);
+      if (this.hooks.targets().some(t => t.hp > 0 && Math.hypot(t.x - origin.x, t.y - origin.y) <= this.abilityRadius &&
+          this.hooks.visible(origin, t))) this.hooks.heal(11, ['adrenalSac']);
       this.hooks.field(origin, 'acid');
     }
     const experimental = this.has('reactor');
