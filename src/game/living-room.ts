@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import { ELEVATIONS } from './erebus-walls';
 import { animate } from './animation';
+import { SectorLife } from './sector-life';
 import type { MetroProp } from './metro-pilot-decor';
 import type { Sound } from './audio';
 import type { BiomeId } from './biomes';
@@ -71,10 +72,12 @@ export class LivingRoom {
   private near = false;
   private trainBeat = -1;
   private readonly vent: Phaser.GameObjects.Image;
+  private readonly life?: SectorLife;
 
   constructor(scene: Phaser.Scene, private readonly world: Metro, private readonly observer: () => Point,
     private readonly powered: () => boolean, private readonly emit: (point: Point, shape: Shape, color: number, bearing: number) => void,
-    private readonly hear: (sound: Sound, point: Point, rate?: number) => void) {
+    private readonly hear: (sound: Sound, point: Point, rate?: number) => void, authored = false) {
+    if (authored) this.life = new SectorLife(scene, world);
     this.highlights = scene.add.graphics().setDepth(5);
     this.detail = scene.add.image(0,0,'streetlife','bloom').setOrigin(.5,1).setVisible(false).setDepth(4.85);
     this.vent = scene.add.image(0, 0, 'motion', 'vent-loop/0').setScale(.62).setDepth(4.5).setVisible(false);
@@ -235,7 +238,7 @@ export class LivingRoom {
     }
   }
 
-  update(sector: Room, items: readonly Prop[], elapsed: number, light: boolean, sign?: Prop, flashes=true) {
+  update(sector: Room, items: readonly Prop[], elapsed: number, light: boolean, sign?: Prop, flashes=true, reduced=false) {
     const room=sector.id;
     if (room !== this.room) {
       for (const emitter of this.emitters) emitter.sprite.setAlpha(emitter.base);
@@ -243,6 +246,7 @@ export class LivingRoom {
       this.struck = undefined;
       this.walls = items.filter(p => p.texture.key===ELEVATIONS).slice(0,4);
       this.prepare(sector, items);
+      this.life?.prepare(sector, items, sign);
       this.emitters = [];
       for (const [index, device] of devices[this.biome].entries()) {
         const fixture = items.find(item => device.match.test(String(item.frame.name)) &&
@@ -256,9 +260,13 @@ export class LivingRoom {
       }
     }
     this.highlights.clear();
-    if (sector.discovered) this.district(elapsed,light,flashes);
-    else this.detail.setVisible(false);
-    if ((this.biome==='iron' || this.biome==='rot') && !this.powered()) return;
+    const power = this.powered();
+    const spark = this.life?.update(this.highlights, elapsed, sector.discovered, power, light || reduced, flashes);
+    if (spark) this.emit(spark,'spark',0x91e7ff,1.3);
+    this.vent.setVisible(false);
+    if (!sector.discovered) { this.detail.setVisible(false); return; }
+    this.district(elapsed,light,flashes);
+    if ((this.biome==='iron' || this.biome==='rot') && !power) return;
     if (sector.discovered && elapsed >= this.nextSound) {
       const fixture = this.emitters[0]?.point ?? this.walls[0];
       if (fixture) this.hear(installation[this.biome], fixture, .92 + .16 * Math.abs(Math.sin(room)));

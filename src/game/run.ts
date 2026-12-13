@@ -395,7 +395,7 @@ export class Run extends Phaser.Scene implements RunView {
       const system=this.industry ?? this.colony;
       return !system?.terminalPosition(true) || !!system.terminalPosition();
     }, (point, shape, color, bearing) => this.fx.atmosphere(point, shape, color, bearing),
-      (sound, point, rate) => audio.at(sound, point, rate, true));
+      (sound, point, rate) => audio.at(sound, point, rate, true), this.metroPilot);
     const emitSound = (sound: Sound, point?: Point) => {
       if (!point) audio.play(sound);
       else if (this.inCombatView(point)) audio.at(sound, point);
