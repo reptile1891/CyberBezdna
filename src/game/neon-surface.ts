@@ -28,6 +28,12 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
   const energy = night ? 1.36 : relit ? 1.02 : core ? .9 : biome === 'slums' ? .77 : .63;
   const peak = relit || core ? 150 : 128;
   const sources = lamps.map(lamp => ({ ...lamp, color: colorChannels(lamp.hue) }));
+  // Light through a broken ceiling grille. Bake it into the existing floor mask,
+  // so walls, voids, actors and danger indicators never receive the projection.
+  const grille = !light && !night && (room.kind === 'entry' || room.kind === 'combat' && (world.seed + room.id) % 3 === 0);
+  const sky = colorChannels(neonPalettes[biome][biome === 'iron' ? 'warm' : biome === 'data' ? 'accent' : 'main']);
+  const side = (room.id + world.seed) & 1 ? 1 : -1;
+  const origin = center(room);
 
   for (let ty = 0; ty < room.height; ty++) for (let tx = 0; tx < room.width; tx++) {
     const wx = left + tx, wy = top + ty;
@@ -46,6 +52,19 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
       const x = wx * TILE + px * size, y = wy * TILE + py * size;
       const offset = ((ty * unit + py) * width + tx * unit + px) * 4;
       let strength = 0, red = 0, green = 0, blue = 0;
+      if (grille) {
+        const along = (y - origin.y) / (room.height * TILE) + .19;
+        const across = (x - origin.x) * side + along * 96 - 31;
+        const falloff = 1 - (across / 62) ** 2 - (along / .52) ** 2;
+        if (falloff > 0) {
+          const slat = (across + 72) % 18;
+          const gap = Math.min(1, Math.max(0, Math.min(slat, 14 - slat) / 2));
+          strength = falloff * falloff * (.06 + .24 * gap);
+          red = sky[0] * strength;
+          green = sky[1] * strength;
+          blue = sky[2] * strength;
+        }
+      }
       for (const lamp of visible) {
         const dx = x - lamp.x, dy = (y - lamp.y) * lamp.direction;
         const spread = lamp.reach * (dy < 0 ? .50 : .90);

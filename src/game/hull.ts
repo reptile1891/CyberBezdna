@@ -1,0 +1,171 @@
+import Phaser from 'phaser';
+import type { BiomeId } from './biomes';
+import { depthsArt } from './data/descent';
+import { randomFrom } from './world';
+
+// The same folded metal profile wraps the rooms, service trenches and gangways.
+// Rows 0–3 use N/E/S/W edge bits. The last two rows contain the walkable deck.
+export const HULL_GID = 704;
+export const DECK = HULL_GID + 64;
+export const WALKWAY = DECK + 16;
+
+const steel = {
+  metro: ['#142134','#25384a','#43586b','#79929d'],
+  slums: ['#21182c','#3c263c','#633c5a','#a46c81'],
+  iron:  ['#201c24','#392e30','#64473c','#af8061'],
+  rot:   ['#121f24','#223537','#405449','#798e69'],
+  data:  ['#131b34','#202c4a','#3e4c70','#7488af'],
+  zero:  ['#19132c','#302341','#53406a','#9173ae']
+} satisfies Record<BiomeId, string[]>;
+
+export function hullTexture(scene: Phaser.Scene, biome: BiomeId) {
+  const key = 'hull-' + biome;
+  if (scene.textures.exists(key)) return key;
+  const tex = scene.textures.createCanvas(key, 16 * 32, 6 * 32)!;
+  const c = tex.getContext();
+  const rnd = randomFrom(0x64178);
+  const [base, plate, bevel, rim] = steel[biome];
+  const { light, accent } = depthsArt[biome];
+  const black = '#060b16';
+  const rect = (color: string, x: number, y: number, w: number, h: number) => {
+    c.fillStyle = color;
+    c.fillRect(x, y, w, h);
+  };
+  const bolt = (x: number, y: number) => {
+    rect(black, x, y, 3, 3);
+    rect(rim, x, y, 2, 1);
+  };
+  const pipe = (y: number) => {
+    rect(black, 0, y, 32, 5);
+    rect(bevel, 0, y + 1, 32, 2);
+    rect(rim, 0, y + 1, 32, 1);
+    rect(plate, 0, y + 3, 32, 1);
+  };
+  const vent = (x: number, y: number, w: number, count: number) => {
+    rect(black, x, y, w, count * 3 + 1);
+    for (let j = 0; j < count; j++) {
+      rect(bevel, x + 1, y + j * 3 + 1, w - 2, 1);
+      rect(base, x + 1, y + j * 3 + 2, w - 2, 1);
+    }
+  };
+  const wear = () => {
+    for (let i = 0; i < 114; i++) {
+      rect(i % 3 ? '#00051239' : '#dbedff19', Math.floor(rnd() * 32), Math.floor(rnd() * 32), i % 4 ? 1 : 2, 1);
+    }
+  };
+  const tile = (col: number, row: number, quarterTurns = 0) => {
+    c.setTransform(1, 0, 0, 1, 32 * col + 16, 32 * row + 16);
+    c.rotate(quarterTurns * Math.PI / 2);
+    c.translate(-16, -16);
+    rect(black, 0, 0, 32, 32);
+  };
+  for (let v = 0; v < 4; v++) for (let mask = 0; mask < 16; mask++) {
+    tile(mask, v);
+    const north = mask & 1, east = mask & 2, south = mask & 4, west = mask & 8;
+    // A continuous upper cap, a darker upright face towards the player.
+    rect(base, 0, 0, 32, 32);
+    if (!mask) {
+      rect(black, 0, 0, 32, 32);
+      rect(base, 1, 1, 30, 30);
+      rect(plate, 1, 1, 30, 2);
+      rect(plate, 3, 5, 2, 22);
+      bolt(6, 5); bolt(24, 5);
+      wear();
+      continue;
+    }
+    rect(plate, 0, 0, 31, 30);
+    rect(bevel, 0, 0, 31, 1);
+    rect(base, 3, 3, 25, 12);
+    rect(plate, 4, 4, 23, 10);
+    if (v === 1) vent(6, 4, 19, 3);
+    else {
+      bolt(5, 5); bolt(23, 5);
+      rect(base, 11, 10, 10, 2);
+    }
+    if (north) {
+      rect(black, 0, 0, 32, 5);
+      rect(rim, 0, 2, 32, 1);
+      rect(bevel, 0, 3, 32, 2);
+    }
+    if (south) {
+      rect(black, 0, 13, 32, 19);
+      rect(rim, 0, 13, 32, 1);
+      rect(bevel, 0, 14, 32, 2);
+      rect(base, 0, 17, 32, 10);
+      rect(plate, 0, 18, 30, 7);
+      if (v === 2) vent(4, 18, 23, 2);
+      else {
+        rect(black, 4, 19, 24, 4);
+        rect(v === 0 ? light : bevel, 6, 20, 20, 2);
+        if (!v) rect('#d5fbff', 9, 20, 14, 1);
+      }
+      rect(bevel, 0, 27, 32, 1);
+      rect(base, 0, 28, 32, 2);
+    } else {
+      pipe(17); pipe(23);
+      if (v % 2) {
+        rect(black, 8, 15, 6, 14);
+        rect(bevel, 9, 15, 4, 13);
+        bolt(10, 16); bolt(10, 25);
+      }
+    }
+    // Side rails meet the cap at both ends without crossing the passage.
+    for (const flip of [false, true]) {
+      if (!(flip ? east : west)) continue;
+      c.save();
+      if (flip) { c.translate(32, 0); c.scale(-1, 1); }
+      rect(black, 0, 0, 8, 32);
+      rect(bevel, 2, 0, 4, 32);
+      rect(rim, 2, 0, 1, 32);
+      rect(base, 4, 0, 2, 32);
+      rect(plate, 1, 8, 6, 15);
+      rect(!v ? light : black, 2, 10, 2, 11);
+      bolt(2, 3); bolt(2, 26);
+      c.restore();
+    }
+    wear();
+  }
+
+  for (let i = 0; i < 4; i++) {
+    tile(i, 4, i & 1);
+    rect(base, 0, 0, 32, 32);
+    if (i < 2) {
+      vent(1, 0, 30, 10);
+      rect(plate, 15, 0, 2, 32);
+    } else {
+      // A continuous painted safety line, not a row of isolated hazard squares.
+      rect(plate, 0, 3, 32, 25);
+      rect(bevel, 0, 4, 32, 1);
+      rect(black, 0, 13, 32, 6);
+      for (let x = 0; x < 32; x++) for (let y = 0; y < 4; y++) {
+        if ((x + y) % 8 < 4) rect(accent + '90', x, y + 14, 1, 1);
+      }
+      bolt(2, 6); bolt(27, 23);
+    }
+    wear();
+  }
+  for (let i = 0; i < 10; i++) {
+    tile(i, 5, i < 5 ? 0 : 1);
+    const part = i % 5;
+    rect(base, 0, 0, 32, 32);
+    rect(plate, 1, 2, 30, 28);
+    if (part === 2 || part === 4) {
+      rect(base, 0, 0, 32, 4); rect(base, 0, 28, 32, 4);
+      rect(bevel, 0, 4, 32, 1); rect(bevel, 0, 27, 32, 1);
+      rect(black, 0, 15, 32, 2); rect(accent + 'b0', 2, 15, 14, 2);
+    } else {
+      vent(2, 6, 28, 6);
+      if (part === 1) rect(light, 5, 13, 22, 2);
+    }
+    if (part >= 3) {
+      rect(black, 11, 0, 10, 32);
+      rect(bevel, 12, 0, 2, 32);
+      rect(bevel, 18, 0, 2, 32);
+      rect(light, 15, 3, 2, 26);
+    }
+    wear();
+  }
+  tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  tex.refresh();
+  return key;
+}

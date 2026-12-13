@@ -101,7 +101,7 @@ export const archive = {
 export const supply = {
   id: 'metro-supply', name: 'Служебный шлюз · Приём грузов', size: [15,11],
   floor: [[-7,-4,15,1,'edge'],[-3,-3,7,7,'work'],[-7,-1,4,7,'apron'],[4,2,4,4,'grate']],
-  mass: [[-7,-5,4,3,'metro-pallet'],[4,-5,4,4,'station-ticket'],[-7,4,3,2,'station-power'],
+  mass: [[-7,-5,4,3,'metro-pallet'],[4,-5,4,4,'metro-lift'],[-7,4,3,2,'station-power'],
     [5,2,3,3,'metro-pallet']],
   spawn: [[0,-3],[-3,-1],[3,-1],[0,2],[-2,3],[2,3]],
   loot: sites([4,-1],[-4,0],[-4,-1],[2,2],[3,3],[-4,2]),

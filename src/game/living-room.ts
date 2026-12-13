@@ -126,7 +126,11 @@ export class LivingRoom {
       if (dist>86 || start) this.near=start;
       const active=this.powered() && (!organic || this.near);
       const cycle=(t+x)%3.5;
-      d.setTexture('streetlife',organic?'bloom':'welder').setPosition(x,y).setDisplaySize(29,20).setVisible(true);
+      // Free-standing machinery already includes its arm or growth. Only animate
+      // the extra foreground sprite in a recessed facade with room for it.
+      if (p.texture.key === ELEVATIONS) {
+        d.setTexture('streetlife',organic?'bloom':'welder').setPosition(x,y).setDisplaySize(29,20).setVisible(true);
+      }
       if (!active) d.setTint(organic ? 0x739c84 : 0x797886);
       else {
         d.clearTint();

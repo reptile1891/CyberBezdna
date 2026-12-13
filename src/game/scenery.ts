@@ -1,6 +1,8 @@
 import { PassageSigns } from './wayfinding';
 import { SurveyRoute } from './survey-route';
-import { districtSurface, DISTRICT_GID, DISTRICT_TILES, frontages, dressErebusTiles, EREBUS_GID, EREBUS_TILES } from './erebus-walls';
+import { districtSurface, DISTRICT_GID, DISTRICT_TILES, frontages, dressErebusTiles } from './erebus-walls';
+import { DECK, HULL_GID, hullTexture } from './hull';
+import { Descent } from './descent';
 import { slumNight } from './slum-night';
 import type { LivingRoom } from './living-room';
 import { zeroPlans } from './data/zero-rooms';
@@ -124,6 +126,7 @@ function displayTile(metro: Metro, tile: Tile, x: number, y: number) {
 }
 
 export class Scenery {
+  readonly descent: Descent;
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
   readonly passages: PassageSigns;
   private readonly routes = new SurveyRoute();
@@ -170,10 +173,17 @@ export class Scenery {
               : room.architecture ? architectureTile(metro, x, y, tile, data[y][x], room)
               : metroPilotSurface(tile, data[y][x], x, y, room, tileVariant(metro.seed, x >> 1, y >> 1), room.id === trainRoom);
             const gid = data[y][x];
-            const zone = (gid - ARCHITECTURE_GID) % 40;
+            if (painted && room.architecture?.plan && !outside && (tile === Tile.Grate || tile === Tile.Stripe)) {
+              // Narrow drains and paint follow the whole run. Broad aprons keep the room's floor.
+              const horizontal = metro.tiles[y - 1]?.[x] !== tile && metro.tiles[y + 1]?.[x] !== tile;
+              const vertical = metro.tiles[y][x - 1] !== tile && metro.tiles[y][x + 1] !== tile;
+              data[y][x] = horizontal !== vertical ? DECK + (tile === Tile.Stripe ? 2 : 0) + Number(vertical)
+                : districtSurface(metro, x, y);
+              continue;
+            }
             if (painted && !outside && (room.station
               ? gid >= STATION_TILE_GID + 32 && gid < STATION_TILE_GID + 56
-              : gid >= ARCHITECTURE_GID && gid < ARCHITECTURE_GID + 240 && (zone < 16 || zone >= 32))) {
+              : gid >= ARCHITECTURE_GID && gid < ARCHITECTURE_GID + 240)) {
               data[y][x] = districtSurface(metro, x, y);
             }
             continue;
@@ -191,6 +201,7 @@ export class Scenery {
       dressErebusTiles(metro, data, preserved);
     }
     const pixels = metroPilot ? TILE * 2 : TILE;
+    this.descent = new Descent(scene, metro, data);
     const map = scene.make.tilemap({ data, tileWidth: pixels, tileHeight: pixels });
     const texture = metroPilot ? 'metro-pilot-tiles' : metro.biome === 'zero' ? 'zero-tiles' : metro.biome === 'data' ? 'data-tiles' : metro.biome === 'rot' ? 'rot-tiles' : metro.biome === 'iron' ? 'iron-tiles' : metro.biome === 'slums' ? 'slum-tiles' : 'metro-tiles';
     const set = map.addTilesetImage(texture, texture, pixels, pixels, 0, 0, 0)!;
@@ -201,7 +212,10 @@ export class Scenery {
     const sets = [set];
     if (stationSet) sets.push(stationSet);
     if (authoredSet) sets.push(authoredSet);
-    if (metroPilot) sets.push(map.addTilesetImage(EREBUS_TILES, EREBUS_TILES, pixels, pixels, 0, 0, EREBUS_GID)!);
+    if (metroPilot) {
+      const hull = hullTexture(scene, metro.biome);
+      sets.push(map.addTilesetImage(hull, hull, pixels, pixels, 0, 0, HULL_GID)!);
+    }
     if (metroPilot) sets.push(map.addTilesetImage(DISTRICT_TILES, DISTRICT_TILES, pixels, pixels, 0, 0, DISTRICT_GID)!);
     this.layer = map.createLayer(0, sets, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
     // A tile of overscan covers camera shake and rounding on the Zero level.
@@ -324,7 +338,8 @@ export class Scenery {
     label: SignId) {
     this.signs.set(room.id, board);
     if (this.neon && !(this.metro.biome === 'slums' && slumNight(room))) {
-      frontages(board.scene, this.metro, room, items);
+      this.passages.clearLabel(room, board);
+      frontages(board.scene, this.metro, room, items, this.passages.labels(room));
     }
     if (this.neon?.mount(room, items, board, label)) {
       const oldLights = new Set(lights.map(light => light.sprite));

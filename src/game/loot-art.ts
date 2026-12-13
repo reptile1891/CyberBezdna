@@ -7,6 +7,7 @@ import type { Point, Room } from './world';
 export type LootKind = 'groundGun' | 'cache' | 'tech' | 'med' | 'gate' | 'relay' | 'core' | 'evac' | 'service' | 'merchant' | 'clinic' | 'event' | 'exit';
 
 export interface Loot extends Point {
+  socket?: Phaser.GameObjects.Graphics;
   kind: LootKind;
   room?: Room;
   weapon?: WeaponId;
@@ -23,6 +24,25 @@ export interface Loot extends Point {
 }
 
 const OPEN_DURATION = 0.44;
+
+// Floor anchors tie the field equipment to the deck without changing interaction radii.
+export function mountSocket(item: Loot) {
+  const { kind, sprite } = item;
+  if (kind !== 'service' && kind !== 'evac' && kind !== 'relay' && kind !== 'exit') return;
+  const g = sprite.scene.add.graphics().setPosition(item.x, item.y + 6).setDepth(2.5).setVisible(false);
+  const tint = kind === 'service' ? 0x71bfff : kind === 'relay' ? 0xffc167 : 0x62e8cf;
+  const w = kind === 'service' ? 12 : 14;
+  g.fillStyle(0x040814, .72).fillEllipse(0, 3, 2 * w + 6, 12, 12)
+    .fillStyle(0x0b121e).fillRect(-w, -4, w * 2, 10)
+    .fillStyle(0x405268).fillRect(1 - w, -3, 2 * w - 2, 7)
+    .fillStyle(0x172437).fillRect(2 - w, -2, 2 * w - 4, 5);
+  for (const edge of [-w, w - 3]) {
+    g.fillStyle(0x152332).fillRect(edge, -5, 3, 10)
+      .fillStyle(0x75849a).fillRect(edge, -5, 3, 2)
+      .fillStyle(tint, .85).fillRect(edge, 1, 3, 2);
+  }
+  return g;
+}
 
 export function opening(item: Loot, time: number) {
   return item.openedAt !== undefined && time - item.openedAt < OPEN_DURATION;

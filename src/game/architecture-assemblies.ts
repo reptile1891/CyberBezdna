@@ -15,7 +15,7 @@ type Module = {
 // Sizes in world units. The bench and turnstiles match their counterparts in «Глубина».
 const modules: Record<string, Module> = {
   'station-bench': { width: 47, height: 25 },
-  'station-power': { width: 32, height: 32, pitch: 34, double: true },
+  'station-power': { width: 32, height: 32, pitch: 32, double: true },
   'station-gates': { width: 47, height: 23, pitch: 50, companion: 'station-barrier' },
   'station-ticket': { width: 32, height: 32, pitch: 34 },
   'station-barrier': { width: 32, height: 23, pitch: 32 },
@@ -28,7 +28,7 @@ const modules: Record<string, Module> = {
   'metro-lift': { width: 54, height: 42 },
   'metro-transformer': { width: 43, height: 43, pitch: 50, companion: 'station-power' },
   'metro-gate': { width: 60, height: 49, companion: 'station-ticket' },
-  'metro-pallet': { width: 32, height: 28, pitch: 35, double: true },
+  'metro-pallet': { width: 51, height: 44, pitch: 50 },
   'depot-carriage': { width: 88, height: 46 },
   'slum-apartments': { width: 65, height: 56, heel: 2 },
   'slum-tenement': { width: 76, height: 70, heel: 2 },
@@ -42,8 +42,8 @@ const modules: Record<string, Module> = {
   'rot-vat-wall': { width: 79, height: 52 },
   'rot-bench': { width: 47, height: 41 },
   'rot-nest': { width: 67, height: 55 },
-  'data-rack-tall': { width: 17, height: 37, pitch: 18, double: true },
-  'data-rack-short': { width: 17, height: 37 },
+  'data-racks': { width: 58, height: 56, pitch: 56 },
+  'data-rack-tall': { width: 17, height: 45, pitch: 16 },
   'data-hologram': { width: 46, height: 45, pitch: 49 },
   'data-mainframe': { width: 62, height: 48 },
   'data-chiller': { width: 66, height: 45 },
@@ -61,7 +61,7 @@ export function contains([x, y, width, height]: Mass, px: number, py: number) {
 type Place = (frame: string, x: number, y: number, depth: number) => Phaser.GameObjects.Image;
 
 export function furnishMass([x, y, width, height, style]: Mass, biome: BiomeId, place: Place) {
-  const frame = style === 'data-racks' ? 'data-rack-tall' : style;
+  const frame = style === 'data-racks' && width < 3 ? 'data-rack-tall' : style;
   const module = modules[frame];
   if (!module) return;
   const wide = width * TILE, deep = height * TILE;
@@ -75,7 +75,7 @@ export function furnishMass([x, y, width, height, style]: Mass, biome: BiomeId, 
   };
 
   const count = module.pitch ? Math.max(1, Math.floor(wide / module.pitch)) : 1;
-  const rows = module.double && height >= 3 ? 2 : 1;
+  const rows = module.double && deep >= 2 * module.height + 5 ? 2 : 1;
   const aisle = wide / count;
   if (module.heel !== undefined) {
     // The pilasters sit on the block's street edge and tuck under the facade.
@@ -88,9 +88,8 @@ export function furnishMass([x, y, width, height, style]: Mass, biome: BiomeId, 
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < count; column++) {
       const px = x - .5 + (column + .5) * aisle / TILE;
-      const foot = y + height - .5 - ((module.heel ?? 5) + (rows - 1 - row) * 19) / TILE;
-      const name = style === 'data-racks' && (column + row) % 2 ? 'data-rack-short' : frame;
-      prop(name, px, foot, aisle - 2, deep + 7);
+      const foot = y + height - .5 - ((module.heel ?? 4) + (rows - 1 - row) * (module.height + 2)) / TILE;
+      prop(frame, px, foot, aisle - 2, deep / rows + 3);
     }
   }
 

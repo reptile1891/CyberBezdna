@@ -11,7 +11,7 @@ import type { Metro, Point, Room } from './world';
 const ambience = { metro: 'metro-vent', slums: 'slum-steam', iron: 'iron-press', rot: 'rot-fluid', data: 'data-carrier', zero: 'zero-drift' } as const;
 
 export class PassageSigns {
-  private readonly fixtures = new Map<number, { board: Phaser.GameObjects.Image; trim: Phaser.GameObjects.Graphics; sound: Sound }[]>();
+  private readonly fixtures = new Map<number, { board: Phaser.GameObjects.Image; trim: Phaser.GameObjects.Graphics; sound: Sound; vertical: boolean }[]>();
   private nextSound = 0;
 
   constructor(scene: Phaser.Scene, metro: Metro, sites: readonly Facility[], language: GameLanguage,
@@ -51,10 +51,30 @@ export class PassageSigns {
           .fillTriangle(dx * 4, 4 + dy * 4, -dx * 2 - dy * 3, 4 - dy * 2 + dx * 3,
             -dx * 2 + dy * 3, 4 - dy * 2 - dx * 3);
         if (sign === 'sign-clinic') trim.fillRect(-half, -5, 6, 2).fillRect(-half + 2, -7, 2, 6);
-        fixtures.push({ board, trim, sound });
+        fixtures.push({ board, trim, sound, vertical: !!dy });
       }
       this.fixtures.set(room.id, fixtures);
     }
+  }
+
+  clearLabel(room: Room, label: Phaser.GameObjects.Image) {
+    const origin = center(room);
+    for (const { board, trim, vertical } of this.fixtures.get(room.id) ?? []) {
+      if (Math.abs(label.x - board.x) > (label.displayWidth + board.displayWidth) / 2 + 3 ||
+          Math.abs(label.y - board.y) > (label.displayHeight + board.displayHeight) / 2 + 9) continue;
+      // Move the entire bracket across the same opening, including its arrow.
+      if (vertical) {
+        board.x = trim.x = 2 * origin.x - board.x;
+      } else {
+        const dy = 2 * (origin.y - board.y);
+        board.y += dy;
+        trim.y += dy;
+      }
+    }
+  }
+
+  labels(room: Room) {
+    return this.fixtures.get(room.id)?.map(({ board }) => board.getBounds()) ?? [];
   }
 
   reveal(room: Room) {

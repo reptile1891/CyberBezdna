@@ -25,6 +25,8 @@ import { paintAccess } from './wayfinding';
 import { reloadCue, reloadPose, weaponFeel } from './weapon-feel';
 import { BattleTraces } from './battle-traces';
 import { LivingRoom } from './living-room';
+import { leaveRecorder, LostRecorder } from './group17';
+import { lostLine } from './data/descent';
 import { Soundscape } from './soundscape';
 import { enemyMaterial } from './enemy-look';
 import type { Ambience, Music } from './audio';
@@ -45,7 +47,7 @@ import { Anomalies } from './anomalies';
 import { NetworkGrid } from './network-grid';
 import { Colony } from './colony';
 import { Industry } from './industry';
-import { animateLoot, opening, startOpening } from './loot-art';
+import { animateLoot, mountSocket, opening, startOpening } from './loot-art';
 import type { Loot, LootKind } from './loot-art';
 import { classicWeapons, clinicCosts, consumables, enemies, implants, supplies, weapons } from './catalog';
 import type { EnemyId, ClinicImplantId, ConsumableId, ImplantId, Pouch, SupplyService, WeaponId } from './catalog';
@@ -168,6 +170,7 @@ export class Run extends Phaser.Scene implements RunView {
   private aimMark!: Phaser.GameObjects.Graphics;
   private scenery!: Scenery;
   private living!: LivingRoom;
+  private recorder?: LostRecorder;
   private soundscape!: Soundscape;
   private projectiles!: Projectiles;
   private force!: EnemyForce;
@@ -237,6 +240,7 @@ export class Run extends Phaser.Scene implements RunView {
   init(options: RunOptions) {
     this.options = options;
     this.range = undefined;
+    this.recorder = undefined;
     this.mapPin = options.checkpoint?.mapPin;
     this.destination = options.checkpoint?.routeSite;
     this.expeditionId = options.checkpoint?.id ?? options.carry?.id ?? crypto.randomUUID?.() ??
@@ -701,6 +705,8 @@ export class Run extends Phaser.Scene implements RunView {
       }
     }
     if (this.telemetry.city?.rep) outing.rep = { ...this.telemetry.city.rep };
+    outing.recorder ??= leaveRecorder(this.metro, outing, this.loot, site);
+    if (outing.recorder) this.recorder = new LostRecorder(this, this.metro, outing.recorder);
     this.encounters = new Encounters(this, outing, {
       view: this.options.view, audio, force: this.force, shots: this.projectiles, fx: this.fx,
       seen: p => this.inCombatView(p, 18) && this.scenery.hasSurveyed(p),
@@ -790,6 +796,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   private startFloor() {
+    this.scenery.descent.update(this.player, this.elapsed, this.fx.light || this.fx.level === 'reduced');
     this.options.view.begin(this, !!(this.options.checkpoint || this.options.carry));
     if (!this.options.checkpoint && !this.dive) {
       if (this.metro.biome === 'metro') {
@@ -1004,6 +1011,7 @@ export class Run extends Phaser.Scene implements RunView {
     const frame = eventSprite ?? (kind === 'exit' ? 'gate' : kind);
     const sprite = this.add.image(point.x, point.y, 'props', frame).setDepth(6);
     const item: Loot = { ...point, kind, room, weapon, sprite, frame, used: false, travel: 0 };
+    if (this.metroPilot) item.socket = mountSocket(item);
     if (kind === 'relay' || kind === 'exit') {
       item.accessPanel = this.add.graphics().setPosition(point.x, point.y + 5).setDepth(6.5);
     }
@@ -1092,9 +1100,10 @@ export class Run extends Phaser.Scene implements RunView {
     for (const item of this.loot) {
       const isOpening = opening(item, this.elapsed);
       const visible = (!item.used || item.kind === 'relay' || item.kind === 'event' || isOpening) &&
-        (!item.room || item.room.discovered);
+        (!item.room || item.room.discovered) && (item.kind !== 'exit' || this.metro.boss.discovered);
       const enabled = item.kind === 'exit' ? this.exitReady : !item.room || item.room.cleared;
       item.sprite.setVisible(visible).setAlpha(enabled && (isOpening || item.kind !== 'event' || !item.used) ? 1 : 0.42);
+      item.socket?.setVisible(visible);
       if (item.accessPanel) {
         item.accessPanel.setVisible(visible);
         if (visible) paintAccess(item.accessPanel, this.metro.relays, item.kind === 'exit', !this.bossDown);
@@ -2474,7 +2483,11 @@ export class Run extends Phaser.Scene implements RunView {
           (safe || this.room.cleared)) this.encounters.hail();
       const flag = 256 << (depthOf(this.metro.biome) - 1);
       const t = this.telemetry;
-      if (this.past.districts[this.metro.biome]?.boss && !(t.radio & flag) && this.elapsed >= t.nextCall &&
+      if (this.recorder?.audible(this.room, this.player) && this.quiet() && this.options.view.broadcast(lostLine[this.metro.biome])) {
+        this.recorder.site.heard = true;
+        t.nextCall = Math.max(t.nextCall, this.elapsed + 12);
+        this.options.view.saveActive();
+      } else if (this.past.districts[this.metro.biome]?.boss && !(t.radio & flag) && this.elapsed >= t.nextCall &&
           this.options.view.broadcast(localNews[this.metro.biome])) {
         t.radio |= flag;
         t.nextCall = this.elapsed + 28;
@@ -2573,7 +2586,9 @@ export class Run extends Phaser.Scene implements RunView {
       return;
     }
     this.enterRoom();
+    this.scenery.descent.update(this.player, this.elapsed, this.fx.light || this.fx.level === 'reduced');
     this.force.prepare(this.player, this.elapsed);
+    this.recorder?.update(this.elapsed, this.fx.flashes && !this.fx.light && this.fx.level !== 'reduced');
     this.fixtures.tick(this.room, this.elapsed, this.fx, at => this.scenery.hasSurveyed(at));
     this.incidents.power(this.room,this.player,this.elapsed,this.fx,this.options.audio,
       p=>this.scenery.hasSurveyed(p) && this.fixtures.canProject(p));

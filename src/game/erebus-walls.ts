@@ -7,19 +7,16 @@ import type { Metro, Room } from './world';
 import { center, inRoom, solid, TILE, Tile } from './world';
 import picture from '../art/architecture/erebus-bays.png';
 import frames from '../art/architecture/erebus-bays.json';
-import tiles from '../art/architecture/erebus-tiles.png';
+import { HULL_GID, WALKWAY } from './hull';
+import type { ArchitectureFamily } from './data/architecture';
 
 export const EREBUS_ATLAS = 'erebus-bays';
 const atlas = EREBUS_ATLAS;
-export const EREBUS_TILES = 'erebus-construction';
-export const EREBUS_GID = 704;
-const TILE_COLUMNS = 26;
 const bands = { metro: 0, slums: 1, iron: 2, rot: 3, data: 4, zero: 5 };
 const directions = [[0,-1],[1,0],[0,1],[-1,0]] as const;
 
 export function loadErebusWalls(scene: Phaser.Scene) {
   scene.load.atlas(atlas, picture, frames);
-  scene.load.image(EREBUS_TILES, tiles);
   scene.load.image(DISTRICT_TILES, floor);
   scene.load.spritesheet(ELEVATIONS, elevations, { frameWidth: 96, frameHeight: 96, margin: 2, spacing: 4 });
 }
@@ -46,8 +43,9 @@ export function installErebusEquipment(scene: Phaser.Scene, world: Metro, room: 
   for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
     if (world.tiles[room.y+y+dy]?.[room.x+x+dx] !== Tile.Wall) return;
   }
+  const scale = Math.min(1.25, (width * TILE - 6) / frame.width, (height * TILE - 4) / frame.height);
   return scene.add.image((room.x+x+width/2)*TILE, (room.y+y+height)*TILE-3, atlas, name)
-    .setOrigin(.5,1).setDepth(4.5).setVisible(false);
+    .setOrigin(.5,1).setScale(scale).setDepth(4.5).setVisible(false);
 }
 
 export function paintErebusArena(scene: Phaser.Scene, world: Metro, room: Room) {
@@ -75,17 +73,23 @@ export function paintErebusArena(scene: Phaser.Scene, world: Metro, room: Room) 
 }
 
 export function dressErebusTiles(world: Metro, data: number[][], preservedRooms: readonly Room[]) {
-  const band = EREBUS_GID + 2*TILE_COLUMNS*bands[world.biome];
   const at = (x: number,y: number) => world.tiles[y]?.[x] ?? Tile.Void;
   const preserved = (x: number,y: number) => preservedRooms.some(room => inRoom(room,(x+.5)*TILE,(y+.5)*TILE,1));
   const open = (tile: Tile) => !solid(tile) || tile === Tile.Door;
   // Resolve caps, ends, turns and through sections by the exposed tile edges.
   for (let y=1; y<data.length-1; y++) for (let x=1; x<data[y].length-1; x++) {
+    if (world.biome === 'zero' && at(x,y) === Tile.Void && data[y - 1][x] < 0) data[y][x] = -1;
     if (at(x,y) !== Tile.Wall || preserved(x,y)) continue;
     const mask = directions.reduce((value,[dx,dy],i) => value | (open(at(x+dx,y+dy)) ? 1<<i : 0),0);
-    if (!mask) continue;
-    const detail = (world.seed+x*13+y*7 & 7) < 2;
-    data[y][x] = band + mask + (detail ? TILE_COLUMNS : 0);
+    if (!mask) {
+      const corner = [-1, 1].some(dx => [-1, 1].some(dy =>
+        open(at(x + dx, y + dy)) && at(x + dx, y) === Tile.Wall && at(x, y + dy) === Tile.Wall));
+      const bay = world.rooms.some(room => room.architecture?.plan?.definition.mass.some(([u,v,w,h,kind]) =>
+        kind !== 'void' && x >= room.x + u && x < room.x + u + w && y >= room.y + v && y < room.y + v + h));
+      if (!corner && !bay) { data[y][x] = -1; continue; }
+    }
+    const along = mask & 5 ? x : y;
+    data[y][x] = HULL_GID + mask + 16 * (along & 3);
   }
 
   for (const room of world.rooms) for (const id of room.neighbors) {
@@ -106,7 +110,7 @@ export function dressErebusTiles(world: Metro, data: number[][], preservedRooms:
         if (solid(at(x,y)) || preserved(x,y)) continue;
         const lamp = (step+world.seed)%5 === 0;
         const kind = side === 0 ? (door ? 4 : 2) : (door ? 3 : lamp ? 1 : 0);
-        data[y][x] = band+16+(horizontal ? 0 : 5)+kind;
+        data[y][x] = WALKWAY + (horizontal ? 0 : 5) + kind;
       }
     }
   }
@@ -125,9 +129,19 @@ export function districtSurface(world: Metro, x: number, y: number) {
   return DISTRICT_GID + v * 24 + u;
 }
 
+// One recognizable installation per function, including repeat visits.
+const facade: Record<ArchitectureFamily, number> = {
+  platform: 0, depot: 2, substation: 1, clinic: 1, trade: 2, archive: 0, warden: 1, metroSupply: 2,
+  alley: 0, market: 2, housing: 0, bar: 1, workshop: 0, operating: 2,
+  forge: 1, assembly: 2, reactor: 0, gantry: 0, ironControl: 2,
+  incubator: 1, quarantine: 0, growth: 2, vivarium: 1, brood: 2,
+  server: 1, memorial: 2, cooling: 0, operator: 2, choir: 1,
+  bridge: 0, rings: 1, prism: 1, monument: 2, origin: 2
+};
+
 // The facade includes the wall's raised lip, its contact shadow and the
 // broken reflection on the pavement. Only one tile of the latter is walkable.
-export function frontages(scene: Phaser.Scene, world: Metro, room: Room, items: MetroProp[]) {
+export function frontages(scene: Phaser.Scene, world: Metro, room: Room, items: MetroProp[], labels: Phaser.Geom.Rectangle[]) {
   const rx = room.width >> 1, ry = room.height >> 1;
   const row = bands[world.biome];
   const wall = (x: number, y: number) => world.tiles[y]?.[x] ?? Tile.Void;
@@ -142,18 +156,19 @@ export function frontages(scene: Phaser.Scene, world: Metro, room: Room, items: 
   };
   const occupied = items.filter(item => item.depth >= 2 && item.texture.key !== 'effects' &&
     !String(item.frame.name).startsWith('station-wall')).map(item => item.getBounds());
-  let n = 0;
+  occupied.push(...labels);
+  const style = room.architecture ? facade[room.architecture.family] : 0;
+  const north = world.rooms.some(other => other.gy < room.gy && room.neighbors.includes(other.id));
   for (let x = left; x <= right-2; x++) {
     const y = face(x);
     if (y === undefined || face(x+1) !== y || face(x+2) !== y) continue;
     const px = x*TILE, py = (y+1)*TILE;
     if (occupied.some(b => b.right > px+2 && b.left < px+46 && b.bottom > py-31 && b.top < py-1)) continue;
-    // Keep catering windows in public areas and the lab's tanks on the ward side.
-    const variant = (world.seed + room.id + n++) % 3;
-    const style = world.biome === 'slums' && variant === 1 && !/рынок|пассаж|бар/i.test(room.name) ? 0 : variant;
+    // Leave clearance to both sides of the installation and the entrance.
+    if (north && Math.abs(x + 1 - room.x) < 3) continue;
     const sprite = scene.add.image(px+24, py, ELEVATIONS, row*3+style)
       .setOrigin(.5,2/3).setScale(.5).setDepth(3.9).setVisible(false);
     items.push(sprite);
-    x += 2;
+    break;
   }
 }

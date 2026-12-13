@@ -1,4 +1,5 @@
 import { divers, hunters } from '../game/data/outcasts';
+import { recorderName } from '../game/data/descent';
 
 // Close-up helmet plates. Same insignia and colours as the field sprites.
 const insignia = [
@@ -14,6 +15,13 @@ const masks = [
   'M3 8h4v14H3zm22 0h4v14h-4zM7 18h3v-2h12v2h3v5H7zm4 1v2h10v-2zM9 4h14v2H9z'
 ];
 export function diverPortrait(name: string) {
+  if (name === recorderName) return `<svg viewBox="0 0 32 32" shape-rendering="crispEdges">
+    <path fill="#101627" d="M0 0h32v32H0z"/>
+    <path fill="#667792" d="M6 6h20v2h2v19h-2v2H6v-2H4V8h2zM22 1h2v5h-2z"/>
+    <path fill="#293249" d="M6 8h20v18H6z"/><path fill="#0a1120" d="M8 16h16v8H8z"/>
+    <path fill="#ffc84e" d="M8 7h3v7H8zM13 7h3v7h-3zM20 10h4v2h-4z"/>
+    <path fill="#d4b5ff" d="M9 19h2v2H9zM12 18h2v4h-2zM15 17h2v6h-2zM18 19h2v2h-2zM21 18h2v4h-2z"/>
+  </svg>`;
   const i = divers.findIndex(d => d.name === name);
   const j = hunters.findIndex(d => d.name === name);
   if (i < 0 && j < 0) return '';

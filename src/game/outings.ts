@@ -16,6 +16,7 @@ export type Guest = Site & {
   ready: number; met: boolean; familiar: boolean; robbed: number; escape?: number;
 };
 export interface Outing {
+  recorder?: Site & { heard: boolean };
   landmark?:Site & {id:PlaceId; done:boolean; inside?:Point};
   rival?:Rival;
   guest?: Guest;
@@ -102,6 +103,7 @@ export function validOuting(s: Outing, position: (p: unknown) => boolean) {
   const time = (n: number) => Number.isFinite(n) && n >= 0;
   const site = (p: Site) => position(p) && count(p.roomId, 16);
   const flag = (b: boolean) => typeof b === 'boolean';
+  if (s?.recorder !== undefined && (!s.recorder || !site(s.recorder) || !flag(s.recorder.heard))) return false;
   const gang = (g?: Gang) => g === undefined || g === 'frame' || g === 'thorns';
   if (!s || !s.rep || ![s.rep.frame, s.rep.thorns].every(v => Number.isInteger(v) && Math.abs(v) <= 2)) return false;
   if (s.rival!==undefined && (!validRival(s.rival) || s.rival.index!==s.hunter)) return false;

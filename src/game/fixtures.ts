@@ -190,7 +190,8 @@ export class Fixtures {
   }
 
   private skin({id,kind,sprite,width}:Furnishing) {
-    sprite.setTexture('streetlife', this.damaged.has(id) ? wrecks[kind] : kind);
+    if (!this.damaged.has(id)) return;
+    sprite.setTexture('streetlife', wrecks[kind]);
     sprite.setScale(width/sprite.width);
   }
 

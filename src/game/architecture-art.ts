@@ -38,7 +38,8 @@ export function architectureTile(world: Metro, x: number, y: number, tile: Tile,
   const at = (ox: number, oy: number) => world.tiles[y + oy]?.[x + ox] ?? Tile.Void;
   if (world.biome === 'zero' && tile === Tile.Void) {
     if (plan && at(0, -1) !== Tile.Void) return ABYSS_LEDGE_GID + ((x + 3 * y) & 7);
-    return ARCHITECTURE_GID + 240 + ((Math.imul(x >> 2, 0x7feb352d) ^ Math.imul(y >> 1, 0x22edb)) >>> 5 & 7);
+    // The ledge stays attached to the floor. The abyss now moves below it.
+    return -1;
   }
   if (plan && tile === Tile.Wall && room) {
     const mask = directions.reduce((bits, [ox, oy], index) => {
@@ -222,7 +223,7 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
   if (plan) {
     const preserveStreet = world.biome === 'slums' && slumNight(room);
     for (const mass of plan.mass) {
-      const equipment = preserveStreet ? undefined : installErebusEquipment(scene, world, room, mass);
+      const equipment = preserveStreet || mass[3] >= 3 ? undefined : installErebusEquipment(scene, world, room, mass);
       if (equipment) items.push(equipment);
       else furnishMass(mass, world.biome, cell);
     }
@@ -250,6 +251,7 @@ export function architectureDecor(scene: Phaser.Scene, world: Metro, room: Room,
   if (plan) {
     for (const [x, y, frame, width, height] of plan.traces ?? []) {
       if (solid(at(Math.round(x), Math.round(y)))) continue;
+      if (!slumNight(room) && (frame === 'station-grate' || frame === 'station-conduit')) continue;
       const trace = cell(frame, x, y, 1.17);
       trace.setDisplaySize(width, height ?? width * trace.height / trace.width).setAlpha(.82);
     }
