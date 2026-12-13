@@ -3,7 +3,9 @@ import { collapseDuration } from './last-stand';
 import { findCover, patrol, type Post } from './patrol';
 import type { Report } from './data/airwaves';
 import { finishPose, type Finish } from './finishes';
-import { enemyMaterial, MAX_SUMMONED_REMAINS } from './enemy-look';
+import { enemyMaterial, enemyScale, hovers, MAX_SUMMONED_REMAINS } from './enemy-look';
+import { poseEnemy } from './enemy-motion';
+import { drawEnemyDetails } from './enemy-details';
 import Phaser from 'phaser';
 import { drawEnemyFrame, facingOctant } from './enemy-art';
 import { biomes } from './biomes';
@@ -27,7 +29,7 @@ export interface Enemy extends Target {
   elite?: boolean;
   room: Room;
   sprite: Phaser.GameObjects.Image;
-  visual: { post?: Post; strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; facing: number; moving: boolean; deathAt?: number; finish?: Finish; guardAt?: number; muzzleAt?: number; plateAt?: number; contactAt?: number };
+  visual: { post?: Post; strikeAt: number; strike: number; phaseAt: number; stride: number; heading: number; facing: number; moving: boolean; deathAt?: number; finish?: Finish; guardAt?: number; muzzleAt?: number; plateAt?: number; contactAt?: number; impact?: number };
   state: State;
   until: number;
   phase: number;
@@ -70,7 +72,8 @@ export interface ForceCheckpoint {
 const TAU = Math.PI * 2;
 // Less than half a world pixel of radial error even on the large fields.
 const ring = Array.from({ length: 40 }, (_, i) => ({ x: Math.cos(i * TAU / 40), y: Math.sin(i * TAU / 40) }));
-const crown = ({ sprite }: Enemy) => Math.floor(sprite.y + (sprite.frame.y - sprite.displayOriginY) * sprite.scaleY);
+const crown = ({ sprite, kind }: Enemy) => Math.floor(sprite.y + (sprite.frame.y - sprite.displayOriginY) * sprite.scaleY)
+  - (kind === 'disposer' ? 5 : kind === 'breaker' ? 2 : 0);
 const zeroLineup: readonly EnemyId[] = ['zeroGuard', 'fragment', 'singularity', 'reflection', 'chronograph', 'riftmaker', 'executor', 'seraph'];
 const zeroAngles = [-.78, -.52, -.26, 0, .26, .52, .78];
 const zeroClips = ['', 'fan-', 'ring-', 'storm-'];
@@ -144,6 +147,7 @@ export class EnemyForce {
   private readonly shadows: Phaser.GameObjects.Image[];
   private shadowCount = 0;
   private readonly tell: Phaser.GameObjects.Graphics;
+  private readonly details: Phaser.GameObjects.Graphics;
   private readonly bars: Phaser.GameObjects.Graphics;
   private nextId = 0;
   private time = 0;
@@ -189,6 +193,7 @@ export class EnemyForce {
       scene.add.image(0, 0, 'effects', 'ground-shadow').setDepth(7).setAlpha(.68).setVisible(false));
     // Ground forecasts sit below actors. Active fire stays above them at depths 17–19.
     this.tell = scene.add.graphics().setDepth(9.5);
+    this.details = scene.add.graphics().setDepth(10.03);
     this.bars = scene.add.graphics().setDepth(12);
   }
 
@@ -241,7 +246,8 @@ export class EnemyForce {
     }
   }
 
-  drawPresence(player: Point, time: number, glimpse: (point: Point) => void) {
+  drawPresence(player: Point, time: number, glimpse: (point: Point) => void, rich = true) {
+    this.details.clear();
     let shadows = 0, close = false;
     for (const enemy of this.active) {
       const alive = enemy.hp > 0;
@@ -250,12 +256,16 @@ export class EnemyForce {
       if (!visible) continue;
       if (alive) {
         enemy.sprite.setAlpha(enemy.kind === 'dataClone' || this.phased(enemy, time) ? .47 : 1);
+        drawEnemyDetails(this.details, enemy, time, rich);
         if (!close && distance(player, enemy) < 70 + enemy.radius) close = true;
         this.drawStatus(enemy, time);
         const shadow = this.shadows[shadows];
         if (shadow) {
-          const rim = enemy.kind === biomes[this.metro.biome].boss ? 18 : enemy.radius + 3;
-          shadow.setPosition(Math.round(enemy.x), Math.round(enemy.y + 4)).setDisplaySize(rim * 2, rim);
+          const floating = hovers(enemy.kind);
+          const rim = (enemy.radius + 3) * (floating ? .86 : 1);
+          const foot = floating ? 6 : Math.max(6, Math.round(enemy.radius * .7));
+          shadow.setPosition(Math.round(enemy.x), Math.round(enemy.y + foot))
+            .setDisplaySize(rim * 2, rim * .77).setAlpha(floating ? .42 : .68);
           if (!shadow.visible) shadow.setVisible(true);
           shadows++;
         }
@@ -337,6 +347,7 @@ export class EnemyForce {
     const sprite = reuse ?? this.scene.add.image(point.x, point.y, '__MISSING')
       .setDepth(10).setOrigin(.5, .61).setAlpha(0).setVisible(false);
     drawEnemyFrame(sprite, kind + '-idle', 4, 0, false);
+    sprite.setScale(enemyScale(kind)).setAngle(0);
     const enemy: Enemy = {
       id: this.nextId++, kind, room, elite, gang: gangOf(kind), x: point.x, y: point.y, hp: eliteHealth(def.hp, elite), radius: def.radius,
       sprite, visual: { strikeAt: -Infinity, strike: 0, phaseAt: -Infinity, stride: 0, heading: Math.PI, facing: 4, moving: false }, state: 'idle', until: 0, phase: 0, attack: 0, angle: Math.PI,
@@ -485,6 +496,7 @@ export class EnemyForce {
       if (Math.cos(attackAngle - enemy.angle) > 0.52) applied = Math.ceil(amount * 0.23);
     }
     if (applied < amount) enemy.visual.guardAt = time;
+    enemy.visual.impact = knock ? Math.atan2(knock.y, knock.x) : undefined;
     enemy.hp = Math.max(0, enemy.hp - applied);
     enemy.flashUntil = time + 0.095;
     if (knock && push && enemy.kind !== biomes[this.metro.biome].boss) {
@@ -496,7 +508,7 @@ export class EnemyForce {
     if (enemy.hp <= 0) {
       enemy.state = 'dead';
       enemy.visual.deathAt = time;
-      enemy.sprite.clearTint();
+      enemy.sprite.clearTint().setAngle(0);
       drawEnemyFrame(enemy.sprite, enemy.kind + '-death', enemy.visual.facing, 0, false);
     }
     return applied;
@@ -1105,14 +1117,17 @@ export class EnemyForce {
         const fraction = Math.min(1, age / collapseTime(enemy, this.metro.biome));
         drawEnemyFrame(enemy.sprite, enemy.kind + '-death', enemy.visual.facing, fraction, false);
         const material = enemyMaterial(enemy.kind);
-        if (enemy.visual.finish) enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y));
+        enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y)).setAngle(0);
         if (material === 'flight') {
           const landing = this.deathPose(enemy, enemy.room, enemy.visual.facing);
-          enemy.sprite.setPosition(Math.round(Phaser.Math.Linear(enemy.x, landing.x, fraction)),
-            Math.round(Phaser.Math.Linear(enemy.y, landing.y, fraction)));
+          const fall = Math.min(1, fraction / .75);
+          const bounce = Math.sin(Math.max(0, fraction - .75) * Math.PI * 4);
+          enemy.sprite.setPosition(Math.round(Phaser.Math.Linear(enemy.x, landing.x, fall)),
+            Math.round(Phaser.Math.Linear(enemy.y - 2, landing.y, fall * fall) - 2 * bounce))
+            .setAngle(Math.cos(enemy.angle) * Math.sin(fall * Math.PI) * 24);
         }
         if (material === 'signal') enemy.sprite.setPosition(Math.round(enemy.x + Math.sin(age * 76) * (1 - fraction) * 3), Math.round(enemy.y));
-        if (enemy.visual.finish) finishPose(enemy.sprite, enemy.visual.finish, fraction, enemy.sprite.x, enemy.sprite.y);
+        if (enemy.visual.finish) finishPose(enemy.sprite, enemy.visual.finish, fraction, enemy.sprite.x, enemy.sprite.y, enemyScale(enemy.kind));
         continue;
       }
       const boss = enemy.kind === biomes[this.metro.biome].boss;
@@ -1397,15 +1412,15 @@ export class EnemyForce {
 
   private render(enemy: Enemy, time: number) {
     const { kind, state, visual } = enemy;
-    const flying = kind === 'drone' || kind === 'repair' || kind === 'ironMite';
+    const flying = hovers(kind);
     const boss = kind === biomes[this.metro.biome].boss;
     const moving = visual.moving;
     const strikeAge = time - visual.strikeAt;
     const strikeDuration = boss ? 0.46 : 0.31;
-    const hurt = enemy.flashUntil + 0.065 - time;
+    const hurt = enemy.flashUntil > 0 ? enemy.flashUntil + 0.065 - time : 0;
     const phaseAge = time - visual.phaseAt;
     let clip = moving ? 'move' : 'idle';
-    let phase = moving ? visual.stride : time * (flying ? 2.3 : .78) + enemy.id * .17;
+    let phase = moving ? visual.stride : time * (flying ? 1.65 : .78) + enemy.id * .17;
     let loop = true;
     if (boss && enemy.phase) clip = moving ? 'hot-move' : 'hot';
     if (boss && phaseAge < 0.54) {
@@ -1429,9 +1444,7 @@ export class EnemyForce {
     const delta = Phaser.Math.Angle.Wrap(heading - visual.facing * Math.PI / 4);
     if (state === 'windup' || strikeAge < strikeDuration || Math.abs(delta) > Math.PI / 8 + .045) visual.facing = facingOctant(heading);
     drawEnemyFrame(enemy.sprite, kind + '-' + clip, visual.facing, phase, loop);
-    enemy.sprite.setPosition(Math.round(enemy.x), Math.round(enemy.y) - (flying ? 2 : 0));
-    if (enemy.flashUntil - time > 0.056) enemy.sprite.setTint(0xffabac);
-    else enemy.sprite.setTint(this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff :
+    poseEnemy(enemy, time, loop, this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff :
       this.hooks.infected(enemy.id) ? 0xaaffbc : this.hooks.light?.(enemy) ?? 0xffffff);
   }
 
@@ -1455,9 +1468,10 @@ export class EnemyForce {
     const { x, y, kind, facing } = record;
     sprite ??= this.scene.add.image(x, y, '__MISSING');
     drawEnemyFrame(sprite, kind + '-death', facing, 1, false);
-    sprite.setPosition(Math.round(x), Math.round(y)).setOrigin(.5, .61).setDepth(5.5).setAlpha(1).setVisible(false);
+    sprite.setPosition(Math.round(x), Math.round(y)).setOrigin(.5, .61).setScale(enemyScale(kind)).setAngle(0)
+      .setDepth(5.5).setAlpha(1).setVisible(false);
     sprite.setTint(this.hooks.light?.(record) ?? 0xffffff);
-    if (record.finish) finishPose(sprite, record.finish, 1, sprite.x, sprite.y);
+    if (record.finish) finishPose(sprite, record.finish, 1, sprite.x, sprite.y, enemyScale(kind));
     this.remains.push({ record, sprite });
   }
 

@@ -13,6 +13,7 @@ interface Particle {
   duration: number;
   vx: number;
   vy: number;
+  gravity: number;
   size: number;
   endSize: number;
   turn: number;
@@ -32,7 +33,7 @@ export class Effects {
     // Reserve slots for hostile lasers and large warning markers.
     this.pool = Array.from({ length: 108 }, () => ({
       sprite: scene.add.image(0, 0, 'effects', 'spark').setVisible(false).setDepth(11),
-      left: 0, duration: 0, vx: 0, vy: 0, size: 1, endSize: 1, turn: 0, opacity: 1
+      left: 0, duration: 0, vx: 0, vy: 0, gravity: 0, size: 1, endSize: 1, turn: 0, opacity: 1
     }));
   }
 
@@ -50,7 +51,7 @@ export class Effects {
       particle.left = particle.duration = duration;
       particle.size = size;
       particle.endSize = endSize;
-      particle.turn = particle.vx = particle.vy = 0;
+      particle.turn = particle.vx = particle.vy = particle.gravity = 0;
       particle.opacity = 1;
       particle.sprite.setTexture(atlas, frame).setPosition(Math.round(point.x), Math.round(point.y)).setTint(color)
         .setAlpha(1).setBlendMode(Phaser.BlendModes.NORMAL).setRotation(0).setScale(size).setDepth(priority ? 16 : 11).setVisible(true);
@@ -134,7 +135,7 @@ export class Effects {
       this.add(point, 'spit', color, .18, .48, .82, false, 'living-effects')?.sprite.setRotation(direction ?? 0);
     } else if (material === 'signal') {
       this.add(point, 'split', color, .20, .52, .94, false, 'living-effects')?.sprite.setRotation(direction ?? 0);
-    } else {
+    } else if (this.flashes) {
       this.add(point, 'flash-cross', color, .09, material === 'flight' ? .48 : .67, .30);
     }
     const accent = style === 'orbit' || style === 'disk' ? 'halo' : style === 'zigzag' || style === 'pulse' ? 'split' :
@@ -231,29 +232,54 @@ export class Effects {
     }
   }
 
-  wreck(point: Point, angle: number, color: number, heavy: boolean, material: EnemyMaterial = 'metal') {
+  wreck(point: Point, angle: number, color: number, heavy: boolean, material: EnemyMaterial, spores: boolean) {
     if (material === 'metal' || material === 'flight') {
       if (this.flashes) this.add(point, 'flash-plasma', color, .20, heavy ? 1.0 : .65, heavy ? 1.9 : 1.05);
-      this.burst(point, material === 'metal' ? 0xffda92 : 0xc3e7ff, heavy ? 17 : 9, heavy ? 128 : 96, material === 'flight' ? angle : undefined);
+      this.burst(point, material === 'metal' ? 0xffda92 : 0xc3e7ff, heavy ? 12 : 6, heavy ? 128 : 96, material === 'flight' ? angle : undefined);
       for (let i = 0; i < Math.floor((heavy ? 7 : 4) * this.strength); i++) {
         const fling = angle + i * 2.4;
-        const metal = this.add(point, 'fragment', color, .46, 1, .52);
+        const metal = this.add(point, 'fragment', i % 2 ? color : 0xc2d0df, .46, 1.25, .6);
         if (!metal) break;
         metal.vx = Math.cos(fling) * 57;
-        metal.vy = Math.sin(fling) * 57;
+        metal.vy = Math.sin(fling) * 18 - 54;
+        metal.gravity = 254;
         metal.turn = 8 * (i % 2 ? 1 : -1);
-        metal.sprite.setDepth(8);
+        metal.sprite.setDepth(11);
       }
     } else if (material === 'organic') {
       this.atmosphere(point, 'motes', color, angle + Math.PI);
       this.add(point, 'spit', color, .30, .65, heavy ? 1.62 : .95, false, 'living-effects')?.sprite.setRotation(angle);
-      this.burst(point, color, heavy ? 10 : 4, 57, angle);
+      if (spores) {
+        // Little clusters lift away from the collapsing mutant.
+        const count = Math.ceil((heavy ? 12 : 7) * this.strength);
+        for (let i=0; i<count; i++) {
+          const dx = Math.cos(i * 2.4) * (heavy ? 17 : 8);
+          const fleck = this.add({ x: point.x + dx, y: point.y - i%4*3 }, 'spark',
+            i%2 ? color : 0xd5ff85, .55 + i%3*.13, .85, .24);
+          if (!fleck) break;
+          fleck.vx = dx * 1.35;
+          fleck.vy = -18 - i%4*7;
+          fleck.gravity = -14;
+        }
+      } else this.burst(point, color, heavy ? 10 : 4, 57, angle);
     } else {
       this.atmosphere(point, 'pulse', color, angle);
-      const flash = this.add(point, 'split', color, .29, heavy ? 1.1 : .5, heavy ? 1.2 : .8, false, 'living-effects');
+      const flash = this.flashes && this.add(point, 'split', color, .29, heavy ? 1.1 : .5, heavy ? 1.2 : .8, false, 'living-effects');
       if (flash) {
         flash.turn = -6;
         flash.opacity = .71;
+      }
+      const count = Math.ceil((heavy ? 12 : 7) * this.strength);
+      for (let i=0; i<count; i++) {
+        const side = i%2 ? -1 : 1;
+        const x = point.x + side * (i%3)*3;
+        const y = point.y + 3 - ((i*5)%count) * (heavy ? 4 : 3);
+        const slice = this.beam({ x, y }, { x: x + side*(4+i%4*2), y },
+          i%3 ? color : 0xb9edff, .28 + i%4*.08, i%3 === 0 ? 2 : 1);
+        if (!slice) break;
+        slice.vx = side * (18 + i%4*12);
+        slice.vy = -i%3*5;
+        slice.opacity = .8;
       }
     }
     if (heavy) {
@@ -283,7 +309,8 @@ export class Effects {
       const fraction = particle.left / particle.duration;
       sprite.setAlpha(fraction * 0.96 * particle.opacity);
       sprite.x += particle.vx * dt;
-      sprite.y += particle.vy * dt;
+      sprite.y += (particle.vy + .5 * particle.gravity * dt) * dt;
+      particle.vy += particle.gravity * dt;
       sprite.rotation += particle.turn * dt;
       if (particle.size >= 0) sprite.setScale(particle.endSize + (particle.size - particle.endSize) * fraction);
     }

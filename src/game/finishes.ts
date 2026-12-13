@@ -42,7 +42,7 @@ export function collapse(fx: Effects, point: Point, cause: Finish) {
 }
 
 // Applied over each enemy's own collapse frames. The last pose is also used on load.
-export function finishPose(sprite: Phaser.GameObjects.Image, cause: Finish, fraction: number, x: number, y: number) {
+export function finishPose(sprite: Phaser.GameObjects.Image, cause: Finish, fraction: number, x: number, y: number, scale = 1) {
   const motion = Math.sin(fraction * Math.PI);
   const step = Math.floor(fraction * 12);
   sprite.setTint(stains[cause]);
@@ -56,11 +56,11 @@ export function finishPose(sprite: Phaser.GameObjects.Image, cause: Finish, frac
       else sprite.setTint(0x754f45, 0x552f42, 0xbd6746, 0xff954d);
       break;
     case 'acid':
-      sprite.setScale(1 + fraction * .16, 1 - fraction * .46);
+      sprite.setScale(scale * (1 + fraction * .16), scale * (1 - fraction * .46));
       sprite.y += Math.round(fraction * 2);
       break;
     case 'gravity':
-      sprite.setScale(1 - .45 * motion - fraction * .16, 1 + .35 * motion - fraction * .16);
+      sprite.setScale(scale * (1 - .45 * motion - fraction * .16), scale * (1 + .35 * motion - fraction * .16));
       sprite.setPosition(Math.round(x + motion * Math.cos(step) * 3), Math.round(y - motion * 5));
       break;
     case 'wire':

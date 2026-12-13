@@ -1824,7 +1824,9 @@ export class Run extends Phaser.Scene implements RunView {
         if (material !== 'signal') this.traces.stamp({x:enemy.x+4,y:enemy.y+5,angle:enemy.angle*.32,
           kind:material === 'organic' ? 'blood' : 'oil'},this.fx.light || this.options.controls.touch);
       }
-      this.fx.wreck(enemy, enemy.angle, enemies[enemy.kind].tint, heavy, material);
+      if (this.inCombatView(enemy, enemy.radius)) {
+        this.fx.wreck(enemy, enemy.angle, enemies[enemy.kind].tint, heavy, material, Object.hasOwn(rotEnemies, enemy.kind));
+      }
       if (audible) audio.at(enemy.kind === 'zeroCore' ? 'zero-break' : enemy.kind === 'chorus' ? 'chorus-break' : enemy.kind === 'matriarch' ? 'matriarch-break' : enemy.kind === 'architect' ? 'architect-break' : boss ? 'warden-break' : material === 'organic' ? 'organic-collapse' : material === 'signal' ? 'signal-collapse' :
         material === 'flight' ? 'drone-fall' : 'destroy', enemy, enemy.kind === 'brute' ? .79 : 1);
       if (heavy) this.shake(100, boss ? 0.006 : 0.0035);
@@ -2632,7 +2634,8 @@ export class Run extends Phaser.Scene implements RunView {
         if (!this.dive) this.options.view.lidaCall();
       }
     }
-    this.force.drawPresence(this.player, this.elapsed, point => this.scenery.glimpse(this.player, point));
+    this.force.drawPresence(this.player, this.elapsed, point => this.scenery.glimpse(this.player, point),
+      this.fx.flashes && this.fx.strength > .4);
     const anomalies = this.anomalies;
     anomalies?.update(this.player, this.force.active, this.elapsed, dt, this.force.boss?.phase ?? -1, this.fx.light);
     if (!this.ended) this.projectiles.update(this.metro, this.player, this.force.active, dt, anomalies?.projectileWarp);
