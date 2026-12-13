@@ -1,6 +1,19 @@
 import { center, MAP_W, MAP_H, solid, TILE } from './world';
 import type { Metro, Point } from './world';
 
+export const destinations = ['evac', 'exit', 'service', 'med', 'relay', 'merchant', 'clinic', 'event'] as const;
+export interface MapTarget { kind: typeof destinations[number]; roomId: number }
+export interface MapSite extends MapTarget, Point {
+  label: string;
+  spent?: boolean;
+  offline?: boolean;
+  canHeal?: boolean;
+}
+
+export function sameTarget(a?: MapTarget, b?: MapTarget) {
+  return a?.kind === b?.kind && a?.roomId === b?.roomId;
+}
+
 // The map is paused while panning. Reuse its return paths as the player walks
 // until exploration or a change to the floor opens a different route.
 export class SurveyRoute {

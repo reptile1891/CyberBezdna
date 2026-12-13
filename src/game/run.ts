@@ -64,6 +64,7 @@ import { center, generateMetro, shiftSites, inRoom, randomFrom, solid, TILE, Til
 import type { Metro, Point, Room } from './world';
 import type { Hud, RunView, View } from '../ui/view';
 import type { RunCheckpoint, RunOutcome } from './checkpoint';
+import { sameTarget, type MapSite, type MapTarget } from './survey-route';
 import { WeaponEffects } from './weapon-effects';
 import { Security } from './security';
 import { copyFacilities, makeStock, planFacilities, prepareFacilityRoom, restockPrice, retainsRoute } from './facilities';
@@ -121,7 +122,7 @@ function bossMove(boss: Enemy) {
 export class Run extends Phaser.Scene implements RunView {
   expeditionId = '';
   mapPin?: number;
-  routeGate?: 'entry' | 'boss';
+  private destination?: MapTarget;
   expedition!: ExpeditionProgress;
   private get dive() { return this.expedition.plan.mode === 'dive'; }
   private get condition() { return this.expedition.plan.condition; }
@@ -131,7 +132,6 @@ export class Run extends Phaser.Scene implements RunView {
   get seed() { return this.options.seed; }
   metro!: Metro;
   player!: Point;
-  serviceRooms: number[] = [];
   private readonly spentMedStations = new Set<number>();
   facilities: Facility[] = [];
   paused = false;
@@ -238,7 +238,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.options = options;
     this.range = undefined;
     this.mapPin = options.checkpoint?.mapPin;
-    this.routeGate = options.checkpoint?.routeGate;
+    this.destination = options.checkpoint?.routeSite;
     this.expeditionId = options.checkpoint?.id ?? options.carry?.id ?? crypto.randomUUID?.() ??
       (Date.now().toString(36) + '-' + options.seed.toString(36) + '-' + Math.random().toString(36).slice(2));
     this.telemetry = structuredClone(options.checkpoint?.telemetry ?? options.carry?.telemetry ?? telemetry());
@@ -246,6 +246,8 @@ export class Run extends Phaser.Scene implements RunView {
     if (options.carry) this.expedition.relays = 0;
     this.past = this.dive ? remembered([]) : options.view.stats.city ?? remembered(options.view.stats.history);
     this.metro = options.trial ? rangeMap() : generateMetro(options.seed, options.checkpoint?.biome ?? options.biome ?? this.expedition.plan.biome, this.expedition.plan.line, this.expedition.plan.extended);
+    const oldGate = options.checkpoint?.routeGate;
+    if (oldGate && !this.destination) this.destination = { kind: oldGate === 'entry' ? 'evac' : 'exit', roomId: this.metro[oldGate].id };
     if (!this.dive) {
       this.telemetry.city ??= structuredClone(this.past);
       this.telemetry.city.districts[this.metro.biome] ??= {};
@@ -329,7 +331,6 @@ export class Run extends Phaser.Scene implements RunView {
     this.nearby = undefined;
     this.loot = [];
     this.markers.clear();
-    this.serviceRooms = [];
     this.spentMedStations.clear();
     this.farewell = undefined;
     this.bossDown = false;
@@ -829,7 +830,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.sampleExpedition();
     return {
       format: 1, balance: 1, expedition: { ...this.expedition, signals: this.expedition.signals?.slice(), bosses: [...this.expedition.bosses], shots: { ...this.expedition.shots } }, id: this.expeditionId, seed: this.options.seed, biome: this.metro.biome, station: this.station, architecture: this.architecture, player: { ...this.player },
-      roomId: this.room.id, mapPin: this.mapPin, routeGate: this.routeGate, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
+      roomId: this.room.id, mapPin: this.mapPin, routeSite: this.mapTarget, hp: this.hp, maxHp: this.maxHp, pouch: { ...this.pouch },
       facilities: copyFacilities(this.facilities), events: copyEvents(this.eventSites), elapsed: this.elapsed, credits: this.credits, cores: this.cores,
       kills: this.kills, aim: this.aim, abilityAt: this.abilityAt, abilityDuration: this.abilityDuration,
       dashAt: this.dashAt, dashDuration: this.dashDuration, dashEnd: this.dashEnd,
@@ -960,7 +961,6 @@ export class Run extends Phaser.Scene implements RunView {
     this.addLoot('exit', center({ x: this.metro.boss.x, y: this.metro.boss.y + 4 }), this.metro.boss);
     if (this.security) {
       const fieldRoom = combatRooms[Math.floor(combatRooms.length * 0.55)];
-      this.serviceRooms = [this.metro.entry.id, fieldRoom.id];
       for (const room of [this.metro.entry, fieldRoom]) {
         this.addLoot('service', roomLoot(room, 'service', 3, 3), room);
       }
@@ -1298,7 +1298,7 @@ export class Run extends Phaser.Scene implements RunView {
       }
       return;
     } else if (loot.kind === 'service') {
-      if (this.condition === 'blackout' && loot.room !== this.metro.entry && this.elapsed % 20 < 10) {
+      if (this.serviceOffline(loot.room)) {
         this.options.view.notice('Полевой сервис обесточен · питание через ' + Math.ceil(10 - this.elapsed % 20) + ' с');
         return;
       }
@@ -1366,6 +1366,7 @@ export class Run extends Phaser.Scene implements RunView {
     } else if (loot.kind === 'med' && this.hp < this.maxHp) {
       this.heal(this.fieldHealing);
       startOpening(loot, this.elapsed);
+      this.options.view.updateMap();
       this.fx.ring(this.player, 0x46ff91, 24);
       audio.play('pickup', 1.08);
     } else if (loot.kind === 'tech') {
@@ -1515,6 +1516,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.hp = Math.min(this.maxHp, this.hp + this.combat.healing(amount));
   }
 
+  private serviceOffline(room: Room) {
+    return this.condition === 'blackout' && room !== this.metro.entry && this.elapsed % 20 < 10;
+  }
+
   private serviceStatus(roomId: number) {
     return { spent: this.spentMedStations.has(roomId), credits: this.credits, hp: this.hp, maxHp: this.maxHp, healAmount: this.combat.healing(supplies.heal.amount), threat: Math.floor(this.security?.score ?? 0) };
   }
@@ -1526,6 +1531,8 @@ export class Run extends Phaser.Scene implements RunView {
     if (service === 'heal') {
       if (this.hp >= this.maxHp || this.spentMedStations.has(roomId)) return;
       this.spentMedStations.add(roomId);
+      if (this.destination?.kind === 'service' && this.destination.roomId === roomId) this.destination = undefined;
+      this.options.view.updateMap();
       const before = this.hp;
       this.heal(amount);
       receipt = 'Восстановлено ' + (this.hp - before) + ' HP. Потрачено ' + cost + ' кр.';
@@ -2099,16 +2106,43 @@ export class Run extends Phaser.Scene implements RunView {
   get implants() { return this.combat.augments; }
   get cyber() { return this.combat.profile; }
   implantPreview(id?: ImplantId, calibrate = false) { return this.combat.preview(id, calibrate); }
-  setGateRoute(gate?: 'entry' | 'boss') {
-    if (gate && !this.metro[gate].discovered) return;
-    this.routeGate = gate;
+  get mapSites(): MapSite[] {
+    const sites: MapSite[] = [];
+    for (const { kind, room, x, y, used } of this.loot) {
+      const sector = kind === 'evac' ? this.metro.entry : kind === 'exit' ? this.metro.boss : room;
+      if (used || !sector?.discovered) continue;
+      const base = { roomId: sector.id, x, y };
+      if (kind === 'service') {
+        const { spent, healAmount, credits } = this.serviceStatus(sector.id);
+        const offline = this.serviceOffline(sector);
+        const cost = supplies.heal.cost;
+        const detail = spent ? 'кассета израсходована' : '+' + healAmount + ' HP · ' + cost + ' кр.';
+        sites.push({ ...base, kind, spent, offline, canHeal: !spent && !offline && sector.cleared && credits >= cost,
+          label: 'Сервис · ' + detail + (offline ? ' · нет питания' : !sector.cleared ? ' · под охраной' : '') });
+      } else if (kind === 'med' && sector.cleared) {
+        sites.push({ ...base, kind, canHeal: true, label: 'Аптечка · +' + this.combat.healing(this.fieldHealing) + ' HP' });
+      } else if (kind === 'event' && this.eventIn(sector.id)?.phase === 'ready') {
+        sites.push({ ...base, kind, label: 'Событие' });
+      } else if (kind === 'evac' || kind === 'exit' || kind === 'merchant' || kind === 'clinic' || kind === 'relay') {
+        const label = { evac: 'Эвакуация', exit: 'Спуск', merchant: 'Торговец', clinic: 'Клиника', relay: 'Реле' }[kind];
+        sites.push({ ...base, kind, label });
+      }
+    }
+    return sites;
+  }
+
+  get mapTarget() {
+    return this.destination && this.mapSites.some(site => sameTarget(site, this.destination)) ? this.destination : undefined;
+  }
+
+  setMapTarget(target?: MapTarget) {
+    if (target && !this.mapSites.some(site => sameTarget(site, target))) return;
+    this.destination = target && { kind: target.kind, roomId: target.roomId };
     this.options.view.saveActive();
   }
 
-  gatePath(): Point[] {
-    if (!this.routeGate || !this.metro[this.routeGate].discovered) return [];
-    const gate = this.loot.find(item => item.kind === (this.routeGate === 'entry' ? 'evac' : 'exit'));
-    return gate ? this.scenery.routeTo(this.player, gate) : [];
+  mapPath(site: MapSite): Point[] {
+    return this.scenery.routeTo(this.player, site);
   }
 
   pinRoom(id?: number) {
@@ -2592,7 +2626,8 @@ export class Run extends Phaser.Scene implements RunView {
       this.drawTrains();
     }
     this.fx.update(dt);
-    if (this.scenery.update(this.player)) this.options.view.updateMap();
+    if (this.scenery.update(this.player) || this.condition === 'blackout' &&
+      Math.floor(this.elapsed / 10) !== Math.floor((this.elapsed - dt) / 10)) this.options.view.updateMap();
 
     if (this.room.kind !== 'entry' && this.room.kind !== 'secret' && !this.room.cleared && !this.force.alive &&
         !this.security?.warningIn(this.room.id)) {

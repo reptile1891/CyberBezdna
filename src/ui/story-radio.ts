@@ -118,10 +118,23 @@ export class StoryRadio {
     avatar.append(picture);
   }
 
-  tick(dt: number) {
+  tick(dt: number, learning = false) {
     if (!this.queue.length && this.ribbon.hidden) return;
+    // Keep normal messages in order while the entry guide owns the HUD.
+    // Urgent alerts and boss calls play immediately and still expire.
+    if (learning && (this.resumable || this.incidental)) {
+      if (this.resumable) this.queue.unshift(this.resumable);
+      this.resumable = undefined;
+      this.incidental = false;
+      this.ribbon.hidden = true;
+      this.remaining = 0;
+    }
     this.remaining -= dt;
     if (this.remaining > 0) return;
+    if (learning) {
+      this.ribbon.hidden = true;
+      return;
+    }
     const line = this.queue.shift();
     if (line) this.play(line, true);
     else this.clear();

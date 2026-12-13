@@ -62,15 +62,12 @@ import { preferenceMarkup, preferenceTabs } from './preferences';
 import type { PreferenceTab } from './preferences';
 import { actionLabels, bounded, defaultKeys, defaultTouch, inputActions, isBindable, keyName, touchRanges } from '../game/input-settings';
 import type { InputAction } from '../game/input-settings';
-import { drawMap, linkMap, mapExits } from './map';
+import { drawMap, linkMap, mapExits, type MapRun } from './map';
 import { text } from './ru';
-import type { Metro, Point } from '../game/world';
 import type { DeathSignal, RunCheckpoint, RunOutcome, RunRecord } from '../game/checkpoint';
-import type { Facility } from '../game/facilities';
 import { clinicMarkup, merchantMarkup } from './facilities';
 import { eventOptions } from './event-options';
 import type { ClinicStatus, MerchantStatus } from './facilities';
-import type { ExpeditionEvent } from '../game/expedition-events';
 import type { EventCost, EventDefinition } from '../game/data/events';
 import { records } from '../game/data/records';
 import { shiftRecords, isShiftKey } from '../game/data/second-shift';
@@ -96,7 +93,7 @@ export interface FieldChoice {
 
 export type Panel = 'cassette' | 'wardrobe' | 'create-profile' | 'load-profile' | 'name-profile' | 'exit' | 'offline' | 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'album' | 'trophies' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
-export interface RunView {
+export interface RunView extends MapRun {
   readonly trial?: Trial;
   readonly results?: Results;
   readonly textures: Phaser.Textures.TextureManager;
@@ -108,17 +105,7 @@ export interface RunView {
   expedition: ExpeditionProgress;
   seed: number;
   checkpoint: () => RunCheckpoint | null;
-  metro: Metro;
-  player: Point;
-  routeGate?: 'entry' | 'boss';
-  setGateRoute: (gate?: 'entry' | 'boss') => void;
-  gatePath: () => Point[];
-  mapPin?: number;
-  pinRoom: (id?: number) => void;
   selectedSlot: number;
-  serviceRooms: readonly number[];
-  facilities: readonly Facility[];
-  eventSites: readonly ExpeditionEvent[];
   paused: boolean;
   setPaused: (paused: boolean) => void;
   implants: ReadonlySet<ImplantId>;
@@ -1179,7 +1166,7 @@ export class View {
     this.transmit([name, text]);
     return true;
   }
-  tickRadio(dt: number) { this.radio.tick(dt); }
+  tickRadio(dt: number) { this.radio.tick(dt, !this.fields.guide.hidden); }
 
   private freshScene(id: StoryId) {
     const { discovered, read, scenes } = this.stats.story;
@@ -1556,7 +1543,7 @@ export class View {
   }
 
   updateMap() {
-    if (this.run) drawMap(this.mini, this.run.metro, this.run.player, false, this.run.serviceRooms, this.run.facilities, this.run.eventSites, this.run.mapPin, undefined, this.run.gatePath());
+    if (this.run) drawMap(this.mini, this.run);
   }
 
   update(hud: Hud) {
@@ -2095,7 +2082,9 @@ export class View {
         <article><h3>Оружие и способности</h3><p>Пустой магазин перезаряжается сам. Между боями можно перезарядить неполный.
         Рывок позволяет избежать большинства попаданий. ЭМИ поражает цели поблизости.</p></article>
         <article><h3>Карта и ресурсы</h3><p>■ Зачищено · □ Угроза · ◇ Реле · ↧ Эвакуация · ↥ Босс и шлюз.
-        Т Сервис · △ Торговец · + Клиника · ○ Событие. Кредиты тратятся в экспедиции. Ядра сохраняются при живом возвращении.</p></article>
+        Т+ Сервис с кассетой · Т− Кассета потрачена · ✚ Аптечка · △ Торговец · + Клиника · ○ Событие.
+        Кредиты тратятся в экспедиции. Ядра сохраняются при живом возвращении.
+        «К лечению» ищет ближайшую доступную помощь по разведанным проходам с учётом кредитов и питания.</p></article>
         <article><h3>Реле и сервис</h3><p>Реле выдаёт ядро и открывает часть доступа к выходу.
         Сервис за кредиты лечит и снижает угрозу. Его меню можно открыть бесплатно.</p></article>
         ${entries}</div><div class="dialog-actions">${close}</div>`);
@@ -2123,8 +2112,17 @@ export class View {
       const biome = biomes[run.metro.biome];
       const discovered = run.metro.rooms.filter(room => room.discovered);
       const contract = this.contractProgress(run);
-      this.open(panel, `<div class="map-info"><div class="dialog-kicker">ГЛУБИНА ${biome.depth}</div><h2>${biome.name}</h2>
+      this.open(panel, `<div class="map-info"><div class="map-heading"><span>ГЛУБИНА ${biome.depth}</span><span>${discovered.length} СЕКТ. · ${run.credits} КР.</span></div><h2>${biome.name}</h2>
         <div class="map-objective">${this.lastHUD?.objective ?? ''}${contract ? ' · ' + contract.title + ' · ' + (contract.ready ? 'Готов к сдаче' : contract.text) : ''}</div>
+        <section class="map-route" aria-label="Навигация">
+          <div class="map-tools">
+            <button type="button" class="btn quiet" data-route-heal>✚ К лечению</button>
+            <button type="button" class="btn quiet" data-route-gate="evac">К эвакуации</button>
+            ${run.metro.boss.discovered ? '<button type="button" class="btn quiet" data-route-gate="exit">К спуску</button>' : ''}
+          </div>
+          <select data-route-site aria-label="Цель маршрута"></select>
+          <small data-route-status role="status"></small>
+        </section>
         ${errandStatus(this.stats,run.expedition,run.metro.biome)}
         <p class="map-exits">${mapExits(run.metro, run.player)}</p>
         ${run.metro.rooms.filter(r=>r.beacon).map(r=>`<p class="map-exits">Маяк «!» · ${r.beacon} · сектор ${r.id}</p>`).join('')}
@@ -2133,18 +2131,17 @@ export class View {
         <div class="map-tools" aria-label="Управление картой">
           <button type="button" class="btn quiet" data-map-pin aria-pressed="false">Поставить отметку</button>
           <button type="button" class="btn quiet" data-map-clear>Убрать отметку</button>
-          <button type="button" class="btn quiet" data-route-gate="entry">К эвакуации</button>
-          ${run.metro.boss.discovered ? '<button type="button" class="btn quiet" data-route-gate="boss">К спуску</button>' : ''}
-        </div><small data-route-status role="status"></small><small data-map-status role="status"></small>
+        </div><small data-map-status role="status"></small>
         <div class="map-legend"><span>■ Зачищено</span><span>□ Угроза</span><span>◇ Реле</span>
           <span>▶ Выход из текущего сектора</span><span>┄ Проход в туман</span><span>↥ Босс и шлюз</span><span>↧ Вход и эвакуация</span>
-          <span>Т Сервис</span><span>△ Торговец</span><span>+ Клиника</span><span>○ Событие</span><span>▽ Отметка</span>
+          <span class="legend-med">✚ Аптечка</span><span class="legend-service">Т+ Кассета</span><span>Т− Потрачена</span>
+          <span>Т× Нет питания</span><span class="legend-merchant">△ Торговец</span><span class="legend-clinic">+ Клиника</span><span class="event-legend">○ Событие</span><span>▽ Отметка</span>
           ${run.expedition.plan.extended ? '<span>◉ Узел связи</span>' : ''}</div>
         <details class="map-directory"><summary>Названия секторов</summary><ul>${discovered.map(room =>
           `<li><button type="button" class="btn quiet" data-room-pin="${room.id}"><b>${room.id.toString().padStart(2, '0')}</b> ${room.name}</button></li>`).join('')}</ul></details>
         <small class="seed">SEED ${run.seed}</small></div>
         <div class="map-area">
-        <canvas tabindex="0" width="768" height="470" class="full-map" aria-label="Карта открытых секторов. Стрелки перемещают карту."></canvas>
+        <canvas tabindex="0" width="1536" height="940" class="full-map" aria-label="Карта открытых секторов. Выберите сектор для маршрута. Стрелки перемещают карту."></canvas>
           <div class="map-tools">
           <button type="button" class="btn quiet" data-map-zoom="out" aria-label="Уменьшить карту">−</button>
           <button type="button" class="btn quiet" data-map-zoom="in" aria-label="Увеличить карту">+</button>

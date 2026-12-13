@@ -1,5 +1,6 @@
 import { inRoom, SECTOR_H, SECTOR_W, TILE } from '../game/world';
 import type { Metro, Point, Room } from '../game/world';
+import { sameTarget, type MapSite, type MapTarget } from '../game/survey-route';
 import type { Facility } from '../game/facilities';
 import type { ExpeditionEvent } from '../game/expedition-events';
 
@@ -29,16 +30,26 @@ interface CameraMap { zoom: number; x: number; y: number }
 const viewDefault = (): CameraMap => ({ zoom: 1, x: 0, y: 0 });
 
 function layout(canvas: HTMLCanvasElement) {
-  const { width, height } = canvas;
-  const cell = Math.min(width, height) / 4.65;
-  const ox = (width - cell * 3) / 2, oy = (height - cell * 3) / 2;
-  return { cell, position: (x: number, y: number) => [ox + x * cell, oy + y * cell] as const };
+  const large = canvas.classList.contains('full-map');
+  const scale = large ? 2 : 1;
+  const width = canvas.width / scale, height = canvas.height / scale;
+  const cell = height / (large ? 4.12 : 4.65);
+  const step = large ? width / 4.17 : cell;
+  const ox = (width - step * 3) / 2, oy = (height - cell * 3) / 2;
+  const box = (room: Room) => large ? { w: 148, h: 78 } : { w: cell * room.width / 38, h: cell * room.height / 26 };
+  return { width, height, scale, cell, step, large, box, position: (x: number, y: number) => [ox + x * step, oy + y * cell] as const };
 }
 
-function worldPosition(metro: Metro, point: Point, position: ReturnType<typeof layout>['position']) {
+function worldPosition(metro: Metro, point: Point, position: ReturnType<typeof layout>['position'], large = true) {
   const start = metro.entry;
-  return position(start.gx + (point.x / TILE - start.x - .5) / SECTOR_W,
-    start.gy + (point.y / TILE - start.y - .5) / SECTOR_H);
+  const gx = start.gx + (point.x / TILE - start.x - .5) / SECTOR_W;
+  const gy = start.gy + (point.y / TILE - start.y - .5) / SECTOR_H;
+  if (!large) return position(gx, gy);
+  // Compress the walkable portion of each row above its caption, keeping links continuous.
+  const row = Math.round(gy);
+  const offset = gy - row;
+  const dy = offset * .32 + Math.sign(offset) * Math.max(0, Math.abs(offset) - .35) * (.34 / .15);
+  return position(gx, row + dy - .065);
 }
 
 function marker(ctx: CanvasRenderingContext2D, shape: string, x: number, y: number, size: number, color: string) {
@@ -62,12 +73,17 @@ function marker(ctx: CanvasRenderingContext2D, shape: string, x: number, y: numb
   } else ctx.rect(x - size, y - size, size * 2, size * 2);
   ctx.fill();
   ctx.stroke();
-  if (size > 5 && shape !== 'pin') {
+  if (shape === 'med' || size <= 5 && (shape === 'service' || shape === 'spent' || shape === 'offline')) {
+    ctx.fillStyle = color;
+    const m = size * .72, t = size * .23;
+    ctx.fillRect(x - m, y - t, 2 * m, 2 * t);
+    if (shape === 'med' || shape === 'service') ctx.fillRect(x - t, y - m, 2 * t, 2 * m);
+  } else if (size > 5 && shape !== 'pin') {
     ctx.fillStyle = color;
     ctx.font = 'bold ' + Math.round(size * 1.5) + 'px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(({ relay: 'Р', event: '!', landmark:'Ш', service: 'Т', clinic: '+', exit: '↥', entry: '↧' })[shape] ?? '', x, y);
+    ctx.fillText(({ relay: 'Р', event: '!', landmark:'Ш', service: 'Т+', spent: 'Т−', offline: 'Т×', clinic: '+', exit: '↥', entry: '↧' })[shape] ?? '', x, y, size * 1.8);
     ctx.textBaseline = 'alphabetic';
   }
 }
@@ -91,88 +107,148 @@ export function mapExits(metro: Metro, player: Point) {
   return exits.length ? 'Выходы из сектора · ' + exits.join(' / ') : '';
 }
 
-export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, large = false,
-  serviceRooms: readonly number[] = [], facilities: readonly Facility[] = [], events: readonly ExpeditionEvent[] = [], pin?: number, view = viewDefault(), path: readonly Point[] = []) {
+export interface MapRun {
+  metro: Metro;
+  player: Point;
+  facilities: readonly Facility[];
+  eventSites: readonly ExpeditionEvent[];
+  readonly mapSites: MapSite[];
+  readonly mapTarget?: MapTarget;
+  setMapTarget: (target?: MapTarget) => void;
+  mapPath: (site: MapSite) => Point[];
+  mapPin?: number;
+  pinRoom: (id?: number) => void;
+}
+
+function grid(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const bg = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, width * .62);
+  bg.addColorStop(0, '#102636');
+  bg.addColorStop(1, '#060e1a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = '#40657b36';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0.5; x < width; x += 22) { ctx.moveTo(x, 0); ctx.lineTo(x, height); }
+  for (let y = 0.5; y < height; y += 22) { ctx.moveTo(0, y); ctx.lineTo(width, y); }
+  ctx.stroke();
+  ctx.fillStyle = '#75bbd44a';
+  for (let x = 44; x < width; x += 88) for (let y = 44; y < height; y += 88) {
+    ctx.fillRect(x - 3, y, 7, 1);
+    ctx.fillRect(x, y - 3, 1, 7);
+  }
+  ctx.fillStyle = '#46ccdf';
+  for (const x of [0, width]) for (const y of [0, height]) {
+    ctx.fillRect(x, y, x ? -17 : 17, y ? -2 : 2);
+    ctx.fillRect(x, y, x ? -2 : 2, y ? -17 : 17);
+  }
+}
+
+function sector(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string, active: boolean) {
+  const l = x - w / 2, r = x + w / 2, t = y - h / 2, b = y + h / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(l + 10, t); ctx.lineTo(r, t); ctx.lineTo(r, b - 10);
+  ctx.lineTo(r - 10, b); ctx.lineTo(l, b); ctx.lineTo(l, t + 10);
+  ctx.closePath();
+  ctx.fillStyle = '#081320';
+  ctx.fill();
+  const fill = ctx.createLinearGradient(0, t, 0, b);
+  fill.addColorStop(0, color + (active ? '52' : '2b'));
+  fill.addColorStop(1, color + '0a');
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (active) { ctx.shadowBlur = 17; ctx.shadowColor = '#46ecff'; }
+  ctx.lineWidth = active ? 2.5 : 1.4;
+  ctx.strokeStyle = active ? '#d2fcff' : color;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fillRect(l + 11, t - 1, 27, 3);
+  ctx.restore();
+}
+
+export function drawMap(canvas: HTMLCanvasElement, run: MapRun, view = viewDefault(), sites = run.mapSites) {
+  const { metro, player, facilities, eventSites: events, mapPin: pin, mapTarget } = run;
+  const target = sites.find(site => sameTarget(site, mapTarget));
+  const path = target ? run.mapPath(target) : [];
   const ctx = canvas.getContext('2d')!;
-  const width = canvas.width;
-  const height = canvas.height;
-  const { cell, position } = layout(canvas);
+  const { width, height, scale, large, cell, position, box } = layout(canvas);
   const rooms = metro.rooms.filter(room => room.discovered);
-  const mapPoint = (p: Point) => worldPosition(metro, p, position);
+  const mapPoint = (p: Point) => worldPosition(metro, p, position, large);
   const current = currentRoom(metro, player);
   const exits = current ? visibleExits(metro, current) : [];
-  ctx.clearRect(0, 0, width, height);
   ctx.save();
+  ctx.scale(scale, scale);
+  ctx.clearRect(0, 0, width, height);
+  if (large) grid(ctx, width, height);
   ctx.translate(width * (1 - view.zoom) / 2 + view.x, height * (1 - view.zoom) / 2 + view.y);
   ctx.scale(view.zoom, view.zoom);
-  ctx.lineWidth = large ? 2 : 1;
   for (const room of rooms) {
     for (const nextId of room.neighbors) {
       const next = metro.rooms.find(candidate => candidate.id === nextId)!;
       if (next.discovered ? next.id < room.id : next.kind === 'secret') continue;
-      const reach = next.discovered ? 1 : 0.52;
+      const reach = next.discovered ? 1 : .53;
       const highlighted = room === current || next === current;
-      ctx.strokeStyle = highlighted ? '#83e7f2' : next.discovered ? '#3d5267' : '#8195aa';
-      ctx.lineWidth = highlighted ? (large ? 3 : 1.5) : (large ? 2 : 1);
-      ctx.setLineDash(next.discovered ? [] : large ? [5, 4] : [2, 1]);
       ctx.beginPath();
       ctx.moveTo(...position(room.gx, room.gy));
       ctx.lineTo(...position(room.gx + (next.gx - room.gx) * reach, room.gy + (next.gy - room.gy) * reach));
+      if (large && next.discovered) {
+        ctx.lineWidth = 9;
+        ctx.strokeStyle = '#07121b';
+        ctx.stroke();
+      }
+      ctx.strokeStyle = highlighted ? '#83e7f2' : next.discovered ? '#50748c' : '#8195aa';
+      ctx.lineWidth = highlighted ? (large ? 4 : 1.5) : (large ? 3 : 1);
+      ctx.setLineDash(next.discovered ? [] : large ? [5, 4] : [2, 1]);
       ctx.stroke();
+      ctx.setLineDash([]);
     }
   }
-  ctx.setLineDash([]);
-  ctx.lineWidth = large ? 2 : 1;
+  const accents = { metro: '#39cddb', slums: '#b18bff', iron: '#f5ae60', rot: '#a4f674', data: '#b7afff', zero: '#e5bcff' };
   for (const room of rooms) {
     const [x, y] = position(room.gx, room.gy);
-    const w = cell * room.width / 38;
-    const h = cell * room.height / 26;
+    const { w, h } = box(room);
     const color = room.kind === 'entry' ? '#46ff91' : room.kind === 'boss' ? '#ff438e' :
-      room.kind === 'secret' ? '#b689ff' : room.cleared ? (metro.biome === 'zero' ? '#e5bcff' : metro.biome === 'data' ? '#b7afff' : metro.biome === 'rot' ? '#a4f674' : metro.biome === 'iron' ? '#f5ae60' : metro.biome === 'slums' ? '#b18bff' : '#00cde1') : '#ffb629';
-    ctx.fillStyle = color + '30';
-    ctx.strokeStyle = color;
-    ctx.fillRect(x - w / 2, y - h / 2, w, h);
-    ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+      room.kind === 'secret' ? '#b689ff' : room.cleared ? accents[metro.biome] : '#ffb629';
     if (large) {
+      sector(ctx, x, y, w, h, color, current === room);
       ctx.fillStyle = color;
-      ctx.font = '10px monospace';
+      ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(room.id.toString().padStart(2, '0'), x - w / 2 + 4, y + h / 2 - 5);
-    }
-    const mark = large ? 8 : 2.8;
-    if (room.kind === 'entry' || room.kind === 'boss') {
-      marker(ctx, room.kind === 'entry' ? 'entry' : 'exit', x - w / 2 + mark, y + h / 2 - mark, mark,
-        room.kind === 'entry' ? '#83fec3' : '#f392b4');
-    }
-    if (serviceRooms.includes(room.id)) marker(ctx, 'service', x + w / 2 - mark, y - h / 2 + mark, mark, '#69a5ff');
-    for (const [index, site] of facilities.filter(site => site.roomId === room.id).entries()) {
-      marker(ctx, site.kind, x - w / 2 + mark + index * (mark * 2 + 3), y - h / 2 + mark, mark,
-        site.kind === 'merchant' ? '#ffd670' : '#ff84bd');
-    }
-    if (events.some(site => site.roomId === room.id && site.phase !== 'done')) {
-      marker(ctx, 'event', x + w / 2 - mark, y + h / 2 - mark, mark, '#dbb9ff');
-    }
-    if (room.landmark) marker(ctx,'landmark',x-w/2+mark,y-h/2+mark,mark,'#ffd3a0');
-    if (pin === room.id) marker(ctx, 'pin', x, y - h / 2 - mark * .6, mark, '#f2feff');
-    if (large) {
-      ctx.fillStyle = '#d6dbe9';
-      ctx.font = '13px monospace';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = '#0c111d';
-      const lines = labelLines(ctx, room.name, cell - 8);
-      for (const [index, line] of lines.entries()) {
-        const row = y + h / 2 + 13 + index * 13;
-        ctx.strokeText(line, x, row, cell - 8);
-        ctx.fillText(line, x, row, cell - 8);
+      ctx.fillText(room.id.toString().padStart(2, '0'), x - w / 2 + 10, y - h / 2 + 16);
+      if (target?.roomId === room.id) {
+        ctx.fillStyle = '#ffdb84';
+        ctx.fillRect(x - 19, y - h / 2 - 2, 38, 4);
       }
-      ctx.lineWidth = 2;
+    } else {
+      ctx.lineWidth = 1;
+      ctx.fillStyle = color + '30';
+      ctx.strokeStyle = current === room ? '#fff' : color;
+      ctx.fillRect(x - w / 2, y - h / 2, w, h);
+      ctx.strokeRect(x - w / 2, y - h / 2, w, h);
     }
+    const mark = large ? 8 : 2.5;
+    let slot = 0;
+    const badge = (shape: string, tint: string) => {
+      const bx = large ? x + w / 2 - 12 - slot * 21 : x + (slot % 2 ? -1 : 1) * (w / 2 - mark);
+      const by = large ? y - h / 2 + 12 : y + (slot < 2 ? -1 : 1) * (h / 2 - mark);
+      marker(ctx, shape, bx, by, mark, tint);
+      slot++;
+    };
+    const station = sites.find(site => site.roomId === room.id && site.kind === 'service');
+    if (station) badge(station.spent ? 'spent' : station.offline ? 'offline' : 'service', station.spent ? '#91a0b5' : station.offline ? '#ffbd72' : '#7fbaff');
+    if (sites.some(site => site.roomId === room.id && site.kind === 'med')) badge('med', '#60ffae');
+    if (room.kind === 'entry' || room.kind === 'boss') badge(room.kind === 'entry' ? 'entry' : 'exit', color);
+    for (const site of facilities) if (site.roomId === room.id) badge(site.kind, site.kind === 'merchant' ? '#ffd670' : '#ff84bd');
+    if (events.some(site => site.roomId === room.id && site.phase !== 'done')) badge('event', '#dbb9ff');
+    if (room.landmark) badge('landmark', '#ffd3a0');
+    if (pin === room.id) marker(ctx, 'pin', x, y - h / 2 - mark * .6, mark, '#f2feff');
   }
   // The beacon gives one position, never the floor plan or links of an unseen room.
   for(const room of metro.rooms) {
     if (!room.rescue) continue;
-    const [x,y]=position(room.gx,room.gy);
+    const [cx,cy]=position(room.gx,room.gy);
+    const x = large && room.discovered ? cx - 23 : cx, y = large && room.discovered ? cy - 25 : cy;
     const w=large?15:5, h=large?8:4;
     ctx.fillStyle='#1b1018';
     ctx.fillRect(x-w,y-h,w*2,h*2);
@@ -185,7 +261,8 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
   }
   const signal = metro.rooms.find(r => r.beacon);
   if (signal) {
-    const [x,y] = position(signal.gx, signal.gy);
+    const [cx,cy] = position(signal.gx, signal.gy);
+    const x = large && signal.discovered ? cx - 42 : cx, y = large && signal.discovered ? cy - 8 : cy;
     const radius = large ? 9 : 4;
     ctx.fillStyle = '#09111e';
     ctx.strokeStyle = '#63ffd6';
@@ -220,8 +297,9 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     ctx.fillStyle = '#bafdff';
     for (const exit of exits) {
       const dx = Math.sign(exit.gx - current.gx), dy = Math.sign(exit.gy - current.gy);
-      const px = x + dx * (cell * current.width / 76 + size);
-      const py = y + dy * (cell * current.height / 52 + size);
+      const { w, h } = box(current);
+      const px = x + dx * (w / 2 + size);
+      const py = y + dy * (h / 2 + size);
       ctx.beginPath();
       ctx.moveTo(px + dx * size, py + dy * size);
       ctx.lineTo(px - dx * size - dy * size, py - dy * size + dx * size);
@@ -232,13 +310,14 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
   }
   for (const room of metro.relays) {
     const [x, y] = position(room.gx, room.gy);
-    marker(ctx, 'relay', x, y, large ? 9 : 3.4, room.relay === 'online' ? '#46ff91' : '#ffb629');
+    marker(ctx, 'relay', large && room.discovered ? x - 53 : x, large && room.discovered ? y - 6 : y,
+      large ? 9 : 3.4, room.relay === 'online' ? '#46ff91' : '#ffb629');
   }
   for (const room of metro.rooms) {
     if (room.shiftNode === undefined) continue;
     const [cx, cy] = position(room.gx, room.gy);
     const radius = large ? 7 : 3.2;
-    const x = cx + cell * .24, y = cy - cell * .21;
+    const x = cx + cell * (large ? .43 : .24), y = cy - cell * (large ? .035 : .21);
     ctx.fillStyle = '#190c26';
     ctx.strokeStyle = '#ff86d9';
     ctx.beginPath();
@@ -249,28 +328,56 @@ export function drawMap(canvas: HTMLCanvasElement, metro: Metro, player: Point, 
     ctx.arc(x, y, radius * .44, 0, Math.PI * 2);
     ctx.fill();
   }
+  if (large) {
+    const compact = canvas.clientWidth * view.zoom < 560;
+    for (const room of rooms) {
+      const [x, y] = position(room.gx, room.gy);
+      const { w } = box(room);
+      ctx.fillStyle = '#081320eb';
+      ctx.fillRect(x - w / 2 + 3, y + 3, w - 6, 30);
+      ctx.fillStyle = target?.roomId === room.id ? '#ffdb84' : '#eaf7ff';
+      ctx.textAlign = 'center';
+      const name = compact ? room.name.split(' · ')[0] : room.name;
+      ctx.font = compact ? 'bold 16px system-ui, sans-serif' : '600 13px system-ui, sans-serif';
+      if (compact && ctx.measureText(name).width > w - 12) ctx.font = 'bold 14px system-ui, sans-serif';
+      const lines = labelLines(ctx, name, w - 12);
+      lines.forEach((line, i) => ctx.fillText(line, x, y + (lines.length === 1 ? 23 : 15) + i * 14, w - 12));
+    }
+  }
   const [x, y] = mapPoint(player);
   ctx.fillStyle = '#f2feff';
-  ctx.fillRect(x - 2, y - 2, 4, 4);
+  if (large) {
+    ctx.shadowColor = '#54e8ff';
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = '#0b1528';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 5, 0, Math.PI * 2);
+    ctx.stroke(); ctx.fill();
+    ctx.strokeStyle = '#adf9ff';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(x, y, 9, 0, Math.PI * 2);
+    ctx.stroke();
+  } else ctx.fillRect(x - 2, y - 2, 4, 4);
   ctx.restore();
-}
-
-interface MapRun {
-  metro: Metro;
-  player: Point;
-  serviceRooms: readonly number[];
-  facilities: readonly Facility[];
-  eventSites: readonly ExpeditionEvent[];
-  routeGate?: 'entry' | 'boss';
-  setGateRoute: (gate?: 'entry' | 'boss') => void;
-  gatePath: () => Point[];
-  mapPin?: number;
-  pinRoom: (id?: number) => void;
 }
 
 export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => void) {
   const canvas = container.querySelector<HTMLCanvasElement>('.full-map')!;
   const view = viewDefault();
+  const { width, height, box, cell, step, position: sectorPosition } = layout(canvas);
+  // The scene stays paused until the map closes.
+  const sites = run.mapSites;
+  const saved = run.mapTarget;
+  let activeSite = sites.find(site => sameTarget(site, saved));
+  const selector = container.querySelector<HTMLSelectElement>('[data-route-site]')!;
+  const heal = container.querySelector<HTMLButtonElement>('[data-route-heal]')!;
+  const sector = (site: MapSite) => run.metro.rooms.find(room => room.id === site.roomId)!;
+  selector.add(new Option('Выбрать цель на карте', ''));
+  sites.sort((a, b) => a.roomId - b.roomId);
+  sites.forEach((site, index) => selector.add(new Option(
+    site.roomId.toString().padStart(2, '0') + ' · ' + site.label, String(index))));
   const pointers = new Map<number, Point>();
   let pinMode = false, dragged = false;
   const button = container.querySelector<HTMLButtonElement>('[data-map-pin]')!;
@@ -283,24 +390,27 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
   const gateButtons = container.querySelectorAll<HTMLButtonElement>('[data-route-gate]');
   const routeStatus = container.querySelector<HTMLElement>('[data-route-status]')!;
   const paint = () => {
-    const path = run.gatePath();
-    const gateName = run.routeGate === 'entry' ? 'эвакуации' : 'спуска';
-    routeStatus.textContent = !run.routeGate ? 'Выбери шлюз на карте для прокладки пути.' :
-      !path.length ? 'Путь к шлюзу ' + gateName + ' не разведан.' :
-      path.length < 2 ? 'Ты у шлюза ' + gateName + '.' : 'Золотая линия ведёт к шлюзу ' + gateName + '.';
-    for (const control of gateButtons) control.setAttribute('aria-pressed', String(control.dataset.routeGate === run.routeGate));
-    drawMap(canvas, run.metro, run.player, true, run.serviceRooms, run.facilities, run.eventSites, run.mapPin, view, path);
+    const site = activeSite;
+    const path = site ? run.mapPath(site) : [];
+    selector.selectedIndex = site ? sites.indexOf(site) + 1 : 0;
+    selector.options[0].text = site ? 'Снять маршрут' : 'Выбрать цель на карте';
+    routeStatus.textContent = !site ? 'Коснись сектора или выбери цель из списка.' :
+      sector(site).name + ' · ' + (!path.length ? 'Путь не разведан' :
+        path.length < 2 ? 'Ты у цели' : 'Путь по разведанным проходам');
+    for (const control of gateButtons) control.setAttribute('aria-pressed', String(control.dataset.routeGate === site?.kind));
+    heal.setAttribute('aria-pressed', String(!!site?.canHeal));
+    drawMap(canvas, run, view, sites);
     canvas.dataset.zoom = String(view.zoom);
   };
   const constrain = () => {
     const guard = (value: number, size: number) => Math.max(-size * view.zoom * .47, Math.min(size * view.zoom * .47, value));
-    view.x = guard(view.x, canvas.width);
-    view.y = guard(view.y, canvas.height);
+    view.x = guard(view.x, width);
+    view.y = guard(view.y, height);
   };
   function zoom(factor: number, at: Point) {
     const before = view.zoom;
     view.zoom = Math.max(.85, Math.min(3.2, view.zoom * factor));
-    const dx = at.x - canvas.width / 2, dy = at.y - canvas.height / 2;
+    const dx = at.x - width / 2, dy = at.y - height / 2;
     view.x = dx - (dx - view.x) * view.zoom / before;
     view.y = dy - (dy - view.y) * view.zoom / before;
     constrain();
@@ -308,17 +418,17 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
   }
   const position = (event: PointerEvent | WheelEvent) => {
     const bounds = canvas.getBoundingClientRect();
-    return { x: (event.clientX - bounds.left) * canvas.width / bounds.width,
-      y: (event.clientY - bounds.top) * canvas.height / bounds.height };
+    return { x: (event.clientX - bounds.left) * width / bounds.width,
+      y: (event.clientY - bounds.top) * height / bounds.height };
   };
   const roomAt = (p: Point) => {
-    const { cell, position } = layout(canvas);
-    const ox = canvas.width * (1 - view.zoom) / 2 + view.x, oy = canvas.height * (1 - view.zoom) / 2 + view.y;
+    const ox = width * (1 - view.zoom) / 2 + view.x, oy = height * (1 - view.zoom) / 2 + view.y;
     const x = (p.x - ox) / view.zoom, y = (p.y - oy) / view.zoom;
     return run.metro.rooms.find(room => {
       if (!room.discovered) return false;
-      const [rx, ry] = position(room.gx, room.gy);
-      return Math.abs(x - rx) <= cell * room.width / 76 && Math.abs(y - ry) <= cell * room.height / 52;
+      const [rx, ry] = sectorPosition(room.gx, room.gy);
+      const { w, h } = box(room);
+      return Math.abs(x - rx) <= w / 2 && Math.abs(y - ry) <= h / 2;
     });
   };
   const mark = (p: Point) => {
@@ -334,26 +444,59 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
     paint();
   };
   const frameRoute = () => {
-    const path = run.gatePath();
+    const site = activeSite;
+    const path = site ? run.mapPath(site) : [];
     if (!path.length || canvas.clientWidth >= 500) return;
-    const { position, cell } = layout(canvas);
-    const points = path.map(p => worldPosition(run.metro, p, position));
+    const points = path.map(p => worldPosition(run.metro, p, sectorPosition));
     const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
     const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-    view.zoom = Math.max(1, Math.min(3.2, canvas.width / (right - left + cell), canvas.height / (bottom - top + cell)));
-    view.x = (canvas.width - left - right) * view.zoom / 2;
-    view.y = (canvas.height - top - bottom) * view.zoom / 2;
+    view.zoom = Math.max(1, Math.min(2.15, width / (right - left + step), height / (bottom - top + cell)));
+    view.x = (width - left - right) * view.zoom / 2;
+    view.y = (height - top - bottom) * view.zoom / 2;
     constrain();
   };
-  const toggleRoute = (gate: 'entry' | 'boss') => {
+  const route = (site?: MapSite) => {
     resetPinMode();
-    run.setGateRoute(run.routeGate === gate ? undefined : gate);
+    run.setMapTarget(site);
+    activeSite = site;
+    Object.assign(view, viewDefault());
     frameRoute();
     updateMini();
     paint();
   };
-  for (const control of gateButtons) control.addEventListener('click', () =>
-    toggleRoute(control.dataset.routeGate === 'entry' ? 'entry' : 'boss'));
+  selector.addEventListener('change', () => route(sites[selector.selectedIndex - 1]));
+  for (const control of gateButtons) control.addEventListener('click', () => {
+    const site = sites.find(s => s.kind === control.dataset.routeGate);
+    route(site === activeSite ? undefined : site);
+  });
+  heal.addEventListener('click', () => {
+    const available = sites.filter(site => site.canHeal);
+    const nearest = available.map(site => ({ site, distance: run.mapPath(site).length }))
+      .filter(item => item.distance)
+      .sort((a, b) => a.distance - b.distance || Number(a.site.kind === 'service') - Number(b.site.kind === 'service'))[0];
+    if (nearest) route(nearest.site);
+    else routeStatus.textContent = available.length ? 'Путь к лечению ещё не разведан.' :
+      sites.some(s => s.kind === 'service' && !s.spent) ? 'Проверь кредиты, питание и охрану сервиса.' : 'В открытых секторах нет доступного лечения.';
+  });
+  const chooseSector = (p: Point) => {
+    const room = roomAt(p);
+    if (!room) return;
+    const options = sites.filter(site => site.roomId === room.id);
+    if (!options.length) {
+      routeStatus.textContent = room.name + ' · Нет активных целей';
+      return;
+    }
+    const [cx, cy] = sectorPosition(room.gx, room.gy);
+    const x = (p.x - width * (1 - view.zoom) / 2 - view.x) / view.zoom;
+    const y = (p.y - height * (1 - view.zoom) / 2 - view.y) / view.zoom;
+    const { w, h } = box(room);
+    // Badges run right to left. Tapping the body cycles through co-located sites.
+    const order = ['service', 'med', 'evac', 'exit', 'merchant', 'clinic', 'event'];
+    const badges = options.filter(s => order.includes(s.kind)).sort((a,b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    const badge = y < cy - h / 2 + 23 ? badges[Math.round((cx + w / 2 - 12 - x) / 21)] : undefined;
+    const next = badge ?? options[activeSite ? options.indexOf(activeSite) + 1 : 0];
+    route(next === activeSite ? undefined : next);
+  };
   let contact: Point = { x: 0, y: 0 };
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0 || pointers.size >= 2) return;
@@ -386,10 +529,7 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
       if (name !== 'pointerup' || dragged) return;
       const p = position(event);
       if (pinMode) mark(p);
-      else {
-        const room = roomAt(p);
-        if (room?.kind === 'entry' || room?.kind === 'boss') toggleRoute(room.kind);
-      }
+      else chooseSector(p);
     });
   }
   canvas.addEventListener('wheel', event => {
@@ -400,7 +540,7 @@ export function linkMap(container: HTMLElement, run: MapRun, updateMini: () => v
   for (const control of container.querySelectorAll<HTMLButtonElement>('[data-map-zoom]')) {
     control.addEventListener('click', () => {
       if (control.dataset.mapZoom === 'reset') { Object.assign(view, viewDefault()); paint(); }
-      else zoom(control.dataset.mapZoom === 'in' ? 1.25 : .8, { x: canvas.width / 2, y: canvas.height / 2 });
+      else zoom(control.dataset.mapZoom === 'in' ? 1.25 : .8, { x: width / 2, y: height / 2 });
     });
   }
   button.addEventListener('click', () => {

@@ -1,4 +1,5 @@
 import { validVariant, type Variant } from './variants';
+import { destinations, type MapTarget } from './survey-route';
 import { validOuting, type Outing } from './outings';
 import { validCity, type City } from './city';
 import { validFinish } from './finishes';
@@ -67,6 +68,7 @@ export interface RunCheckpoint {
   roomId: number;
   mapPin?: number;
   routeGate?: 'entry' | 'boss';
+  routeSite?: MapTarget;
   hp: number;
   maxHp?: number;
   pouch?: Pouch;
@@ -381,6 +383,11 @@ export function readCheckpoint(value: unknown): RunCheckpoint | null {
       (room.relay === undefined || room.relay === 'offline' || room.relay === 'online');
   })) return null;
   if (c.routeGate !== undefined && c.routeGate !== 'entry' && c.routeGate !== 'boss') return null;
+  if (c.routeSite !== undefined) {
+    const site = asObject<MapTarget>(c.routeSite);
+    if (!site || !site.kind || !destinations.includes(site.kind) || !roomId(site.roomId) ||
+      !c.rooms?.some(room => room.id === site.roomId && room.discovered)) return null;
+  }
   if (c.mapPin !== undefined && (!roomId(c.mapPin) || !c.rooms?.some(room => room.id === c.mapPin && room.discovered))) return null;
   const expedition = readExpedition(c.expedition);
   if (c.expedition !== undefined && (!expedition || expedition.plan.mode === 'dive' && expedition.plan.biome !== (c.biome ?? 'metro'))) return null;
