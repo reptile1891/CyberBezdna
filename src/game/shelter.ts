@@ -1,3 +1,4 @@
+import patient from '../art/shelter/patient.png';
 import neighbors from '../art/shelter/residents.webp';
 import { readyToTalk, residentIds, residents, type ResidentId } from './data/residents';
 import Phaser from 'phaser';
@@ -23,6 +24,7 @@ import { isCrewId } from './data/shelter-story';
 
 export function preloadShelter(scene: Phaser.Scene) {
   scene.load.image('home-station', refuge);
+  scene.load.image('home-patient',patient);
   scene.load.spritesheet('home-residents', neighbors, {frameWidth:96, frameHeight:128});
   scene.load.spritesheet('home-things', things, {frameWidth:256, frameHeight:256});
   scene.load.spritesheet('home-shift', shift, {frameWidth:96, frameHeight:128});
@@ -97,7 +99,6 @@ export class Shelter extends Phaser.Scene {
   private line=0;
   private exchange=0;
   private quiet=0;
-  private patient!: Phaser.GameObjects.Image;
   private desk!: Phaser.GameObjects.Graphics;
   private guests:Phaser.GameObjects.Image[]=[];
   private neighbor?:ResidentId;
@@ -123,7 +124,9 @@ export class Shelter extends Phaser.Scene {
     this.atCat=this.approachingCat=false;
     this.staff=shelterCrew(this);
     // Props sit on the bed, console and workbench of the painted station.
-    this.patient=this.add.image(123,91,'streetlife','patient').setOrigin(.5,1).setDisplaySize(47,20).setDepth(2);
+    // Match the visible height of the crew. The lower quarter of the frame is transparent.
+    this.add.ellipse(124,82,45,4,0x081722,.63).setDepth(2);
+    this.add.image(124,82,'home-patient').setOrigin(.5,.75).setDisplaySize(48,20).setDepth(2);
     this.add.image(172,77,'streetlife','ecg').setDisplaySize(18,14).setDepth(2);
     this.add.image(66,219,'streetlife','tools').setDisplaySize(26,20).setDepth(220);
     this.add.image(98,219,'streetlife','scout').setDisplaySize(27,19).setDepth(220);
@@ -480,14 +483,11 @@ export class Shelter extends Phaser.Scene {
       animate(sprite,'diver-'+part+'-'+(i<2 ? 1 : 3)+(part==='body' ? '-rest':'-idle'),t*.55+i*.01,true,true);
       sprite.setScale(.72);
     });
-    this.patient.setDisplaySize(47,low ? 20 : 20+Math.round(.7*Math.sin(t*2.15)));
     const desk=this.desk.clear();
     const reading=this.staff.vera.pose>=8 && this.staff.vera.x<154;
-    if(reading) {
-      const cursor=Math.floor(t*13)%8;
-      g.fillStyle(0x9dffbd,.85).fillRect(166+cursor,77-(cursor===4?3:0),1,cursor===4?4:1);
-      g.fillStyle(0x71edbf,.14).fillEllipse(132,85,32,12,12);
-    }
+    const cursor=low ? 4 : Math.floor(t*13)%10;
+    desk.fillStyle(0x9dffbd,.85).fillRect(166+cursor,77-(cursor===4?3:0),1,cursor===4?4:1);
+    if(reading) g.fillStyle(0x71edbf,.14).fillEllipse(132,85,32,12,12);
     if(this.staff.kira.pose===9) {
       for(let i=0;i<7;i++) {
         const h=low ? 3 : 1+Math.round(5*Math.abs(Math.sin(t*8+i*2)));

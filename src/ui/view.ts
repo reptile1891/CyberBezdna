@@ -1,3 +1,4 @@
+import { shirts, tapes, tapeName } from '../game/data/room';
 import { locals } from '../game/data/interiors';
 import { isPlace, places, rescued } from '../game/data/places';
 import { lines as metroLines, isLine } from '../game/data/metro-lines';
@@ -90,7 +91,7 @@ export interface FieldChoice {
   action: () => void;
 }
 
-export type Panel = 'create-profile' | 'load-profile' | 'name-profile' | 'exit' | 'offline' | 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'album' | 'trophies' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'cassette' | 'wardrobe' | 'create-profile' | 'load-profile' | 'name-profile' | 'exit' | 'offline' | 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'album' | 'trophies' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   readonly trial?: Trial;
@@ -532,7 +533,14 @@ export class View {
         case 'close': this.close(); break;
         default: {
           const [action, choice, chapter] = element.dataset.action?.split('/') ?? [];
-          if (this.atHome && this.panel==='commons' && isResident(choice) && (action==='invite' || action==='resident')) {
+          if (action==='shirt' && this.panel==='wardrobe' && shirts[Number(choice)]) {
+            updateStats(this.stats,s=>s.room.shirt=Number(choice));
+            this.hidePanel();
+          } else if (action==='tape' && this.panel==='cassette') {
+            const tape=tapes(this.stats.career.deepest).find(t=>t===choice);
+            if(tape) updateStats(this.stats,s=>s.room.tape=tape);
+            this.hidePanel();
+          } else if (this.atHome && this.panel==='commons' && isResident(choice) && (action==='invite' || action==='resident')) {
             if (action==='invite') {
               updateStats(this.stats,latest=>{
                 const row=latest.residents[choice];
@@ -816,9 +824,24 @@ export class View {
 
   leaveRoom?:()=>void;
 
-  roomPanel(kind:'album'|'trophies'|'diary'|'things',photo?:string) {
+  roomPanel(kind:'album'|'trophies'|'diary'|'things'|'lamp'|'cassette'|'wardrobe',photo?:string) {
     if (!this.atHome) return;
-    if (kind==='diary') this.bunk(0);
+    if (kind==='lamp') updateStats(this.stats,s=>s.room.night=!s.room.night);
+    else if (kind==='wardrobe' || kind==='cassette') {
+      const radio=kind==='cassette', {room,career}=this.stats;
+      const options=radio ? tapes(career.deepest).map(id=>
+        `<button class="btn" data-action="tape/${id}" aria-pressed="${room.tape===id}">
+          <span class="reel">${id==='off'?'■':'◉◉'}</span>${tapeName(id)}</button>`) :
+        shirts.map((shirt,i)=>`<button class="btn" data-action="shirt/${i}" aria-pressed="${room.shirt===i}">
+          <i class="shirt" style="background:${shirt.ink}"></i>${shirt.name}</button>`);
+      this.open(kind,`<div class="dialog-kicker">КОМНАТА РИФА</div>
+        <h2>${radio?'Магнитофон':'Сундук с одеждой'}</h2>
+        <p>${radio ? 'В коллекцию попадают записи с тех глубин, где ты уже побывал. Выбери «Шум станции», чтобы выключить музыку.' :
+          'Выбери футболку для комнаты. Перед выходом Риф наденет костюм дайвера.'}</p>
+        <div class="room-choices">${options.join('')}</div>
+        <div class="dialog-actions">${button('Закрыть','close','quiet')}</div>`);
+    }
+    else if (kind==='diary') this.bunk(0);
     else if (kind==='things') this.inspectHome();
     else this.open(kind==='album' ? 'album':'trophies',
       (kind==='album' ? album(this.stats,photo) : trophyCase(this.stats))+
@@ -2173,7 +2196,7 @@ export class View {
   // Keep the action row outside the scrollport, even on a short landscape phone.
   private dockActions(panel: Panel) {
     const footer = this.modal.lastElementChild;
-    const dock: Panel[] = ['create-profile','load-profile','name-profile','statistics','history','endings','archive','story','credits','commons','loadout',
+    const dock: Panel[] = ['cassette','wardrobe','create-profile','load-profile','name-profile','statistics','history','endings','archive','story','credits','commons','loadout',
       'workshop','expeditions','settings','keys','pad','guidebook','inventory','merchant','evacuation','result','replace-run','backup-confirm','new-line',
       'clinic','implants','weapon-compare','expedition-event','bunk','album','trophies','keepsakes'];
     const enabled = dock.includes(panel) && !!footer?.matches('.dialog-actions,.event-footer,button[data-action="close"]');

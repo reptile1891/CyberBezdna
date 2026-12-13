@@ -1,3 +1,4 @@
+import { readRoom, type RoomStyle } from '../game/data/room';
 import { validCity, type City } from '../game/city';
 import { lineIds } from '../game/data/metro-lines';
 import type { CrewId } from '../game/data/shelter-story';
@@ -51,6 +52,7 @@ export interface Stats {
   lessonProgress: number;
   career: Career;
   residents: ResidentsLog;
+  room:RoomStyle;
   pinnedPhoto?: string;
   errands:Partial<Record<CrewId,'waiting'|'read'>>;
 }
@@ -62,6 +64,7 @@ const settings: Settings = {
   quality: 'full', art: 'authored', debug: false, uiScale: 100, textSize: 100, keys: defaultKeys(), touch: defaultTouch()
 };
 const initialStats: Stats = {
+  room:readRoom(null,0),
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
   starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, tipsSeen: [], lessonProgress: 0, career: emptyCareer, residents: {}, errands: {}
 };
@@ -224,6 +227,7 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
     tipsSeen: Array.isArray(saved.tipsSeen) ? [...new Set(saved.tipsSeen.filter(isTip))] : [],
     errands: Object.fromEntries(lineIds.filter(id=>saved.errands?.[id]==='waiting' || saved.errands?.[id]==='read')
       .map(id=>[id,saved.errands[id]])),
+    room:readRoom(saved.room,career.deepest),
     pinnedPhoto: typeof saved.pinnedPhoto==='string' && saved.pinnedPhoto.length<32 ? saved.pinnedPhoto : undefined,
     residents: readResidents(saved.residents,saved.wins+saved.evacuations),
     career, story: readStory(saved.story), activeRun };
