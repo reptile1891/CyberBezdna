@@ -69,6 +69,16 @@ function prepare(scene: Phaser.Scene) {
     '..kkkk..','.kllsskk','kcsbdbsk','kssbdbdk','kdbwwbdk',
     '.kbdddk.','..kkkk..'
   ]);
+  // Keep the luminous rail on the moving forearm through turns and reloads.
+  c.drawImage(c.canvas, 18, 64, 14, 8, 44, 64, 14, 8);
+  c.fillStyle = '#471c65';
+  c.fillRect(46,66,10,4);
+  c.fillStyle = '#f442da';
+  c.fillRect(46,66,9,2);
+  c.fillRect(54,65,2,6);
+  c.fillStyle = '#ffe2fd';
+  c.fillRect(49,66,5,1);
+  atlas.add('charged', 0, 44, 64, 14, 8);
   atlas.setFilter(Phaser.Textures.FilterMode.NEAREST);
   atlas.refresh();
 }
@@ -88,6 +98,13 @@ export class CarryPose {
   }
 
   hide() { for (const part of this.sprites) part.setVisible(false); }
+
+  cuffs(active: boolean) {
+    const frame = active ? 'charged' : 'bracer';
+    if (this.primary[1].frame.name === frame) return;
+    this.primary[1].setFrame(frame);
+    this.secondary[1].setFrame(frame);
+  }
 
   private segment(sprite: Sprite, x: number, y: number, endX: number, endY: number, depth: number) {
     const dx = endX - x, dy = endY - y;

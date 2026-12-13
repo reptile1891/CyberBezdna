@@ -6,6 +6,7 @@ import { finishPose, type Finish } from './finishes';
 import { enemyMaterial, enemyScale, hovers, MAX_SUMMONED_REMAINS } from './enemy-look';
 import { poseEnemy } from './enemy-motion';
 import { drawEnemyDetails } from './enemy-details';
+import type { ActorLight } from './neon-surface';
 import Phaser from 'phaser';
 import { drawEnemyFrame, facingOctant } from './enemy-art';
 import { biomes } from './biomes';
@@ -180,7 +181,7 @@ export class EnemyForce {
     hurtGuest: (amount: number) => void;
     rivalHit: (target: Target, amount: number) => void;
     infected: (enemyId: number) => boolean;
-    light?: (point: Point) => number;
+    light?: (point: Point) => ActorLight | undefined;
     surveyed: (point: Point) => boolean;
     beam: (a: Point, b: Point, tint: number) => void;
     hostileRay: (a: Point, b: Point, width: number, barrel: Point) => void;
@@ -264,8 +265,10 @@ export class EnemyForce {
           const floating = hovers(enemy.kind);
           const rim = (enemy.radius + 3) * (floating ? .86 : 1);
           const foot = floating ? 6 : Math.max(6, Math.round(enemy.radius * .7));
-          shadow.setPosition(Math.round(enemy.x), Math.round(enemy.y + foot))
-            .setDisplaySize(rim * 2, rim * .77).setAlpha(floating ? .42 : .68);
+          const light = rich && this.hooks.light?.(enemy);
+          const dx = light ? light.dx * rim * .52 : 0, dy = light ? light.dy * rim * .41 : 0;
+          shadow.setPosition(Math.round(enemy.x + dx), Math.round(enemy.y + foot + dy))
+            .setDisplaySize(rim * 2 + Math.abs(dx), rim * .77 + Math.abs(dy)).setAlpha(floating ? .42 : .68);
           if (!shadow.visible) shadow.setVisible(true);
           shadows++;
         }
@@ -1445,7 +1448,7 @@ export class EnemyForce {
     if (state === 'windup' || strikeAge < strikeDuration || Math.abs(delta) > Math.PI / 8 + .045) visual.facing = facingOctant(heading);
     drawEnemyFrame(enemy.sprite, kind + '-' + clip, visual.facing, phase, loop);
     poseEnemy(enemy, time, loop, this.phased(enemy, time) ? 0x6786bb : this.silenced(enemy) ? 0xd5adff : enemy.slowUntil > time ? 0x98e7ff :
-      this.hooks.infected(enemy.id) ? 0xaaffbc : this.hooks.light?.(enemy) ?? 0xffffff);
+      this.hooks.infected(enemy.id) ? 0xaaffbc : this.hooks.light?.(enemy)?.tint ?? 0xffffff);
   }
 
   private deathPose(enemy: Pick<Enemy, 'kind' | 'angle' | 'x' | 'y'>, room: Room, facing: number, finish?: Finish): RemainsCheckpoint {
@@ -1470,7 +1473,7 @@ export class EnemyForce {
     drawEnemyFrame(sprite, kind + '-death', facing, 1, false);
     sprite.setPosition(Math.round(x), Math.round(y)).setOrigin(.5, .61).setScale(enemyScale(kind)).setAngle(0)
       .setDepth(5.5).setAlpha(1).setVisible(false);
-    sprite.setTint(this.hooks.light?.(record) ?? 0xffffff);
+    sprite.setTint(this.hooks.light?.(record)?.tint ?? 0xffffff);
     if (record.finish) finishPose(sprite, record.finish, 1, sprite.x, sprite.y, enemyScale(kind));
     this.remains.push({ record, sprite });
   }

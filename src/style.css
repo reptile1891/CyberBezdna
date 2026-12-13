@@ -235,6 +235,60 @@ button:disabled { cursor: progress; opacity: .46; }
   scrollbar-width: thin;
 }
 .modal[data-panel="map"] { width: min(100%, 900px); }
+.depth-transfer {
+  --shaft: #fa61b9;
+  position: fixed; inset: 0; z-index: 20; isolation: isolate;
+  display: grid; place-items: center; overflow: hidden;
+  background: #070a13; color: #eefaff; text-align: center;
+  font-family: var(--mono);
+}
+.depth-transfer[data-destination="iron"] { --shaft:#ff9e4a; }
+.depth-transfer[data-destination="rot"] { --shaft:#bcf669; }
+.depth-transfer[data-destination="data"] { --shaft:#6ae9ff; }
+.depth-transfer[data-destination="zero"] { --shaft:#dc8dff; }
+.lift-shaft, .depth-transfer::before, .depth-transfer::after {
+  position:absolute; inset:0; z-index:-1; content:"";
+}
+.lift-shaft {
+  inset: -144px 0; z-index:-2;
+  background:
+    repeating-linear-gradient(0deg,transparent 0 116px,var(--shaft) 116px 119px,transparent 119px 144px),
+    repeating-linear-gradient(0deg,#080b14 0 7px, #374658 7px 9px, #1a2535 9px 14px,transparent 14px 72px),
+    repeating-linear-gradient(90deg,#0d1321 0 18px,#405067 18px 22px,#111929 22px 48px);
+  animation: lift-roll 1.9s cubic-bezier(.45,.02,.4,1) both;
+}
+.depth-transfer::before {
+  background: repeating-linear-gradient(0deg,transparent 0 3px,#0003 3px 4px),
+    radial-gradient(ellipse at center,#10192a 0%,#080d17ed 39%,transparent 85%),
+    linear-gradient(90deg,#05081355 0%,#0a1422a8 20% 80%,#05081355);
+}
+.depth-transfer::after {
+  inset: 0 10%; border-inline: 2px solid var(--shaft);
+  box-shadow: inset 0 0 44px -20px var(--shaft), 0 0 20px -7px var(--shaft);
+  opacity:.64;
+}
+.lift-readout { width:74%; animation:lift-arrival 1.94s ease-out both; }
+.lift-route { font-size:clamp(10px,2.2vh,15px); letter-spacing:.14em; color:#b3c2d5; text-transform:uppercase; }
+.lift-readout strong {
+  display:block; font:italic 800 clamp(66px,24vh,176px)/1.08 "Barlow Condensed",sans-serif;
+  color:var(--shaft); text-shadow:0 0 32px color-mix(in srgb,var(--shaft) 28%,transparent);
+}
+.modal .lift-readout h2 { margin:0; font-size:clamp(20px,min(6vw,7.6vh),48px); text-align:center; }
+.lift-rail { display:flex; gap:5px; width:min(80%,270px); margin:4vh auto 0; }
+.lift-rail i { flex:1; height:4px; background:#34425b; }
+.lift-rail .departing { background:#95a7c1; }
+.lift-rail .destination { background:var(--shaft); box-shadow:0 0 10px var(--shaft); }
+.depth-transfer button {
+  position:absolute; bottom:max(4vh,env(safe-area-inset-bottom)); padding:10px 18px;
+  background:#080d19; color:#b7c8de; border:1px solid #49556b; cursor:pointer; font:12px var(--mono);
+}
+.depth-transfer button:focus-visible { outline:2px solid var(--shaft); }
+@keyframes lift-roll { from { background-position:0 0; } to { background-position:0 -1152px; } }
+@keyframes lift-arrival {
+  0% { opacity:0; transform:translateY(22px); }
+  18%,88% { opacity:1; transform:none; }
+  100% { opacity:0; transform:translateY(-8px); }
+}
 .modal[data-panel="implants"] { width: min(100%, 750px); }
 .modal[data-panel="pause"] { width: min(100%, 360px); }
 .modal[data-panel="history"] { width: min(100%, 700px); }

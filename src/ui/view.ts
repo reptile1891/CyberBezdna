@@ -314,6 +314,8 @@ export class View {
       if (!this.result && event.code === 'Escape') {
         event.preventDefault();
         if (event.repeat) return;
+        const skip = this.modal.querySelector<HTMLButtonElement>('.depth-transfer button');
+        if (skip) { skip.click(); return; }
         this.close();
       }
     }, true);
@@ -1411,7 +1413,12 @@ export class View {
       for (const button of this.modal.querySelectorAll('button')) button.disabled = true;
       action();
     };
-    this.modal.querySelector('[data-descend]')!.addEventListener('click', () => choose(descend), { once: true });
+    this.modal.querySelector('[data-descend]')!.addEventListener('click', () => choose(() => {
+      const target = biomes[biome].next;
+      if (!target || this.settings.quality === 'light' || this.settings.effects === 'reduced' ||
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches) return descend();
+      this.transfer(biome, target, descend);
+    }), { once: true });
     this.modal.querySelector('[data-evacuate]')!.addEventListener('click', () => choose(evacuate), { once: true });
   }
 
@@ -2301,6 +2308,33 @@ export class View {
     const safe = panel === 'exit' || panel === 'name-profile' || panel === 'evacuation' || panel === 'new-line' || panel === 'replace-run' || panel === 'merchant';
     (safe ? this.modal.querySelector<HTMLElement>('[data-action="close"]') : focus)?.focus({ preventScroll: true });
     this.scrollArea.scrollTop = scroll;
+  }
+
+  private transfer(from: BiomeId, to: BiomeId, descend: () => void) {
+    // Keep the existing evacuation pause and save until the transfer finishes.
+    const target = biomes[to];
+    this.modal.innerHTML = `<section class="depth-transfer" data-destination="${to}">
+      <div class="lift-shaft" aria-hidden="true"></div>
+      <div class="lift-readout">
+        <div class="lift-route">${biomes[from].name} &nbsp; ${biomes[from].depth} &nbsp; ↓</div>
+        <strong>${target.depth}</strong>
+        <h2 id="dialog-title">${target.name}</h2>
+        <div class="lift-rail" aria-hidden="true">${Object.values(biomes).map(b =>
+          `<i class="${b === target ? 'destination' : b === biomes[from] ? 'departing' : ''}"></i>`).join('')}</div>
+      </div>
+      <button type="button">Пропустить</button>
+    </section>`;
+    const overlay = this.modal.querySelector<HTMLElement>('.depth-transfer')!;
+    const skip = overlay.querySelector('button')!;
+    const finish = () => {
+      window.clearTimeout(timer);
+      if (!overlay.isConnected || this.modal.parentElement!.hidden || skip.disabled) return;
+      skip.disabled = true;
+      descend();
+    };
+    const timer = window.setTimeout(finish, 1950);
+    skip.addEventListener('click', finish, {once:true});
+    skip.focus({preventScroll:true});
   }
 
   private hidePanel() {

@@ -7,13 +7,14 @@ import type { Metro, Point, Room } from './world';
 import type { SlumTheme } from './slum-night';
 
 export type Spill = Point & { hue: number; reach: number; direction: 1 | -1 };
+export interface ActorLight { tint: number; dx: number; dy: number }
 
 export const colorChannels = (hue: number) => [hue >> 16 & 255, hue >> 8 & 255, hue & 255] as const;
 export const colorHex = (hue: number) => '#' + hue.toString(16).padStart(6, '0');
 export const lightCell = (x: number, y: number) => Math.floor(x / 8) + MAP_W * 2 * Math.floor(y / 8);
 
 export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: Room, lamps: readonly Spill[], light: boolean,
-  night?: { theme: SlumTheme; actorCells: Map<number, number> }) {
+  actorCells: Map<number, ActorLight>, night?: SlumTheme) {
   const left = room.x - (room.width >> 1), top = room.y - (room.height >> 1);
   const size = light ? 2 : 1;
   const width = room.width * TILE / size, height = room.height * TILE / size;
@@ -93,6 +94,29 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
         green += lamp.color[1] * weight;
         blue += lamp.color[2] * weight;
       }
+      // Reuse the floor's occlusion test and colour mix for moving actors.
+      if ((x & 7) === 4 && (y & 7) === 4) {
+        let tint = night ? 0xe7d9ec : 0xffffff;
+        if (strength > .04) {
+          const gain = Math.min(1, strength * 1.5);
+          const base = night ? 193 : 255 - 64 * gain;
+          const channel = (v: number) => Math.min(255, Math.round(base + v / strength * gain * .35));
+          tint = channel(red) << 16 | channel(green) << 8 | channel(blue);
+        }
+        let dx = 0, dy = 0;
+        for (const lamp of visible) {
+          const u = x-lamp.x, v = y-lamp.y;
+          const d = Math.hypot(u,v);
+          const k = Math.max(0, 1-d/lamp.reach) / Math.max(12,d);
+          dx += u*k;
+          dy += v*k;
+        }
+        if (grille && strength > .04 && Math.hypot(dx,dy) < .1) {
+          dx = -side * strength;
+          dy = strength * 1.5;
+        }
+        if (night || strength > .04 || dx || dy) actorCells.set(lightCell(x,y), {tint,dx,dy});
+      }
       if (night) {
         const soot = (tile === Tile.Grate ? .60 : .73) * (1 - Math.min(1, strength * 1.31));
         const bounce = Math.min(.65, strength * .61);
@@ -100,22 +124,13 @@ export function bakeSpill(scene: Phaser.Scene, key: string, world: Metro, room: 
         const gain = strength > 0 ? bounce / strength : 0;
         // Paving has a purpose: short masonry courses run along the market stalls,
         // a worn border runs under the bar's frontage, and the alley uses metal drains.
-        const seam = night.theme === 'market' && material === 'work' && ((y & 7) === 0 || (x + (y >> 3 & 1) * 7) % 14 === 0) ?
-          0.81 : night.theme === 'bar-wall' && material === 'apron' && (x & 15) === 2 ? 1.16 :
-          night.theme === 'alley' && metal && (y & 15) === 1 ? 1.18 : 1;
+        const seam = night === 'market' && material === 'work' && ((y & 7) === 0 || (x + (y >> 3 & 1) * 7) % 14 === 0) ?
+          0.81 : night === 'bar-wall' && material === 'apron' && (x & 15) === 2 ? 1.16 :
+          night === 'alley' && metal && (y & 15) === 1 ? 1.18 : 1;
         image.data[offset] = (shadow[0] * soot * (1 - bounce) + red * gain) / mix * seam;
         image.data[offset + 1] = (shadow[1] * soot * (1 - bounce) + green * gain) / mix * seam;
         image.data[offset + 2] = (shadow[2] * soot * (1 - bounce) + blue * gain) / mix * seam;
         image.data[offset + 3] = 255 * mix;
-        if ((x & 7) === 4 && (y & 7) === 4) {
-          let tint = 0xe7d9ec;
-          if (strength > .07) {
-            const response = Math.min(1, strength * 1.23) / strength;
-            const channel = (value: number) => Math.min(255, Math.round(193 + value * response * .35));
-            tint = channel(red) << 16 | channel(green) << 8 | channel(blue);
-          }
-          night.actorCells.set(lightCell(x, y), tint);
-        }
       } else if (strength > .04) {
         image.data[offset] = red / strength;
         image.data[offset + 1] = green / strength;

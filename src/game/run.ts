@@ -7,6 +7,7 @@ import { distress } from './data/residents';
 import { Range, rangeMap, type Trial } from './range';
 import { DistrictPulse } from './district-pulse';
 import { CarryPose, type CarryAction } from './carry-pose';
+import { DiverShadow } from './diver-shadow';
 import { bond, voices } from './data/contacts';
 import { divers, hunters } from './data/outcasts';
 import { variants, findVariant, type Variant } from './variants';
@@ -20,7 +21,7 @@ import { intercept, type Report } from './data/airwaves';
 import { Echo, locateEcho } from './echo';
 import { Fixtures } from './fixtures';
 import { collapse, finishFor } from './finishes';
-import { DiverTech } from './diver-tech';
+import { DiverTech, hasCuffs } from './diver-tech';
 import { credit, telemetry, type Attacker } from './telemetry';
 import { paintAccess } from './wayfinding';
 import { reloadCue, reloadPose, weaponFeel } from './weapon-feel';
@@ -166,6 +167,7 @@ export class Run extends Phaser.Scene implements RunView {
   private hurtAt = -Infinity;
   private death?: { clock: number; reveal: () => void };
   private pilotShadow!: Phaser.GameObjects.Image;
+  private cast?: DiverShadow;
   private heldWeapon!: Phaser.GameObjects.Image;
   private hands!: CarryPose;
   private lootMarker!: Phaser.GameObjects.Image;
@@ -537,7 +539,7 @@ export class Run extends Phaser.Scene implements RunView {
       rivalHit: (target, amount) => this.damage(target, amount, 'rival'),
       infected: enemyId => this.weaponEffects.hasInfection(enemyId),
       surveyed: point => this.scenery.hasSurveyed(point),
-      light: this.metro.biome === 'slums' && this.metroPilot ? point => this.scenery.tintAt(point) : undefined,
+      light: this.metroPilot && !this.range ? point => this.scenery.lightAt(point) : undefined,
       ring: (point, tint, radius) => this.fx.ring(point, tint, radius),
       muzzle: (point, angle, heavy) => {
         if (this.inCombatView(point)) this.fx.muzzle(point, angle, 'flash-cone', 0xffaf73, heavy ? 1.2 : .86, heavy ? 4 : 2);
@@ -770,6 +772,8 @@ export class Run extends Phaser.Scene implements RunView {
     this.heldWeapon = this.add.image(this.player.x, this.player.y, 'gear', gun);
     this.hands = new CarryPose(this, this.metroPilot);
     this.hands.draw(this.pilot, this.heldWeapon, gun, this.aim, this.aim, 0, 0, 'idle', 0);
+    this.cast = this.metroPilot && !this.range && this.game.renderer.type === Phaser.WEBGL ?
+      new DiverShadow(this, this.metro, [this.pilotLegs, this.pilot, ...this.hands.sprites, this.heldWeapon]) : undefined;
     this.lootMarker = this.add.image(0, 0, 'effects', 'charge').setDepth(7).setTint(0x86ebff).setVisible(false);
     this.terminalMarker = this.add.image(0, 0, 'rot-props', 'mark-service').setDepth(8).setVisible(false);
     this.aimMark = this.add.graphics().setDepth(18);
@@ -2086,6 +2090,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.aimMark.clear();
       this.heldWeapon.setVisible(false);
       this.hands.hide();
+      this.cast?.hide();
       this.options.view.resultScreen(outcome, reveal => { this.death = { clock: 0, reveal }; });
     } else if (finale) {
       this.options.controls.enable(false);
@@ -2329,13 +2334,19 @@ export class Run extends Phaser.Scene implements RunView {
         .setRotation(direction);
       this.pilot.setRotation(this.aim);
     }
-    this.rig.draw(this.pilot, this.implants, this.cyber, facingOctant(this.aim), this.elapsed, !!this.combat.droneCount, this.fx, this.suitIntegrity, this.telemetry.spores);
-    const light = this.range ? 0xffffff : this.scenery.tintAt(this.player);
-    this.pilot.setTint(hurt < 0.055 ? 0xffbdcb : light);
+    this.hands.cuffs(hasCuffs(this.implants, this.cyber));
+    const source = this.range ? undefined : this.scenery.lightAt(this.player);
+    const light = source?.tint ?? 0xffffff;
+    if (hurt < .055) this.pilot.setTint(0xffbdcb);
+    else if (source && Math.abs(source.dx) > .16) {
+      const rim = source.dx > 0;
+      this.pilot.setTint(rim ? 0xffffff : light, rim ? light : 0xffffff, light, light);
+    } else this.pilot.setTint(light);
     this.pilotLegs.setTint(light);
     this.pilotLegs.setAlpha(this.elapsed < this.protectedUntil ? 0.82 : 1);
     this.pilot.setAlpha(this.pilotLegs.alpha);
-    return { action: body, phase: bodyPhase };
+    this.rig.draw(this.pilot, this.implants, this.cyber, facingOctant(this.aim), this.elapsed, !!this.combat.droneCount, this.fx, this.suitIntegrity, this.telemetry.spores);
+    return { action: body, phase: bodyPhase, source };
   }
 
   private shoot(dt: number, mouseTarget?: Point) {
@@ -2425,6 +2436,8 @@ export class Run extends Phaser.Scene implements RunView {
     const rotation = this.aim - Math.sign(Math.cos(this.aim))*lift*(.84+.13*Math.sin(checking*15)) + (action?.twist ?? feel.lift * kick * (feel.reload === 'spool' ? -1 : 1));
     this.hands.draw(this.pilot, this.heldWeapon, gun.id, this.aim, rotation,
       art.recoil * kick + (action?.back ?? 0) + 4 * lift, action?.side ?? 0, pose.action, pose.phase);
+    if (this.fx.strength > .4) this.cast?.draw(this.player, pose.source, dt);
+    else this.cast?.hide();
     if (controls.take('ability') && this.elapsed >= this.abilityAt) {
       this.abilityDuration = this.combat.ability(this.player) * (this.condition === 'blackout' ? 1.40 : 1);
       this.abilityAt = this.elapsed + this.abilityDuration;

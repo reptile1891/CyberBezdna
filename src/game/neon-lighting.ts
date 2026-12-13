@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { neonFixtures, neonPalettes, neonPilot } from './data/neon';
 import type { MetroProp } from './metro-pilot-decor';
 import { bakeSpill, colorChannels, colorHex, lightCell } from './neon-surface';
-import type { Spill } from './neon-surface';
+import type { ActorLight, Spill } from './neon-surface';
 import { signTexture } from './signs';
 import { center, solid, TILE, Tile } from './world';
 import type { Metro, Point, Room } from './world';
@@ -30,7 +30,8 @@ export class NeonLighting {
   private readonly textures = new Set<string>();
   private readonly colors: Palette;
   private flickering?: Sprite;
-  private readonly actorCells = new Map<number, number>();
+  private readonly actorCells = [new Map<number, ActorLight>(), new Map<number, ActorLight>()];
+  private quality = 0;
 
   constructor(private readonly scene: Phaser.Scene, private readonly world: Metro, private readonly language: GameLanguage) {
     this.colors = neonPalettes[world.biome];
@@ -230,12 +231,12 @@ export class NeonLighting {
   }
 
   reveal(room: Room, light: boolean) {
+    this.quality = Number(light);
     const circuit = this.rooms.get(room.id);
     if (!circuit) return;
     const key = `neon-spill:${this.world.seed}:${room.id}:${Number(light)}`;
     if (!this.scene.textures.exists(key)) {
-      bakeSpill(this.scene, key, this.world, room, circuit.sources, light,
-        circuit.night && { theme: circuit.night, actorCells: this.actorCells });
+      bakeSpill(this.scene, key, this.world, room, circuit.sources, light, this.actorCells[this.quality], circuit.night);
       this.textures.add(key);
     }
     circuit.floor ??= this.scene.add.image((room.x - (room.width >> 1)) * TILE,
@@ -243,8 +244,8 @@ export class NeonLighting {
     circuit.floor.setTexture(key).setDisplaySize(room.width * TILE, room.height * TILE);
   }
 
-  tintAt(position: Point) {
-    return this.actorCells.get(lightCell(position.x, position.y)) ?? 0xffffff;
+  lightAt(position: Point) {
+    return this.actorCells[this.quality].get(lightCell(position.x, position.y));
   }
 
   tick(room: Room, elapsed: number, animate: boolean) {

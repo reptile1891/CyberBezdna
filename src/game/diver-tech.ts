@@ -1,12 +1,16 @@
 import type Phaser from 'phaser';
-import type { ImplantId } from './catalog';
+import { implants, type ImplantId } from './catalog';
 import type { CyberProfile } from './cybernetics';
 import type { Effects } from './fx';
 
 type Ink = (x: number, y: number, w: number, h: number, color: number) => void;
 
 // Same 64 px rig as the diver atlas. Coordinates are relative to the spine.
-function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, facing: number, tick: number, active: boolean, integrity: number, spores=0) {
+export function hasCuffs(gear: ReadonlySet<ImplantId>, profile: CyberProfile) {
+  return !!profile.modifiers.dashDamage || gear.has('wire') || gear.has('ionFangs') || gear.has('bloodRush') || gear.has('arcBoots');
+}
+
+function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, facing: number, tick: number, active: boolean, integrity: number, spores=0, portrait=false) {
   const pulse = tick % 6;
   const side = facing === 0 || facing === 4;
   const back = facing >= 5;
@@ -17,6 +21,16 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
   const coils = m.chain + Number(gear.has('conductor')) + Number(gear.has('arcBoots'));
   const tanks = Number(m.hitHealing > 0) + Number(m.killHealing > 0) + Number(gear.has('bloodMesh') || gear.has('feeder'));
   const rack = drone && (m.droneDamage || gear.has('hive') || gear.has('swarm'));
+  // Socket colours follow the installed modules, including passive ones.
+  let slot = 0;
+  for (const id of gear) {
+    const color = parseInt(implants[id].color.slice(1),16);
+    const x = side ? (facing === 0 ? -6 : 3) : -5 + slot*4;
+    const y = side ? -7 + slot*3 : 0;
+    ink(x-1,y-1,4,4,0x0b1626);
+    ink(x,y,2,2,color);
+    if (++slot === 3) break;
+  }
   for (const sign of [-1, 1]) {
     const pixel: Ink = (x, y, w, h, color) => ink(sign > 0 ? x : -x - w, y, w, h, color);
     const shoulder = side ? 7 : 10;
@@ -27,12 +41,33 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
       pixel(shoulder - 2, pulse - 5, 2, 3, 0xffbab5);
       pixel(shoulder - 3, -7, 4, 2, 0x9a8da4);
     }
-    if (m.dashDamage || gear.has('wire') || gear.has('ionFangs') || gear.has('bloodRush') || gear.has('arcBoots')) {
+    if (portrait && hasCuffs(gear,profile)) {
       const wrist = side ? (facing === 0 ? sign : -sign) > 0 ? 13 : 6 : back ? 11 : 9;
       pixel(wrist, -1, 5, 7, 0x281945);
       pixel(wrist, 4, 4, 3, 0xb245fc);
       pixel(wrist + 3, -3, 2, 8, 0xff4cf6);
       pixel(wrist + 3, pulse - 3, 1, 4, 0xffeeff);
+    }
+    if (m.capacity || gear.has('chamber') || gear.has('loader')) {
+      // Reinforced collar and slotted ceramic shoulder plates.
+      if (!side || sign === (facing === 0 ? -1 : 1)) {
+        pixel(shoulder-4,-17,7,9,0x101827);
+        pixel(shoulder-3,-18,5,8,0x53677e);
+        pixel(shoulder-3,-18,4,2,0xaec6d5);
+        pixel(shoulder-2,-15,4,4,0x233145);
+        pixel(shoulder-2,-15,3,1,0x79e8ff);
+        pixel(shoulder-2,-13,3,1,0x658193);
+      }
+    }
+    if (gear.has('frost') || gear.has('mirror') || gear.has('phase')) {
+      const tint = gear.has('frost') ? 0x7fefff : 0xd192ff;
+      const ear = side ? (facing === 0 ? -1 : 1)*sign : 1;
+      if (ear > 0) {
+        pixel(5,-25,3,6,0x201c3c);
+        pixel(6,-25,1,4,tint);
+        pixel(6,-26,1,1,0xefe6ff);
+        pixel(7,-23,2,2,tint);
+      }
     }
     if (drone || active) {
       const y = -16 - Number(pulse === 1 || pulse === 2) - (active ? 3 : 0);
@@ -148,19 +183,24 @@ export class DiverTech {
   private direction = -1;
   private ventAt = 0;
   private sparkAt = 0;
-  private damaged = false;
+  private painted = false;
   constructor(private scene: Phaser.Scene) {
     this.layer = scene.add.graphics().setDepth(13.05).setScale(.5);
   }
   hide() { this.layer.setVisible(false); }
   draw(pilot: Phaser.GameObjects.Image, gear: ReadonlySet<ImplantId>, profile: CyberProfile,
     facing: number, time: number, active: boolean, fx: Effects, integrity: number, spores=0) {
-    if (!spores && !gear.size && integrity >= .8 && !this.damaged) return;
-    this.layer.setPosition(pilot.x, pilot.y);
+    if (!spores && !gear.size && integrity >= .8) {
+      if (this.painted) this.layer.clear();
+      this.painted = false;
+      this.direction = -1;
+      return;
+    }
+    this.layer.setPosition(pilot.x, pilot.y).setAlpha(pilot.alpha);
     if (time < this.next && this.direction === facing) return;
     this.next = time + (fx.light ? .22 : .12);
     this.direction = facing;
-    this.damaged = integrity < .8;
+    this.painted = true;
     this.layer.clear();
     paint((x, y, w, h, color) => this.layer.fillStyle(color).fillRect(x, y, w, h), gear, profile, facing, Math.floor(time * 7), active, integrity, spores);
     if (integrity < .55 && fx.flashes && !fx.light && time > this.sparkAt) {
@@ -186,7 +226,7 @@ export class DiverTech {
       paint((x, y, w, h, color) => {
         context.fillStyle = '#' + color.toString(16).padStart(6, '0');
         context.fillRect(i * 64 + x + 32, y + 32, w, h);
-      }, gear, profile, 2, i, active, integrity, spores);
+      }, gear, profile, 2, i, active, integrity, spores, true);
     }
   }
 }

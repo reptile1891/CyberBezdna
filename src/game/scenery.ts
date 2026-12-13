@@ -429,7 +429,8 @@ export class Scenery {
     for (const index of known) this.revealTile(index % MAP_W, Math.floor(index / MAP_W));
   }
 
-  tintAt(position: Point) { return this.neon?.tintAt(position) ?? 0xffffff; }
+  lightAt(position: Point) { return this.neon?.lightAt(position); }
+  tintAt(position: Point) { return this.lightAt(position)?.tint ?? 0xffffff; }
 
   quality(light: boolean) {
     if (light === this.lightMode) return;
