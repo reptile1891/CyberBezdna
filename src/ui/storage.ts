@@ -1,3 +1,4 @@
+import { emptyLeads, validLeads, type Leads } from '../game/data/leads';
 import { readRoom, type RoomStyle } from '../game/data/room';
 import { validCity, type City } from '../game/city';
 import { lineIds } from '../game/data/metro-lines';
@@ -30,6 +31,7 @@ export interface Settings extends Mix {
   uiScale: number; textSize: number; keys: KeyBindings; touch: TouchOptions;
 }
 export interface Stats {
+  leads: Leads;
   playerName?: string;
   profileId?: string;
   savedAt?: number;
@@ -64,6 +66,7 @@ const settings: Settings = {
   quality: 'full', art: 'authored', debug: false, uiScale: 100, textSize: 100, keys: defaultKeys(), touch: defaultTouch()
 };
 const initialStats: Stats = {
+  leads:emptyLeads(),
   room:readRoom(null,0),
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
   starter: 'standard', unlockedStarters: [], activeRun: null, history: [], records: [], story: emptyStory(), endings: [], nextLine: false, tipsSeen: [], lessonProgress: 0, career: emptyCareer, residents: {}, errands: {}
@@ -220,6 +223,7 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
   if (activeRun) career.testedImplants = [...new Set([...career.testedImplants, ...activeRun.combat.implants])];
   const source = isObject(value) ? value : fallback;
   return { ...saved,
+    leads:validLeads(saved.leads) ? structuredClone(saved.leads) : emptyLeads(),
     playerName: cleanName(source.playerName),
     profileId: typeof source.profileId === 'string' ? source.profileId : undefined,
     savedAt: count(source.savedAt) && source.savedAt < 8640000000000000 ? source.savedAt : undefined,
@@ -326,7 +330,7 @@ export function parseBackup(text: string): Backup | null {
         value.savedAt >= 8640000000000000 || !isObject(value.stats) || !isObject(value.settings)) return null;
     const profile = value.stats;
     if (!['runs', 'wins', 'evacuations', 'cores', 'kills'].every(key => count(profile[key])) ||
-        (profile.city!==undefined && !validCity(profile.city as City)) || !Array.isArray(profile.history) || profile.history.length > HISTORY_LIMIT || !profile.history.every(isRunRecord) ||
+        (profile.leads!==undefined && !validLeads(profile.leads as Leads)) || (profile.city!==undefined && !validCity(profile.city as City)) || !Array.isArray(profile.history) || profile.history.length > HISTORY_LIMIT || !profile.history.every(isRunRecord) ||
         !Array.isArray(profile.records) || !profile.records.every(isRecordId) ||
         !Array.isArray(profile.unlockedStarters) || !profile.unlockedStarters.every(isUnlockableStarter) ||
         !isObject(profile.story) || !Array.isArray(profile.endings) || !profile.endings.every(isEndingId) ||

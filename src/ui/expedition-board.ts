@@ -1,3 +1,4 @@
+import { objective } from '../game/data/leads';
 import { shift, shiftKey } from '../game/data/second-shift';
 import type { BiomeId } from '../game/biomes';
 import { lines, lineIds, lineProgress } from '../game/data/metro-lines';
@@ -61,6 +62,7 @@ export function boardMarkup(stats: Stats, plan: ExpeditionPlan, offers: Contract
     ${plan.extended ? `<div class="line-job"><strong>Вторая смена · 6 глубин по 15 секторов</strong>
       <p>В день Обрыва двенадцать железнодорожников вернулись на станцию за детьми. Помоги Кире выяснить, куда ушёл их поезд.</p>
       Помимо двух реле и босса, на каждом этаже зачисти три узла ◉ на карте. У шлюза реши, кому помочь. Записи останутся в архиве даже после гибели.</div>` : ''}
+    ${plan.mode==='campaign' && stats.leads.active!==undefined ? '<p class="line-job">Личное дело · '+objective(stats.leads)+'</p>' : ''}
     ${line && plan.line ? `<div class="line-job"><strong>${line.name} · ${line.layout}</strong>
       ${stats.errands[plan.line] ? `<p>«${line.title}» · запись доставлена${stats.errands[plan.line]==='waiting'?' · поговори в убежище':''}.</p>` :
         `<p>${line.speaker} · «${line.request}»</p><b>${line.goal} и вернись живым.</b> Поговори в убежище, чтобы получить снимок.`}

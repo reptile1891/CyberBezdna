@@ -15,9 +15,10 @@ export interface District {
   boss?: boolean;
   scar?: { style: number; fixture: string };
 }
-export interface Rival { index:number; gun:WeaponId; biome:BiomeId }
+export interface Rival { index:number; gun:WeaponId; biome:BiomeId; escaped?:boolean; meetings?:number }
 export function validRival(value:Rival) {
-  return !!value && Number.isInteger(value.index) && value.index>=0 && value.index<hunters.length &&
+  return !!value && (value.escaped===undefined || typeof value.escaped==='boolean') &&
+    (value.meetings===undefined || Number.isSafeInteger(value.meetings) && value.meetings>=1) && Number.isInteger(value.index) && value.index>=0 && value.index<hunters.length &&
     typeof value.gun==='string' && Object.hasOwn(weapons,value.gun) && isBiome(value.biome);
 }
 

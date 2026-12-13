@@ -7,9 +7,9 @@ import type { NetworkGrid } from './network-grid';
 import type { Colony } from './colony';
 import type { Anomalies } from './anomalies';
 import type { Industry } from './industry';
-import { blocked } from './motion';
+import { blocked, move } from './motion';
 import { gap, type Outing } from './outings';
-import { inRoom, randomFrom, TILE, Tile, type Metro, type Point, type Room } from './world';
+import { inRoom, randomFrom, TILE, Tile, solid, type Metro, type Point, type Room } from './world';
 
 interface Systems {
   view: View; audio: Audio; fx: Effects; force: EnemyForce;
@@ -50,6 +50,8 @@ export class DistrictPulse {
   private ink: Phaser.GameObjects.Graphics;
   private rail?: ReturnType<typeof railway>;
   private active = false;
+  private flooded = false;
+  private waterFrame = -1;
   constructor(scene:Phaser.Scene, private metro:Metro, private outing:Outing, private h:Systems, passengerStop?:number) {
     this.ink = scene.add.graphics().setDepth(5.36);
     const rand = randomFrom(metro.seed ^ 0x4abc845);
@@ -59,11 +61,19 @@ export class DistrictPulse {
       const room = choices[Math.floor(rand()*choices.length)];
       if (room) outing.surge = { roomId:room.id, age:0, stage:0 };
     }
+    if (!outing.flood && ['metro','slums','iron'].includes(metro.biome) && rand()<.48) {
+      const pipe=metro.rooms.filter(r=>r.kind==='combat' && !r.safe && !r.cleared && r.id!==outing.surge?.roomId &&
+        r.id!==passengerStop && r.id!==outing.guest?.roomId && r.id!==outing.rescue?.roomId &&
+        (metro.biome==='metro' ? [1,2,4,9,10].includes(r.style) : /цех|тоннел|шахт|дренаж|ремонт|мастерск|конвейер|склад|коллектор/i.test(r.name)));
+      const room=pipe[Math.floor(rand()*pipe.length)];
+      if(room) outing.flood={roomId:room.id,age:0};
+    }
     const room = metro.rooms.find(r=>r.id===outing.surge?.roomId);
     if (room && metro.biome === 'metro') this.rail = railway(metro,room);
   }
 
   get timer() {
+    if(this.flooded && this.outing.flood) return 'Прорыв трубы · '+Math.ceil(10-this.outing.flood.age)+' с';
     const s = this.outing.surge;
     if (!this.active || !s || s.age>=12) return '';
     const name = {metro:'Грузовой',slums:'Столкновение банд',iron:'Аварийный пуск',rot:'Споры',data:'Сбой опознавания',zero:'Искажение'}[this.metro.biome];
@@ -71,7 +81,50 @@ export class DistrictPulse {
     return name+' · '+Math.max(1, Math.ceil(duration-s.age))+' с';
   }
 
+  // The flow follows the service channel. Raised side strips remain dry.
+  private flood(room:Room, player:Point, dt:number) {
+    const f=this.outing.flood;
+    if (!f || f.age>=10 || room.id!==f.roomId || !inRoom(room,player.x,player.y) ||
+        room.safe || room.kind!=='combat') return false;
+    const h=this.h, dir=room.id%2 ? 1 : -1;
+    if (h.industry?.terminalPosition(true) && !h.industry.terminalPosition()) { f.age=10; return false; }
+    if (!f.age) {
+      h.view.transmit(['Кира','Прорвало трубу! Вода снесёт и тебя, и патруль. По краям прохода сухо.'],'urgent');
+      h.audio.play('mill-steam',.74,.65);
+    }
+    const last=f.age;
+    f.age=Math.min(10,last+dt);
+    const mid=room.y*TILE+8;
+    if(f.age>=2 && f.age<9) {
+      const flow=dir*dt*(20+9*Math.sin(f.age*4));
+      if(Math.abs(player.y-mid)<39) move(this.metro,player,flow,0,7);
+      for(const e of h.force.active) if(e.hp>0 && e.room===room && Math.abs(e.y-mid)<39 && inRoom(room,e.x,e.y))
+        move(this.metro,e,flow,0,e.radius);
+      if(Math.floor(last)!==Math.floor(f.age)) h.audio.play('step-wet',.63,.37);
+    }
+    const frame=Math.floor(f.age*(h.fx.light ? 5 : 12));
+    if(this.waterFrame===frame) return true;
+    this.waterFrame=frame;
+    const g=this.ink.clear(), span=Math.floor(room.width/2);
+    const strength=Math.min(1,f.age/2,10-f.age);
+    for(let i=-span;i<=span;i++) for(let j=-2;j<=2;j++){
+      if (solid(this.metro.tiles[room.y+j][room.x+i])) continue;
+      const x=(room.x+i)*TILE,y=(room.y+j)*TILE;
+      const k=(i*17+j*31+200)%13;
+      g.fillStyle(0x1b8cbb,(.16+k*.009)*strength).fillRect(x,y,16,16);
+      if(j===0 && !(i%3)) g.lineStyle(1,0x93f1ff,.75*strength)
+        .strokePoints([{x:x+8-dir*3,y:y+4},{x:x+8+dir*2,y:y+8},{x:x+8-dir*3,y:y+12}]);
+      const offset=(Math.floor(f.age*23)+k)%12;
+      g.fillStyle(0xb1faff,(.26+k*.022)*strength).fillRect(x+(dir===1 ? offset : 11-offset),y+k,5,1);
+    }
+    return true;
+  }
+
   tick(room:Room, player:Point, dt:number) {
+    const wet=this.flooded;
+    this.flooded=this.flood(room,player,dt);
+    if(this.flooded) { this.active=false; return; }
+    if(wet) {this.ink.clear(); this.waterFrame=-1;}
     const s=this.outing.surge, h=this.h, biome=this.metro.biome;
     if (!s || s.age>=12 && !this.active) return;
     if (this.active) this.ink.clear();

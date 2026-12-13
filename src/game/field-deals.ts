@@ -62,7 +62,7 @@ export class FieldDeals {
     const choices=[this.gun(hunter.weapon, take),this.tech(s.hunter,take)];
     if(s.rival && s.rival.gun!==hunter.weapon) choices.unshift(this.gun(s.rival.gun,take));
     this.view.encounter(hunter.name, 'ТРОФЕЙ · ОХОТНИК',
-      (s.rival ? 'Вот и твой «'+weapons[s.rival.gun].name+'». ' : '')+'Заряда ключа хватит на один замок.',choices);
+      (s.rival?.escaped ? 'Нашёлся сменный комплект. ' : s.rival ? 'Вот и твой «'+weapons[s.rival.gun].name+'». ' : '')+'Заряда ключа хватит на один замок.',choices);
   }
 
   guest(g: Guest) {

@@ -6,7 +6,7 @@ import type { Effects } from './fx';
 type Ink = (x: number, y: number, w: number, h: number, color: number) => void;
 
 // Same 64 px rig as the diver atlas. Coordinates are relative to the spine.
-function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, facing: number, tick: number, active: boolean, integrity: number) {
+function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, facing: number, tick: number, active: boolean, integrity: number, spores=0) {
   const pulse = tick % 6;
   const side = facing === 0 || facing === 4;
   const back = facing >= 5;
@@ -90,6 +90,15 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
     if (m.cooling || m.heatBonus || m.heatReduction) {
       for (let i=0;i<3;i++) pixel(3+i*2, -13+i, 1, 4, pulse===i ? 0xffe684 : 0xbb6348);
     }
+    // Pressure gauge on the harness. First two bands remain visible below critical.
+    if (profile.tier && !side) {
+      for (let i=0;i<profile.tier;i++)
+        pixel(3, -3+i*3, 3, 2, i===0 ? 0xffdf7e : i===1 ? 0xff9857 : 0xff4a5d);
+    }
+    if (gear.has('magneticBoot') || gear.has('arcBoots')) {
+      pixel(5,10,5,4,0x13182e);
+      pixel(6,11,4,1,gear.has('magneticBoot') ? 0x7dc7ff : 0xff59c9);
+    }
     if (profile.tier === 3) {
       for (let i=0;i<3;i++) {
         pixel(shoulder+4+i*3, -9+i*2, 4, 6, 0x593140);
@@ -100,6 +109,15 @@ function paint(ink: Ink, gear: ReadonlySet<ImplantId>, profile: CyberProfile, fa
       pixel(2, 2, 3, 2, 0xff7832);
       pixel(shoulder, -6, 4, 2, 0xff9233);
     }
+  }
+  // Residue accumulated in the labs. Cosmetic only, stays on this suit after descent.
+  for(let n=0;n<spores;n++) {
+    const x=(facing===4 ? -1 : 1)*[7,-9,2][n], y=[-7,1,6][n];
+    ink(x-1,y,5,4,0x183a38);
+    ink(x,y-2,3,7,0x4a872b);
+    ink(x+2,y+4,2,3,0x8bc93d);
+    ink(x,y-1,2,2,pulse===n ? 0xeeff99 : 0xb6ed56);
+    ink(x-2,y+3,2,2,0x8ec753);
   }
   if (integrity < .8) {
     const seam = side && facing === 4 ? -7 : 6;
@@ -136,15 +154,15 @@ export class DiverTech {
   }
   hide() { this.layer.setVisible(false); }
   draw(pilot: Phaser.GameObjects.Image, gear: ReadonlySet<ImplantId>, profile: CyberProfile,
-    facing: number, time: number, active: boolean, fx: Effects, integrity: number) {
-    if (!gear.size && integrity >= .8 && !this.damaged) return;
+    facing: number, time: number, active: boolean, fx: Effects, integrity: number, spores=0) {
+    if (!spores && !gear.size && integrity >= .8 && !this.damaged) return;
     this.layer.setPosition(pilot.x, pilot.y);
     if (time < this.next && this.direction === facing) return;
     this.next = time + (fx.light ? .22 : .12);
     this.direction = facing;
     this.damaged = integrity < .8;
     this.layer.clear();
-    paint((x, y, w, h, color) => this.layer.fillStyle(color).fillRect(x, y, w, h), gear, profile, facing, Math.floor(time * 7), active, integrity);
+    paint((x, y, w, h, color) => this.layer.fillStyle(color).fillRect(x, y, w, h), gear, profile, facing, Math.floor(time * 7), active, integrity, spores);
     if (integrity < .55 && fx.flashes && !fx.light && time > this.sparkAt) {
       fx.atmosphere({x: pilot.x + (facing === 4 ? 3 : -4), y: pilot.y - 3}, 'spark', 0xffbc53, -2);
       this.sparkAt = time + (integrity < .28 ? 1.65 : 3.8);
@@ -155,7 +173,7 @@ export class DiverTech {
     }
   }
 
-  portrait(canvas: HTMLCanvasElement, gear: ReadonlySet<ImplantId>, profile: CyberProfile, active: boolean, integrity: number) {
+  portrait(canvas: HTMLCanvasElement, gear: ReadonlySet<ImplantId>, profile: CyberProfile, active: boolean, integrity: number, spores=0) {
     const context = canvas.getContext('2d')!;
     const atlas = this.scene.textures.get('metro-pilot-diver');
     const source = atlas.getSourceImage() as HTMLImageElement;
@@ -168,7 +186,7 @@ export class DiverTech {
       paint((x, y, w, h, color) => {
         context.fillStyle = '#' + color.toString(16).padStart(6, '0');
         context.fillRect(i * 64 + x + 32, y + 32, w, h);
-      }, gear, profile, 2, i, active, integrity);
+      }, gear, profile, 2, i, active, integrity, spores);
     }
   }
 }

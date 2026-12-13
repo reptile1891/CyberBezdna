@@ -1,3 +1,5 @@
+import { rotEnemies } from './data/rot-gear';
+import { cases, type Evidence } from './data/leads';
 import { planLandmark, visitPlace } from './landmarks';
 import { shift, shiftKey, shiftRewards } from './data/second-shift';
 import { lines, lineProgress } from './data/metro-lines';
@@ -667,7 +669,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.strange = this.dive || this.telemetry.strange ? undefined : oddity(this.metro.biome, this.metro.seed,
       stats.story.flags.includes('recovery-explained'), stats.story.read.includes('data.victory'));
     this.incidents = new Incidents(this, this.metro, this.elapsed);
-    this.echo = site ? new Echo(this, structuredClone(site)) : undefined;
+    this.echo = site ? new Echo(this, structuredClone(site), this.metro) : undefined;
     const person=distress[this.metro.biome];
     const outing = this.options.checkpoint?.outing ? structuredClone(this.options.checkpoint.outing) :
       planOuting(this.metro, site ? [...this.loot, site] : this.loot, stats.story.flags.includes('recovery-explained'),
@@ -1161,13 +1163,31 @@ export class Run extends Phaser.Scene implements RunView {
       this.elapsed >= this.battleUntil && this.quiet();
   }
 
+  private evidence(on:Evidence) {
+    if (this.dive || this.trial || this.telemetry.evidence) return;
+    const book=this.options.view.stats.leads, id=book.active;
+    if (id===undefined) return;
+    const stage=book.stages[id], step=cases[id].steps[stage];
+    if (step?.biome!==this.metro.biome || step.on!==on) return;
+    this.telemetry.evidence={id,stage};
+    this.options.view.transmit(step.line);
+  }
+
   private interact() {
     const field = this.encounters.nearby();
     if (field && !this.nearby) { field.action(); return; }
     if (this.echo?.near && !this.nearby) {
       const first = !this.echo.site.read;
-      this.options.view.readEcho(this.echo.inspect(), first);
-      if (first) this.telemetry.nextCall = this.elapsed + 15;
+      const salvage=this.echo.salvage;
+      const signal=this.echo.inspect();
+      if (first) {
+        this.credits+=salvage.credits;
+        this.cores+=salvage.cores;
+        this.telemetry.nextCall = this.elapsed + 15;
+        this.options.view.saveActive();
+        this.options.audio.play('pickup',.76);
+      }
+      this.options.view.readEcho(signal, first, salvage);
       return;
     }
     if (!this.nearby) {
@@ -1270,6 +1290,8 @@ export class Run extends Phaser.Scene implements RunView {
       this.credits += 20;
       this.cores++;
       this.expedition.relays++;
+      this.evidence('relay');
+      if (this.expedition.relays===2) this.evidence('pair');
       this.collectParcel();
       const bonus = this.encounters.complete('relay');
       this.security?.add(this.condition === 'alarm' ? 29 : 9);
@@ -1283,6 +1305,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.cores++;
       if (loot.room === this.metro.secret) {
         this.expedition.archives++;
+        this.evidence('secret');
         this.collectParcel();
       }
       loot.used = true;
@@ -1788,6 +1811,7 @@ export class Run extends Phaser.Scene implements RunView {
         else audio.score(`score-${this.metro.biome}`);
         this.story('contact');
         this.story('victory');
+        this.evidence('boss');
         const cores = expeditionBossReward(this.metro.biome, this.dive);
         this.cores += cores;
 
@@ -1841,6 +1865,8 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.ended || this.room.safe ||
         (!triggeredTrap && (this.elapsed < this.protectedUntil || this.elapsed < this.dashEnd))) return;
     const suffered = this.combat.absorb(amount);
+    if (from==='colony' || Object.hasOwn(rotEnemies,from))
+      this.telemetry.spores=Math.min(3,(this.telemetry.spores ?? 0)+1);
     this.telemetry.wear = Math.min(100,(this.telemetry.wear ?? 0)+amount*.68);
     if (suffered > 0) {
       this.telemetry.incoming.push({ from, loss: Math.min(this.hp, suffered), time: this.elapsed });
@@ -1871,8 +1897,8 @@ export class Run extends Phaser.Scene implements RunView {
     }
     if (this.hp === 0) {
       const hunt=this.encounters.state;
-      if (ownerId!==undefined && ownerId===hunt.hunterId && !hunt.trophy && this.telemetry.city) {
-        this.telemetry.city.rival={index:hunt.hunter,gun:this.guns[this.activeSlot].id,biome:this.metro.biome};
+      if (ownerId!==undefined && ownerId===hunt.hunterId && !hunt.escaped && !hunt.trophy && this.telemetry.city) {
+        this.telemetry.city.rival={index:hunt.hunter,meetings:this.telemetry.city.rival?.meetings ?? 1,gun:this.guns[this.activeSlot].id,biome:this.metro.biome};
       }
       this.finish('death');
     }
@@ -2035,7 +2061,7 @@ export class Run extends Phaser.Scene implements RunView {
   }
 
   portrait(canvas: HTMLCanvasElement) {
-    this.rig.portrait(canvas, this.implants, this.cyber, !!this.combat.droneCount, this.suitIntegrity);
+    this.rig.portrait(canvas, this.implants, this.cyber, !!this.combat.droneCount, this.suitIntegrity, this.telemetry.spores);
   }
   get implants() { return this.combat.augments; }
   get cyber() { return this.combat.profile; }
@@ -2209,7 +2235,7 @@ export class Run extends Phaser.Scene implements RunView {
         .setRotation(direction);
       this.pilot.setRotation(this.aim);
     }
-    this.rig.draw(this.pilot, this.implants, this.cyber, facingOctant(this.aim), this.elapsed, !!this.combat.droneCount, this.fx, this.suitIntegrity);
+    this.rig.draw(this.pilot, this.implants, this.cyber, facingOctant(this.aim), this.elapsed, !!this.combat.droneCount, this.fx, this.suitIntegrity, this.telemetry.spores);
     const light = this.range ? 0xffffff : this.scenery.tintAt(this.player);
     this.pilot.setTint(hurt < 0.055 ? 0xffbdcb : light);
     this.pilotLegs.setTint(light);
@@ -2607,7 +2633,12 @@ export class Run extends Phaser.Scene implements RunView {
 
   private interactionPrompt(): { label: string; ready: boolean; detail: string; terminal?: Hud['interactionTerminal'] } {
     const terminal = this.environmentTerminal;
-    if (this.echo?.near && !this.nearby) return { label: 'Прочитать биосигнал', ready: true, detail: 'Позывной «Риф» · Прошлый спуск' };
+    if (this.echo?.near && !this.nearby) {
+      const {credits,cores}=this.echo.salvage;
+      const items=[cores ? '1 ядро' : '',credits ? credits+' кр.' : ''].filter(Boolean).join(' · ');
+      return { label: this.echo.site.read ? 'Перечитать запись' : 'Осмотреть тело', ready: true,
+        detail: 'Позывной «Риф» · '+(!this.echo.site.read && items ? 'Вернуть '+items : 'Прошлый спуск') };
+    }
     const label = this.interactionLabel();
     const item = this.nearby;
     const field = this.encounters.nearby();

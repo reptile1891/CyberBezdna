@@ -443,6 +443,19 @@ export class EnemyForce {
     for (const sector of this.sectors.values()) if (sector.some(enemy => enemy.hp > 0 && ids.includes(enemy.id))) return true;
     return false;
   }
+  // Winch extraction is not a death. Remove the active and dormant references together.
+  withdraw(id:number) {
+    for (const units of this.sectors.values()) {
+      const index=units.findIndex(e=>e.id===id && e.hp>0);
+      if (index<0) continue;
+      const [enemy]=units.splice(index,1);
+      const slot=this.active.indexOf(enemy);
+      if (slot>=0) this.active.splice(slot,1);
+      this.awakeUntil.delete(enemy);
+      enemy.sprite.destroy();
+      return enemy;
+    }
+  }
   get liveCount() { return this.active.reduce((count, enemy) => count + Number(enemy.hp > 0), 0); }
 
   damage(enemy: Enemy, amount: number, time: number, knock?: Point, push = true) {

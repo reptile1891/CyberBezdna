@@ -129,7 +129,40 @@ export class Incidents {
       if (right > left) g.fillStyle(color, alpha).fillRect(left, Math.round(y), right-left, h);
     };
     pane(l, -8, w, 26, 0x080622, .32);
-    if (this.strange === 'ward') {
+    if (this.strange==='shadow') {
+      pane(-13,-12,26,24,0x102432);
+      pane(-11,-11,22,22,0x8ac6c5);
+      const x=Math.floor(4-t*5);
+      if(t<2.6){
+        pane(x,-9,5,5,0x16112a);
+        pane(x-2,-4,9,9,0x171628);
+        for(const k of [-1,1]) pane(x+1+k*(2+Math.sin(t*7)),5,3,6,0x171628);
+      }
+      const close=Math.min(11,Math.max(0,Math.floor((t-1.6)*8)));
+      for(const side of [-1,1]) pane(side<0?-11:11-close,-11,close,22,0x353351);
+    } else if(this.strange==='coffee') {
+      pane(l,-9,w,18,0x142538);
+      for(const x of [-14,6]) pane(x,-7,8,11,0x206271);
+      pane(-8,4,16,2,0xec946b);
+      pane(-3,-1,6,5,0xffdbac);
+      pane(-3,-1,6,1,0x894122);
+      pane(3,0,2,3,0xffdbac);
+      for(let i=0;i<7;i++) pane(Math.sin(i+t*5)*1.6,-2-i,2,1,0xffefcf,.6-i*.07);
+    } else if(this.strange==='dial') {
+      pane(-8,-2,16,9,0xad2449);
+      pane(-4,-2,8,7,0x390e29);
+      for(let i=0;i<6;i++) pane(-3+(i%3)*2,Math.floor(i/3)*3,1,2,0xffaf7b);
+      const y=t>2 ? -10 : -6+frame%2;
+      pane(-10,y,20,3,0xfa495a);
+      for(const x of [-10,5]) pane(x,y,5,5,0xff7d72);
+    } else if(this.strange==='print') {
+      pane(-13,-7,26,15,0x343243);
+      pane(-11,-4,22,8,0x100c1e);
+      const x=Math.floor(Math.min(8,-10+t*7));
+      pane(-10,0,x+10,2,0xe3934b);
+      pane(x,-5,2,8,0xffeb93);
+      if(t>2.6) pane(6,1,3,3,0xffba57);
+    } else if (this.strange === 'ward') {
       // Four staggered rows reflected in an observation window.
       pane(l, -10, w, 23, 0x072433);
       for (let i=0; i<20; i++) {

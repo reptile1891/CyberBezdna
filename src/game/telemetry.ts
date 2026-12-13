@@ -1,3 +1,4 @@
+import { cases } from './data/leads';
 import { validCity, type City } from './city';
 import { enemies, implants, weapons } from './catalog';
 import type { EnemyId, ImplantId, WeaponId } from './catalog';
@@ -11,6 +12,8 @@ type Scores<T extends string> = Partial<Record<T, number>>;
 export interface Telemetry {
   city?: City;
   assisted?: boolean;
+  evidence?: { id:number; stage:number };
+  spores?: number;
   wear?: number;
   revived?: boolean;
   echoes?: number;
@@ -35,7 +38,9 @@ const scores = (map: Scores<string>, catalog: object) => map && typeof map === '
   Object.entries(map).every(([key, amount]) => Object.hasOwn(catalog, key) && valid(amount!));
 
 export function validTelemetry(t: Telemetry) {
-  return !!t && (t.wear === undefined || valid(t.wear) && t.wear <= 100) && (t.assisted === undefined || typeof t.assisted === 'boolean') && (t.revived === undefined || typeof t.revived === 'boolean') &&
+  return !!t && (t.evidence===undefined || !!t.evidence && Number.isInteger(t.evidence.id) &&
+    Number.isInteger(t.evidence.stage) && !!cases[t.evidence.id]?.steps[t.evidence.stage]) &&
+    (t.spores===undefined || valid(t.spores) && t.spores<=3) && (t.wear === undefined || valid(t.wear) && t.wear <= 100) && (t.assisted === undefined || typeof t.assisted === 'boolean') && (t.revived === undefined || typeof t.revived === 'boolean') &&
     (t.echoes === undefined || Number.isSafeInteger(t.echoes) && t.echoes >= 0) &&
     (t.memory === undefined || ['volley','pulse','drone'].includes(t.memory)) && (t.city === undefined || validCity(t.city)) &&
     (t.strange === undefined || typeof t.strange === 'boolean') && scores(t.guns, weapons) && scores(t.modules, implants) &&

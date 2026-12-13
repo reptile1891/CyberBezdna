@@ -11,6 +11,7 @@ export type Guest = Site & {
   index: number; hp: number; state: 'waiting' | 'ally' | 'down' | 'gone';
   call?: 'pending' | 'marked' | 'contact' | 'sold' | 'declined';
   job?: 'relay' | 'exit' | 'done';
+  distress?:boolean; aided?:boolean;
   betrayed?: boolean;
   ready: number; met: boolean; familiar: boolean; robbed: number; escape?: number;
 };
@@ -19,12 +20,15 @@ export interface Outing {
   rival?:Rival;
   guest?: Guest;
   rescue?: Site & { id:ResidentId; called?:boolean; destination?:Destination };
+  flood?:{roomId:number; age:number};
   surge?: {roomId:number; age:number; stage:number; marks?:Point[]; hits?:number[]};
   cache?: Site & { index: number; prize: number; done: boolean };
   post?: Site & { sided: boolean; rested: boolean; bought: boolean };
   rep: Record<Gang, number>;
   hunter: number;
   hunterId?: number;
+  withdrawAt?:number;
+  escaped?:boolean;
   hunterFire?: number;
   trophy?: Site & { done: boolean };
   pursuit?: Gang;
@@ -109,15 +113,18 @@ export function validOuting(s: Outing, position: (p: unknown) => boolean) {
   if (rescue!==undefined && (!rescue || !site(rescue) || !isResident(rescue.id) ||
       rescue.called!==undefined && !flag(rescue.called) ||
       rescue.destination!==undefined && rescue.destination!=='station' && rescue.destination!=='home')) return false;
+  if (s.flood!==undefined && (!s.flood || !count(s.flood.roomId,16) || !time(s.flood.age) || s.flood.age>10)) return false;
   if (surge !== undefined && (!surge || !count(surge.roomId,16) || !time(surge.age) || surge.age > 12 ||
       !count(surge.stage,4) || surge.marks !== undefined && (!Array.isArray(surge.marks) || surge.marks.length > 2 ||
       !surge.marks.every(position)) || surge.hits !== undefined && (!Array.isArray(surge.hits) ||
       surge.hits.length > 64 || !surge.hits.every(id=>id===-1 || count(id))))) return false;
-  return (s.hunterFire === undefined || time(s.hunterFire)) && count(s.hunter, hunters.length) && (s.hunterId === undefined || count(s.hunterId)) && gang(s.pursuit) &&
+  return (s.withdrawAt===undefined || time(s.withdrawAt) && s.hunterId!==undefined) &&
+    (s.escaped===undefined || flag(s.escaped)) && (s.hunterFire === undefined || time(s.hunterFire)) && count(s.hunter, hunters.length) && (s.hunterId === undefined || count(s.hunterId)) && gang(s.pursuit) &&
     (guest === undefined || site(guest) && count(guest.index, divers.length) && time(guest.hp) && guest.hp <= 72 &&
       ['waiting','ally','down','gone'].includes(guest.state) && time(guest.ready) && count(guest.robbed, 16) &&
       (guest.call === undefined || ['pending','marked','contact','sold','declined'].includes(guest.call)) &&
       (guest.job === undefined || ['relay','exit','done'].includes(guest.job)) &&
+      (guest.distress===undefined || flag(guest.distress)) && (guest.aided===undefined || flag(guest.aided)) &&
       (guest.betrayed === undefined || flag(guest.betrayed)) && flag(guest.met) && flag(guest.familiar) && (guest.escape === undefined || time(guest.escape))) &&
     (cache === undefined || site(cache) && count(cache.index, enclaves.length) && flag(cache.done) &&
       count(cache.prize, Math.min(legendIds.length, curseIds.length))) &&

@@ -1,5 +1,5 @@
 import { places } from './data/places';
-import { weapons } from './catalog';
+import { weapons, enemies } from './catalog';
 import { residents, type Destination } from './data/residents';
 import { bond, remember, voices } from './data/contacts';
 import type Phaser from 'phaser';
@@ -14,7 +14,7 @@ import { inRoom } from './world';
 import { animate } from './animation';
 import { facingOctant } from './enemy-art';
 import { blocked, canSee, move } from './motion';
-import { divers, enclaves, hunters } from './data/outcasts';
+import { divers, enclaves, hunters, warrants } from './data/outcasts';
 import { factions, FieldDeals, type Services } from './field-deals';
 import { gap, type Guest, type Outing, type Site } from './outings';
 
@@ -337,6 +337,17 @@ export class Encounters {
     }
     const target = !g.robbed && !this.room.safe && this.h.force.active.find(e =>
       e.hp > 0 && (e.room.kind === 'combat' || g.state === 'ally' && this.room.kind === 'boss') && gap(g,e) < 159 && canSee(metro,g,e));
+    if (g.state==='waiting' && !g.met && !g.betrayed && !thief && !g.robbed) {
+      if (target && !g.distress) {
+        g.distress=true;
+        this.h.view.transmit([who.name,'Риф, меня прижали! Я отвлеку их, попробуй зайти сбоку.']);
+      } else if (g.distress && !g.aided && this.room.id===g.roomId && this.room.cleared && !this.h.shots.hasHostile) {
+        g.aided=true;
+        remember(this.r.telemetry.city,g.index,1);
+        this.h.view.transmit([who.name,'Спасибо, что не прошёл мимо. Если ещё встретимся, прикрою.']);
+        this.h.view.saveActive();
+      }
+    }
     const look = target || player;
     this.aim = Math.atan2(look.y - g.y, look.x - g.x);
     if (target && elapsed >= g.ready) {
@@ -407,16 +418,46 @@ export class Encounters {
     this.h.audio.play('threat');
   }
 
-  private pursuit(threat: number) {
+  private pursuit(threat: number, dt=0) {
     const s = this.state, h = this.h, room = this.room;
     const { player, elapsed, metro } = this.r;
     const hunter = hunters[s.hunter];
+    const contract=warrants[s.hunter];
     const threshold=s.rival ? 40 : 70;
     this.hunterGun.setVisible(false);
     this.hunterTag.setVisible(false);
-    if (s.hunterId !== undefined && !s.trophy) {
+    if (s.hunterId !== undefined && !s.trophy && !s.escaped) {
+      // Only a new hunter can withdraw. The rematch always has a decisive outcome.
+      if (s.withdrawAt!==undefined && elapsed>=s.withdrawAt) {
+        const unit=h.force.withdraw(s.hunterId);
+        delete s.withdrawAt;
+        if (unit && this.r.telemetry.city) {
+          s.escaped=true;
+          this.r.telemetry.city.rival={index:s.hunter,biome:metro.biome,gun:contract.gun,escaped:true,meetings:1};
+          if(h.seen(unit)) h.fx.burst(unit,hunter.tint,12,75);
+          h.view.notice(hunter.name+' · Уход на тросе. Новая встреча при угрозе 40');
+          h.view.saveActive();
+        }
+      }
       const e = h.force.active.find(unit => unit.id === s.hunterId && unit.hp > 0);
       if (e && e.sprite.visible && h.seen(e)) {
+        if (!s.rival && !this.r.telemetry.city?.rival && this.r.telemetry.city && s.withdrawAt===undefined &&
+            e.hp <= enemies[e.kind].hp*.53 && e.state!=='attack' && e.state!=='windup') {
+          s.withdrawAt=elapsed+2.7;
+          h.view.transmit([hunter.name,contract.flee],'urgent');
+          h.audio.at('door',e,1.3);
+        }
+        if (s.withdrawAt!==undefined) {
+          const left=s.withdrawAt-elapsed;
+          // Reuse recovery, so a wounded hunter can be interrupted by a lethal hit.
+          e.state='recover';
+          e.until=s.withdrawAt;
+          const away=Math.atan2(e.y-player.y,e.x-player.x);
+          if(left>1) move(metro,e,Math.cos(away)*dt*33,Math.sin(away)*dt*33,e.radius);
+          this.mark.lineStyle(1,hunter.tint,.92).strokeCircle(e.x,e.y,9+left*4)
+            .lineBetween(e.x,e.y-5,e.x,e.y-9-Math.min(39,(2.7-left)*46));
+          this.hunterTag.setText('Отход · '+Math.ceil(left)+' с');
+        }
         this.hunterTag.setVisible(true).setPosition(e.x, e.y-e.radius-10);
         const x = Math.round(e.x), y = Math.round(e.y), w = e.radius + 3;
         this.mark.lineStyle(1,hunter.tint,.88).strokeCircle(x,y,w);
@@ -432,7 +473,7 @@ export class Encounters {
         const gun=s.rival && weapons[s.rival.gun];
         const pattern=gun ? (gun.pellets>1 ? [-.32,0,.32] : gun.interval<.17 ? [-.11,.11] : [0]) :
           [[-.32,.32],[0],[-.2,.2],[-.42,0,.42]][s.hunter];
-        if (room.kind === 'combat' && !room.safe && elapsed >= (s.hunterFire ?? 0) && gap(e,player) < 142 &&
+        if (s.withdrawAt===undefined && room.kind === 'combat' && !room.safe && elapsed >= (s.hunterFire ?? 0) && gap(e,player) < 142 &&
             gap(e,player) > 46 && canSee(metro,e,player) && (e.silencedUntil ?? 0) <= elapsed) {
           s.hunterFire = elapsed + (gun ? 3.4+Math.min(gun.interval*3,2) : [3.8,4.6,4.5,5.3][s.hunter]);
           for(const side of pattern) h.shots.spawn(e,{ angle:aim+side, ownerId:e.id, shooter:e.kind,
@@ -459,7 +500,13 @@ export class Encounters {
       const [id] = h.force.deploy([wave],[kind],!wave.gang);
       if (id === undefined) return;
       if (wave.gang) s.pursuit = wave.gang;
-      else { s.hunterId = id; s.hunterFire = elapsed + 2.5; }
+      else {
+        s.hunterId = id;
+        s.hunterFire = elapsed + 2.5;
+        const rival=this.r.telemetry.city?.rival;
+        if(s.rival && rival) rival.meetings=(rival.meetings ?? 1)+1;
+        h.view.transmit([hunter.name, s.rival ? contract.again : contract.hail]);
+      }
       h.audio.play('reinforce');
       return;
     }
@@ -474,13 +521,16 @@ export class Encounters {
     if (!point) return;
     s.wave = { x:point.x, y:point.y, roomId:room.id, when:elapsed+2.35, gang };
     this.call(gang ? factions[gang] + ' выслали патруль по твою душу.' :
+      s.rival?.escaped ? 'Опять '+hunter.name+'. Новое оружие — '+weapons[s.rival.gun].name+'. '+hunter.warning :
       s.rival ? 'Снова '+hunter.name+'. Узнаёшь свой «'+weapons[s.rival.gun].name+'»? '+hunter.warning :
       'За тебя назначили награду. На хвосте ' + hunter.name + '. ' + hunter.warning);
     h.fx.field(point, amber, 18, 2.35, true);
   }
 
   slain(e: Enemy) {
-    if (e.id !== this.state.hunterId || this.state.trophy) return;
+    if (e.id !== this.state.hunterId || this.state.trophy || this.state.escaped) return;
+    delete this.state.withdrawAt;
+    this.h.view.transmit([hunters[this.state.hunter].name,warrants[this.state.hunter].last]);
     const room = this.r.metro.rooms.find(room => inRoom(room,e.x,e.y)) ?? this.room;
     if (this.state.rival && this.r.telemetry.city) delete this.r.telemetry.city.rival;
     this.state.trophy = { x:e.x, y:e.y, roomId:room.id, done:false };
@@ -595,7 +645,7 @@ export class Encounters {
         if (!this.h.fx.light && prop.site !== this.state.trophy) this.details(prop.site);
       }
     }
-    this.pursuit(threat);
+    this.pursuit(threat,dt);
     if (this.state.evacuation) this.evacuate(dt);
   }
 }

@@ -35,7 +35,7 @@ import { stationVariants } from './data/metro-station';
 import type { StationPlacement } from './data/metro-station';
 
 export type RunOutcome = 'victory' | 'evacuation' | 'death';
-export interface DeathSignal { gun: WeaponId; from: Attacker; loss: number; elapsed: number; cores: number }
+export interface DeathSignal { credits?: number; gun: WeaponId; from: Attacker; loss: number; elapsed: number; cores: number }
 export interface EchoSite extends Point { signal: DeathSignal; roomId: number; read: boolean }
 export type RunRecord = {
   city?: City;
@@ -129,7 +129,7 @@ function position(value: unknown) {
 }
 
 function isSignal(signal: DeathSignal) {
-  return !!signal && inCatalog(signal.gun, weapons) && (inCatalog(signal.from, enemies) || inCatalog(signal.from, hazards)) &&
+  return !!signal && (signal.credits===undefined || natural(signal.credits)) && inCatalog(signal.gun, weapons) && (inCatalog(signal.from, enemies) || inCatalog(signal.from, hazards)) &&
     finite(signal.loss) && signal.loss > 0 && finite(signal.elapsed) && signal.elapsed >= 0 && natural(signal.cores);
 }
 

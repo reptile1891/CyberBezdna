@@ -59,3 +59,27 @@ export function updateResident(actor:Residents[CrewId],dt:number,feet:Point,call
   }
   sprite.setFlipX(actor.left);
 }
+
+// Side view at the radio desk. The same interactive spot wakes Kira.
+export function nightOperator(scene:Phaser.Scene) {
+  const ink=scene.add.graphics().setPosition(339,87).setDepth(123).setVisible(false);
+  const colors:Record<string,number>={k:0x100f22,h:0x252039,l:0x485071,
+    s:0xbc7355,f:0xffbb78,v:0x522974,p:0xb9599c,j:0x403258,b:0x24213d};
+  const rows=[
+    '             kkkkkk','           kkllhhhhkk','          klhhhhhkhhhk','         khhhkhhhkkhhhk',
+    '         khhkkhhkkphhhk','        kkhkffkkshpkhhk','        khkkfffsshhkhhk','       kkhkfkffsshkkhhk',
+    '      kkvkkffssskkphhkk','     kjjvpvkskkvvphkkjk','    kljjjvvppppvvvkjjjk','   kljjjjjkkvvvvkkjjlljk',
+    '  kjjjjbjjjjkkkkjjjlljjk','  kjjjbbbjlljjjjjjjjjbk',' kbjjjbbkkklllljjjbbkkk',' kjjjbbkssskskkkkkkkkkk',
+    ' kjjjbbkffffffffsk',' kbbbbkksssssssskk',' kjjjbbkkkkkkkkkkk',' kjjjjbbk  kjjjjbbk',
+    '  kbbbbbk  kjjjbbk','  kbbbbbkkkkbbbbbk','  kjbbbbbbbbbbbbbk','  kjbbbbbkkkkbbbk',
+    '  kjbbbbk   kbbbk','   kbbbbk   kbbbk','   kbbbbk   kbbbk','   kbbbbk   kbbbk',
+    '    khhhk   khhhk','    khhhk   khhhk','    khhhk   khhhk','    khhhk   khhhk',
+    '    khhhkk  khhhkk','    khhhhhk khhhhhk','    kkkkkkk kkkkkkk'
+  ];
+  rows.forEach((row,y)=>[...row].forEach((v,x)=>{if(colors[v]) ink.fillStyle(colors[v]).fillRect(x,y,1,1);}));
+  ink.fillStyle(0x19192a).fillRect(0,22,10,3).fillRect(2,25,2,10)
+    .fillStyle(0x354360).fillRect(7,18,26,3).fillRect(28,21,3,14)
+    .fillStyle(0x82c4c6).fillRect(7,18,26,1).fillStyle(0xff9a5c).fillRect(25,13,4,5)
+    .fillStyle(0xfdeac0).fillRect(25,13,4,1).fillStyle(0x64dedb).fillRect(19,5,2,3);
+  return ink;
+}

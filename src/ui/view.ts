@@ -1,3 +1,5 @@
+import { warrants } from '../game/data/outcasts';
+import { cases, objective } from '../game/data/leads';
 import { shirts, tapes, tapeName } from '../game/data/room';
 import { locals } from '../game/data/interiors';
 import { isPlace, places, rescued } from '../game/data/places';
@@ -539,6 +541,22 @@ export class View {
           if (action==='shirt' && this.panel==='wardrobe' && shirts[Number(choice)]) {
             updateStats(this.stats,s=>s.room.shirt=Number(choice));
             this.hidePanel();
+          } else if (action==='lead' && this.atHome && this.panel==='commons' && cases[Number(choice)]) {
+            const id=Number(choice);
+            updateStats(this.stats,s=>{
+              const book=s.leads;
+              if (s.activeRun || !s.history.length || book.endings[id]!==-1) return;
+              if (chapter===undefined) book.active=id;
+              else if (cases[id].choices[Number(chapter)] && book.stages[id]===cases[id].steps.length) {
+                book.endings[id]=Number(chapter);
+                if (book.active===id) delete book.active;
+                s.cores+=2;
+              }
+            });
+            this.commons();
+            const file=this.modal.querySelector<HTMLDetailsElement>('[data-case="'+id+'"]')!;
+            file.open=true;
+            file.scrollIntoView({block:'nearest'});
           } else if (action==='tune' && this.panel==='cassette' && stations[Number(choice)]) {
             const channel = Number(choice);
             const line = tune(channel, this.tuning[channel]++, this.stats.city);
@@ -1117,14 +1135,17 @@ export class View {
     return first;
   }
 
-  readEcho(signal: DeathSignal, first: boolean) {
+  readEcho(signal: DeathSignal, first: boolean, salvage:{cores:number;credits:number}) {
     const gun = weapons[signal.gun];
     this.open('echo', `<div class="dialog-kicker">БИОСИГНАЛ · ПРЕДЫДУЩИЙ СПУСК</div>
       <h2>Здесь остался Риф</h2>
       <div class="last-signal"><strong>Конец записи · ${timeString(signal.elapsed)}</strong>
         <div>${attackerName(signal.from)} · −${Math.ceil(signal.loss)} HP · Пульс потерян</div>
         <div class="gear-label">${gearIcon(signal.gun, true)} ${gun.name} · повреждено</div>
-        <small>Потеряно ядер · ${signal.cores} · Снаряжение непригодно</small></div>
+        <small>В прошлом спуске потеряно ядер · ${signal.cores}</small></div>
+      <p>${first ? salvage.cores || salvage.credits ?
+        'Из целого кармана забрано в этот спуск · '+[salvage.cores ? '1 ядро' : '',salvage.credits ? salvage.credits+' кр.' : ''].filter(Boolean).join(' · ') :
+        'Память уцелела. Оба кармана пусты.' : 'Запись уже считана. Больше здесь ничего не осталось.'}</p>
       <p>На внутренней стороне перчатки три стежка синей ниткой. Я сам её зашивал. Помню, как у Марка сломалась иголка.</p>
       <div class="dialog-actions">${button('Отключить запись', 'close', 'primary')}</div>`);
     if (first) this.radio.afterSilence(['Вера', this.stats.story.read.includes('data.victory')
@@ -1353,11 +1374,15 @@ export class View {
         if (!latest.endings.includes(finale)) latest.endings.push(finale);
         latest.nextLine = true;
       }
+      const clue=run.telemetry.evidence;
+      // Kira already received this transmission, even if the carrier died.
+      if (plan.mode==='campaign' && clue && latest.leads.active===clue.id &&
+          latest.leads.stages[clue.id]===clue.stage) latest.leads.stages[clue.id]++;
       const fatal = run.telemetry.incoming.at(-1);
       const record: RunRecord = {
         city: plan.mode === 'campaign' ? run.telemetry.city : undefined,
         signal: outcome === 'death' && fatal && plan.mode === 'campaign'
-          ? { gun: run.gunIds[run.selectedSlot], from: fatal.from, loss: fatal.loss, elapsed: run.elapsed, cores: run.cores } : undefined,
+          ? { credits:run.credits, gun: run.gunIds[run.selectedSlot], from: fatal.from, loss: fatal.loss, elapsed: run.elapsed, cores: run.cores } : undefined,
         id: run.expeditionId, seed: run.seed, biome: run.metro.biome, elapsed: run.elapsed, kills: run.kills, secured,
         outcome, finishedAt: Date.now(), finale, mode: plan.mode, condition: plan.condition,
         contract: status && { offer: status.offer, done: contracted }
@@ -1485,6 +1510,7 @@ export class View {
         <span>ВРЕМЯ<b>${timeString(elapsed)}</b></span><span>ЦЕЛИ<b>${kills}</b></span>
         <span>КРЕДИТЫ<b>${credits}</b></span><span>${died ? 'ЯДЕР ПОТЕРЯНО' : receipt?.saved === false ? 'ЯДЕР В ЭТОЙ ВКЛАДКЕ' : 'ЯДЕР СОХРАНЕНО'}<b>${died ? cores : secured}</b></span>
       </div>
+      ${run.telemetry.evidence ? '<p class="line-job">Зацепка у Киры. Продолжение за столом дайверов · '+cases[run.telemetry.evidence.id].title+'</p>' : ''}
       ${receipt.delivery ? `<p class="line-job">«${metroLines[receipt.delivery].title}» · запись доставлена. В убежище тебя ждёт ${metroLines[receipt.delivery].speaker}.</p>` : ''}
       ${died ? postmortem(run, receipt.records) : ''}
       ${lastHit ? '<aside class="radio-card"></aside>' : ''}
@@ -1894,15 +1920,31 @@ export class View {
     else this.commons(id);
   }
 
+  private caseFiles() {
+    const {leads:book,activeRun,history}=this.stats;
+    if (!history.length) return '<p>После первого спуска здесь появятся просьбы жителей.</p>';
+    return '<p>Личные дела · одна зацепка за экспедицию в кампании. Передачи сохраняются даже при гибели.</p>'+
+      cases.map((c,id)=>{
+        const stage=book.stages[id], end=book.endings[id];
+        const action=end>=0 ? '<p><b>'+c.choices[end][0]+' · +2 ядра</b></p><p>'+c.choices[end][1]+'</p>' :
+          activeRun ? '<p>Заверши текущую экспедицию, чтобы изменить дело.</p>' :
+          stage===c.steps.length ? '<p>За помощь ты получишь 2 ядра.</p>'+c.choices.map(([label],i)=>button(label,'lead/'+id+'/'+i)).join('') :
+          '<p>'+objective(book,id)+'</p>'+(book.active===id ? '<b>Дело выбрано</b>' : button('Следить за делом','lead/'+id));
+        return `<details class="city-news" data-case="${id}"><summary>${book.active===id?'◆ ':''}${c.title} · ${end>=0?'закрыто':stage+'/'+c.steps.length}</summary>
+          <p>${c.opening}</p>${c.steps.slice(0,stage).map(({line})=>'<p><b>'+line[0]+'</b> · '+line[1]+'</p>').join('')}${action}</details>`;
+      }).join('');
+  }
+
   private commons(first?:ResidentId) {
     if(!this.atHome) return;
     const city = this.stats.city ?? remembered(this.stats.history);
     const guests = city.contacts ?? [];
     this.open('commons',`
       <div class="dialog-kicker">УБЕЖИЩЕ · ЗОНА ОТДЫХА</div><h2>Стол дайверов</h2>
-      ${city.rival ? `<p>Розыск · ${hunters[city.rival.index].name} · ${biomes[city.rival.biome].name}<br>У охотника твой «${weapons[city.rival.gun].name}». Жди его при угрозе 40.</p>` : ''}
+      ${city.rival ? `<aside class="radio-card" data-rival></aside><p>Розыск · ${hunters[city.rival.index].name} · ${biomes[city.rival.biome].name} · встреч: ${city.rival.meetings ?? 1}<br>${city.rival.escaped ? 'После отступления у охотника' : 'У охотника твой'} «${weapons[city.rival.gun].name}». Жди его при угрозе 40.</p>` : ''}
       ${city.places && Object.keys(city.places).length ? `<details class="city-news"><summary>Вести из районов</summary>
         ${Object.keys(city.places).filter(isPlace).map(id=>`<p><b>${places[id].name}</b> · ${places[id].news[city.places![id]!]}</p>`).join('')}</details>` : ''}
+      ${this.caseFiles()}
       ${residentCards(this.stats,first)}
       ${guests.length ? guests.map(id => `<aside class="radio-card" data-guest="${id}"></aside>`).join('') :
         ''}
@@ -1910,6 +1952,11 @@ export class View {
         ${button('Журнал экспедиций', 'history')}${button('Досье', 'statistics')}
         ${button('Первый разговор', 'briefing', 'quiet')}${button('Встать', 'close', 'quiet')}
       </div>`,false);
+    if (city.rival) {
+      const card=this.modal.querySelector<HTMLElement>('[data-rival]')!;
+      this.radio.display(card,[hunters[city.rival.index].name,warrants[city.rival.index].story]);
+      card.querySelector('small')!.textContent='Розыск';
+    }
     for (const id of guests) {
       const rep = bond(city,id);
       const card = this.modal.querySelector<HTMLElement>(`[data-guest="${id}"]`)!;
@@ -2021,6 +2068,7 @@ export class View {
       const condition = this.run?.expedition.plan.condition;
       const goal = this.run?.expedition.plan.mode === 'campaign' ? chapterGoals[this.run.metro.biome] : undefined;
       this.open(panel, `<section class="pause-brief"><div class="dialog-kicker">СЛОТ 0${currentSlot()} · ${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
+        ${goal && this.stats.leads.active!==undefined ? '<p>'+(this.run?.telemetry.evidence ? 'Зацепка передана · продолжение в убежище' : objective(this.stats.leads))+'</p>' : ''}
         ${this.run ? errandStatus(this.stats,this.run.expedition,this.run.metro.biome) : ''}
         ${goal ? `<div class="chapter-objective"><strong>${this.lastHUD?.objective ?? 'Цель экспедиции'}</strong><p>${goal}</p></div>` : ''}
         ${progress || condition ? `<ul class="dispatch-receipt">

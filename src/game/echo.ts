@@ -22,9 +22,20 @@ export class Echo {
   private body: Phaser.GameObjects.Image;
   private relic: Phaser.GameObjects.Image;
   private beacon: Phaser.GameObjects.Graphics;
+  private scars: Phaser.GameObjects.Graphics;
   private revealed = false;
   near = false;
-  constructor(scene: Phaser.Scene, readonly site: EchoSite) {
+  constructor(scene: Phaser.Scene, readonly site: EchoSite, world: Metro) {
+    // Local traces belong to this body, not the current run's recyclable decal pool.
+    const stain=scene.add.graphics().setPosition(site.x, site.y+4).setDepth(5.5).setVisible(false);
+    this.scars=stain;
+    stain.fillStyle(0x410f27,.84).fillEllipse(-2,1,24,9,10).fillRect(-9,2,18,4);
+    for(let i=0;i<6;i++) {
+      const x=-9-3*i, y=Math.round(Math.sin(i*4+site.roomId)*4);
+      if (inBounds(x,y)) stain.fillStyle(0x87223a,.74).fillRect(x,y,4-i%3,2);
+      if (inBounds(-x,-y)) stain.fillStyle(0xc8873a,.91).fillRect(-x,-y,2,1);
+    }
+    function inBounds(x:number,y:number) { return !blocked(world,site.x+x,site.y+y+4,3); }
     this.body = scene.add.image(site.x, site.y, 'metro-pilot-diver', 'diver-down/6')
       .setScale(.5).setTint(0x9588a6).setDepth(5.6).setVisible(false);
     this.relic = scene.add.image(site.x + 7, site.y + 4, 'gear', site.signal.gun)
@@ -39,12 +50,18 @@ export class Echo {
     if (!this.revealed) {
       if (!world.rooms.find(r => r.id === this.site.roomId)?.discovered) return;
       this.revealed = true;
+      this.scars.setVisible(true);
       this.body.setVisible(true);
       this.relic.setVisible(true);
     }
     const here = this.site.roomId === room.id && room.cleared;
     this.near = here && free && distance(this.site, player) < 27 && canSee(world, player, this.site);
     this.beacon.setVisible(here && !this.site.read).setAlpha(.8 + .2 * Math.sin(elapsed * 3));
+  }
+
+  get salvage() {
+    const {cores,credits=0}=this.site.signal;
+    return { credits:Math.min(35,Math.floor(credits/4)), cores:Number(cores>=3) };
   }
 
   inspect(): DeathSignal {
