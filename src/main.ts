@@ -21,6 +21,7 @@ const app = document.querySelector<HTMLElement>('#app')!;
 const fullscreen = setupMobilePresentation(app);
 const view = new View(document.querySelector<HTMLElement>('#ui')!);
 const audio = new Audio();
+let exited = false;
 audio.setMix(view.settings);
 
 const command = (action: Command) => {
@@ -87,6 +88,16 @@ view.bind((seed, checkpoint, plan, trial) => {
   audio.setCinematic(active);
 }, () => controls.applyBindings(), fullscreen, arrival => {
   game.scene.start('shelter', { view, controls, audio, mobile, arrival });
+}, closed => {
+  exited = closed;
+  audio.setHidden(closed || document.hidden);
+  app.classList.toggle('exited',closed);
+  if (closed) {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(()=>{});
+    try { screen.orientation?.unlock?.(); } catch { /* Some embedded browsers disallow orientation changes. */ }
+    // Ordinary tabs often cannot be closed by a script. Leave a quiet, reversible exit screen.
+    if (window.opener || history.length === 1) window.close();
+  }
 });
 
 app.addEventListener('pointerdown', event => { if (event.isTrusted && event.pointerType === 'mouse') audio.unlock(); });
@@ -104,7 +115,7 @@ app.addEventListener('click', event => {
 }, true);
 
 document.addEventListener('visibilitychange', () => {
-  audio.setHidden(document.hidden);
+  audio.setHidden(exited || document.hidden);
   if (!document.hidden || !view.run) return;
   if (view.panel) view.saveActive();
   else view.show('pause');
@@ -115,5 +126,5 @@ window.addEventListener('blur', () => {
   else view.show('pause');
 });
 window.addEventListener('pagehide', () => { audio.setHidden(true); view.saveActive(); });
-window.addEventListener('pageshow', () => audio.setHidden(document.hidden));
+window.addEventListener('pageshow', () => audio.setHidden(exited || document.hidden));
 app.addEventListener('contextmenu', event => event.preventDefault());

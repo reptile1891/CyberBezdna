@@ -5,7 +5,7 @@ export const preferenceTabs = {
 } as const;
 export type PreferenceTab = keyof typeof preferenceTabs;
 
-export function preferenceMarkup(s: Settings, tab: PreferenceTab, status: string) {
+export function preferenceMarkup(s: Settings, tab: PreferenceTab, status: string, slot: number) {
   const tabs = (Object.keys(preferenceTabs) as PreferenceTab[]).map(id => `<button class="btn quiet" type="button"
     data-action="preferences/${id}" aria-pressed="${id === tab}">${preferenceTabs[id]}</button>`).join('');
   const compact = (Object.keys(preferenceTabs) as PreferenceTab[]).map(id =>
@@ -43,7 +43,7 @@ export function preferenceMarkup(s: Settings, tab: PreferenceTab, status: string
         '<p class="panel-note">Настройки действуют сразу. Размеры сенсорных кнопок задаются отдельно.</p>';
       break;
     case 'files':
-      content = `<p>Файл содержит настройки, прогресс и контрольную точку текущей экспедиции.</p>
+      content = `<p>Слот 0${slot} · В файл попадут прогресс этого игрока, текущая экспедиция и общие настройки устройства. В игре сохранение автоматическое, в том числе при паузе и выходе в меню.</p>
         <div class="dialog-actions"><button class="btn" data-action="save-export">Экспортировать файл</button>
           <button class="btn" data-action="save-open">Выбрать файл для импорта</button>
           <input type="file" name="save-file" accept=".json,application/json" hidden></div>

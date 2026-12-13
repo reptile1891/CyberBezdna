@@ -28,7 +28,7 @@ import { isBiome } from '../game/biomes';
 import { hasEnding, hasReturned, recordCareer } from './career';
 import { errandStatus, boardMarkup, careerMarkup, replayTalk } from './expedition-board';
 import kiraPortrait from '../art/story/portraits/kira.webp';
-import { creditsMarkup, titleMenu } from './title-menu';
+import { creditsMarkup, titleMenu, nameMarkup, slotsMarkup } from './title-menu';
 import veraPortrait from '../art/story/portraits/vera.webp';
 import markPortrait from '../art/story/portraits/mark.webp';
 import { briefing, crew, crewForSpeaker, firstRecovery, isCrewId, recoveryTalk, shelterBriefing, shelterTalk } from '../game/data/shelter-story';
@@ -51,7 +51,8 @@ import { consumables, enemies, implants, isUnlockableStarter, starterCosts, supp
 import type { EnemyId, ClinicImplantId, ImplantId, Pouch, Starter, SupplyService, WeaponId } from '../game/catalog';
 import type { Command } from '../game/controls';
 import { BACKUP_LIMIT, HISTORY_LIMIT, loadSettings, loadStats, makeBackup, parseBackup, replaceBackup, saveSettings, selectStarter, storageEvents, storageMessage, updateStats } from './storage';
-import type { Backup } from './storage';
+import { currentSlot, slotNumbers, canLeaveProfile, inspectSlot, selectProfile, playerLabel } from './storage';
+import type { Backup, SlotEntry } from './storage';
 import { applyPad, connectPadEditor, keysEditor, livePad, padEditor } from './input-panel';
 import { preferenceMarkup, preferenceTabs } from './preferences';
 import type { PreferenceTab } from './preferences';
@@ -89,7 +90,7 @@ export interface FieldChoice {
   action: () => void;
 }
 
-export type Panel = 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'album' | 'trophies' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+export type Panel = 'create-profile' | 'load-profile' | 'name-profile' | 'exit' | 'offline' | 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'album' | 'trophies' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView {
   readonly trial?: Trial;
@@ -169,7 +170,9 @@ export class View {
   private hud: HTMLElement;
   private mini: HTMLCanvasElement;
   private fields: Record<string, HTMLElement>;
-  private readonly workshop = new Workshop();
+  private workshop = new Workshop();
+  private selectedProfile?:SlotEntry;
+  private setExited = (_exited:boolean)=>{};
   private launch = (_seed?: number, _checkpoint?: RunCheckpoint, _plan?: ExpeditionPlan, _trial?: Trial) => {};
   atHome = false;
   readonly shelterHud: HTMLElement;
@@ -308,7 +311,8 @@ export class View {
 
   bind(launch: (seed?: number, checkpoint?: RunCheckpoint, plan?: ExpeditionPlan, trial?: Trial) => void, leave: () => void, command: (command: Command) => void,
     setMix: (settings: Mix) => void, openingAudio: (active: boolean, resume?: boolean) => void,
-    bindingsChanged: () => void, fullscreen: () => Promise<boolean>, enterHome: (arrival:Arrival)=>void) {
+    bindingsChanged: () => void, fullscreen: () => Promise<boolean>, enterHome: (arrival:Arrival)=>void, setExited:(exited:boolean)=>void) {
+    this.setExited = setExited;
     this.enterHome = enterHome;
     this.bindingsChanged = bindingsChanged;
     window.addEventListener('keydown', event => {
@@ -337,11 +341,42 @@ export class View {
       if (!element) return;
       if (element.dataset.command) { command(element.dataset.command as Command); return; }
       switch (element.dataset.action) {
-        case 'start':
-          this.pendingLaunch = undefined;
+        case 'start': this.show('create-profile'); break;
+        case 'load': this.show('load-profile'); break;
+        case 'home':
           this.refreshProfile();
-          if (!this.stats.activeRun && !this.stats.story.flags.includes('intro') && !this.stats.runs) this.playOpening(true,true);
-          else this.goHome();
+          this.resumeProfile(true);
+          break;
+        case 'pick-slot': {
+          const slot = slotNumbers.find(n => String(n) === element.dataset.slot);
+          if (!slot || this.menu.hidden) break;
+          const entry = inspectSlot(slot);
+          if (this.panel === 'create-profile') {
+            this.selectedProfile = entry;
+            this.open('name-profile',nameMarkup(entry));
+          } else if (this.panel === 'load-profile') this.chooseProfile(entry);
+          break;
+        }
+        case 'create-slot':
+          if (this.panel === 'name-profile' && this.selectedProfile) {
+            this.chooseProfile(this.selectedProfile,this.modal.querySelector<HTMLInputElement>('[name=player-name]')!.value);
+          }
+          break;
+        case 'exit':
+          this.open('exit',`<h2>Выйти из игры?</h2>
+            <p>Если браузер не разрешит закрыть вкладку, игра отключит звук и выйдет из полноэкранного режима.</p>
+            <p data-slot-error hidden role="alert"></p>
+            <div class="dialog-actions">${button('Остаться','close','quiet')}${button('Выйти','exit-confirm','primary')}</div>`);
+          break;
+        case 'exit-confirm':
+          if (this.panel !== 'exit') break;
+          if (!canLeaveProfile(this.stats)) {
+            this.slotError('Прогресс пока не записан. Сохрани копию в настройках перед выходом.');
+            break;
+          }
+          this.open('offline',`<h2>Связь завершена</h2><p>Теперь можно закрыть вкладку.</p>
+            <div class="dialog-actions">${button('Вернуться в меню','close','primary')}</div>`);
+          this.setExited(true);
           break;
         case 'keepsakes':
           if (this.atHome) {
@@ -405,6 +440,10 @@ export class View {
           this.navigate('statistics');
           break;
         case 'guide':
+          if (!this.menu.hidden && !this.hasProfile()) { this.hidePanel(); this.show('create-profile'); break; }
+          if (!this.menu.hidden && this.stats.story.flags.includes('recovery-pending')) {
+            this.hidePanel(); this.resumeProfile(); break;
+          }
           this.replayGuide = this.requestingGuide = true;
           this.dismissingGuide = false;
           this.hidePanel();
@@ -425,7 +464,7 @@ export class View {
           break;
         case 'continue':
           this.refreshProfile();
-          if (this.stats.activeRun) this.launch(undefined, this.stats.activeRun);
+          this.resumeProfile();
           break;
         case 'archive':
           this.refreshProfile();
@@ -480,6 +519,7 @@ export class View {
             if (replaceBackup(backup, this.stats, this.settings)) {
               this.run = undefined;
               this.leave();
+              this.resetProfileUI();
               this.bindingsChanged();
               this.applyPreferences();
               setMix(this.settings);
@@ -678,7 +718,7 @@ export class View {
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'neon-dive-' + new Date(backup.savedAt).toISOString().slice(0, 10) + '.json';
+    anchor.download = 'neon-dive-slot-' + currentSlot() + '-' + new Date(backup.savedAt).toISOString().slice(0, 10) + '.json';
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
@@ -705,10 +745,46 @@ export class View {
   }
 
   ready() {
-    for (const id of ['start', 'continue']) {
+    for (const id of ['start', 'continue', 'home', 'load']) {
       this.menu.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!.disabled = false;
     }
+  }
+
+  private hasProfile() {
+    return !!(this.stats.profileId || this.stats.runs || this.stats.activeRun || this.stats.story.flags.includes('intro'));
+  }
+
+  private resumeProfile(home = false) {
     if (this.stats.story.flags.includes('recovery-pending')) this.showRecovery(() => this.goHome('recovery'));
+    else if (!home && this.stats.activeRun) this.launch(undefined, this.stats.activeRun);
+    else if (!this.stats.story.flags.includes('intro') && !this.stats.runs) this.playOpening(true,true);
+    else this.goHome();
+  }
+
+  private slotError(message:string) {
+    const field = this.modal.querySelector<HTMLElement>('[data-slot-error]')!;
+    field.textContent = message;
+    field.hidden = false;
+  }
+
+  private resetProfileUI() {
+    this.pendingLaunch = undefined;
+    this.draft = {...campaign};
+    this.things = furnished(this.stats);
+    this.newThings.clear();
+    this.workshop = new Workshop();
+    this.diaryPage = 0;
+    this.requestingGuide = this.replayGuide = this.dismissingGuide = false;
+    this.backupStatus = '';
+    this.syncContinue();
+  }
+
+  private chooseProfile(entry:SlotEntry,name?:string) {
+    const error = selectProfile(this.stats,entry,name);
+    if (error) { this.slotError(error); return; }
+    this.hidePanel();
+    this.resetProfileUI();
+    this.resumeProfile();
   }
 
   private startNew() {
@@ -815,7 +891,7 @@ export class View {
     this.openingAudio(true);
     showOpening(this.root, this.settings, startCampaign, seen => {
       this.openingAudio(false, toHome || !(seen && startCampaign));
-      if (!seen) return;
+      if (!seen || !startCampaign) return;
       this.storyFlag('intro');
       this.discoverStory('signal');
       if (toHome) this.goHome();
@@ -912,9 +988,10 @@ export class View {
   }
 
   private syncContinue() {
-    this.menu.querySelector<HTMLElement>('[data-action="start"] span')!.textContent =
-      this.stats.runs || this.stats.story.flags.includes('intro') ? 'Войти в убежище' : 'Начать игру';
-    this.menu.querySelector<HTMLButtonElement>('[data-action="continue"]')!.hidden = !this.stats.activeRun;
+    const slot = currentSlot();
+    this.menu.querySelector<HTMLElement>('[data-profile]')!.textContent = '0'+slot+' · '+playerLabel(this.stats,slot);
+    this.menu.querySelector<HTMLButtonElement>('[data-action="continue"]')!.hidden = !this.hasProfile();
+    this.menu.querySelector<HTMLButtonElement>('[data-action="home"]')!.hidden = !this.stats.activeRun;
   }
 
   begin(run: RunView, resumed: boolean) {
@@ -1819,7 +1896,10 @@ export class View {
     }
     if (this.result && panel === 'pause') return;
     const close = button(text.back, 'close', 'quiet');
-    if (panel === 'credits') {
+    if (panel === 'create-profile' || panel === 'load-profile') {
+      this.selectedProfile = undefined;
+      this.open(panel,slotsMarkup(slotNumbers.map(inspectSlot),panel==='create-profile'));
+    } else if (panel === 'credits') {
       this.open(panel, creditsMarkup(version));
     } else if (panel === 'loadout') {
       this.showLoadout();
@@ -1897,7 +1977,7 @@ export class View {
       const progress = this.run && this.contractProgress(this.run);
       const condition = this.run?.expedition.plan.condition;
       const goal = this.run?.expedition.plan.mode === 'campaign' ? chapterGoals[this.run.metro.biome] : undefined;
-      this.open(panel, `<section class="pause-brief"><div class="dialog-kicker">${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
+      this.open(panel, `<section class="pause-brief"><div class="dialog-kicker">СЛОТ 0${currentSlot()} · ${this.run ? biomes[this.run.metro.biome].name : text.biome}</div><h2>Пауза</h2>
         ${this.run ? errandStatus(this.stats,this.run.expedition,this.run.metro.biome) : ''}
         ${goal ? `<div class="chapter-objective"><strong>${this.lastHUD?.objective ?? 'Цель экспедиции'}</strong><p>${goal}</p></div>` : ''}
         ${progress || condition ? `<ul class="dispatch-receipt">
@@ -1928,7 +2008,7 @@ export class View {
         Сервис за кредиты лечит и снижает угрозу. Его меню можно открыть бесплатно.</p></article>
         ${entries}</div><div class="dialog-actions">${close}</div>`);
     } else if (panel === 'settings') {
-      this.open(panel, preferenceMarkup(this.settings, this.preferenceTab, this.backupStatus));
+      this.open(panel, preferenceMarkup(this.settings, this.preferenceTab, this.backupStatus, currentSlot()));
     } else if (panel === 'keys') {
       this.open(panel, keysEditor(this.settings));
     } else if (panel === 'pad') {
@@ -1936,10 +2016,10 @@ export class View {
       connectPadEditor(this.modal, this.settings.touch, () => this.storePreferences());
     } else if (panel === 'backup-confirm' && this.backup) {
       const { stats, savedAt } = this.backup;
-      this.open(panel, `<h2>Заменить локальный прогресс?</h2>
+      this.open(panel, `<h2>Заменить слот 0${currentSlot()}?</h2>
         <p>Копия от ${dateFormat.format(savedAt)} · экспедиций ${stats.runs}, ядер ${stats.cores}.
         ${stats.activeRun ? 'В копии есть активная экспедиция.' : 'В копии сохранён прогресс между экспедициями.'}</p>
-        <p>Текущий прогресс, настройки и контрольная точка будут заменены данными из файла.</p>
+        <p>Будут заменены прогресс этого игрока и общие настройки устройства. Остальные слоты сохранятся.</p>
         <div class="dialog-actions">${button('Отмена', 'close', 'quiet')}${button('Заменить прогресс', 'save-import', 'primary')}</div>`);
     } else if (panel === 'controls') {
       this.open(panel, `<h2>${text.controls}</h2><p>Левая кнопка мыши стреляет. Колёсико переключает оружие. На смартфоне левый стик двигает дайвера, правый прицеливается и стреляет.</p>
@@ -2030,6 +2110,8 @@ export class View {
   }
 
   private close() {
+    if (this.panel === 'offline') this.setExited(false);
+    if (this.panel === 'name-profile') { this.show('create-profile'); return; }
     if (this.panel === 'weapon-compare' && this.cancelComparison) {
       const back = this.cancelComparison;
       this.cancelComparison = undefined;
@@ -2091,7 +2173,7 @@ export class View {
   // Keep the action row outside the scrollport, even on a short landscape phone.
   private dockActions(panel: Panel) {
     const footer = this.modal.lastElementChild;
-    const dock: Panel[] = ['statistics','history','endings','archive','story','credits','commons','loadout',
+    const dock: Panel[] = ['create-profile','load-profile','name-profile','statistics','history','endings','archive','story','credits','commons','loadout',
       'workshop','expeditions','settings','keys','pad','guidebook','inventory','merchant','evacuation','result','replace-run','backup-confirm','new-line',
       'clinic','implants','weapon-compare','expedition-event','bunk','album','trophies','keepsakes'];
     const enabled = dock.includes(panel) && !!footer?.matches('.dialog-actions,.event-footer,button[data-action="close"]');
@@ -2127,12 +2209,13 @@ export class View {
     this.root.classList.add('panel-open');
     const focus = [...this.modal.querySelectorAll<HTMLElement>('button:enabled, select:enabled, summary')]
       .find(control => control.getClientRects().length);
-    const safe = panel === 'evacuation' || panel === 'new-line' || panel === 'replace-run' || panel === 'merchant';
+    const safe = panel === 'exit' || panel === 'name-profile' || panel === 'evacuation' || panel === 'new-line' || panel === 'replace-run' || panel === 'merchant';
     (safe ? this.modal.querySelector<HTMLElement>('[data-action="close"]') : focus)?.focus({ preventScroll: true });
     this.scrollArea.scrollTop = scroll;
   }
 
   private hidePanel() {
+    this.selectedProfile = undefined;
     this.trail.length = 0;
     this.modalPresses.clear();
     this.waitingKey = undefined;

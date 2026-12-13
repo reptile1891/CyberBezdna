@@ -29,6 +29,9 @@ export interface Settings extends Mix {
   uiScale: number; textSize: number; keys: KeyBindings; touch: TouchOptions;
 }
 export interface Stats {
+  playerName?: string;
+  profileId?: string;
+  savedAt?: number;
   runs: number;
   wins: number;
   evacuations: number;
@@ -77,8 +80,23 @@ function merge<T extends object>(saved: unknown, defaults: T): T {
   return result;
 }
 
+export const slotNumbers = [1,2,3] as const;
+export type Slot = typeof slotNumbers[number];
+// Keep the original key for the first player, including older single-file builds.
+const statsKey = (slot:Slot) => slot === 1 ? 'neon-dive.stats' : 'neon-dive.stats.' + slot;
+function lastSlot(): Slot {
+  try {
+    const last = Number(localStorage.getItem('neon-dive.slot'));
+    if ((last === 2 || last === 3) && localStorage.getItem(statsKey(last))) return last;
+  } catch { /* readValue reports the storage error */ }
+  return 1;
+}
+// Bind to this tab until an explicit selection. Another tab can use another player.
+let activeSlot = lastSlot();
+export const currentSlot = () => activeSlot;
 type StorageKey = 'settings' | 'stats';
-type StorageIssue = 'blocked' | 'quota' | 'corrupt';
+const storageKey = (key:StorageKey, slot = activeSlot) => key === 'stats' ? statsKey(slot) : 'neon-dive.settings';
+type StorageIssue = 'blocked' | 'quota' | 'corrupt' | 'replaced';
 const readIssues = new Map<StorageKey, StorageIssue>();
 const writeIssues = new Map<StorageKey, StorageIssue>();
 export const storageEvents = new EventTarget();
@@ -92,6 +110,7 @@ function noteStorage(issues: Map<StorageKey, StorageIssue>, key: StorageKey, iss
 
 export function storageMessage() {
   const writeIssue = writeIssues.get('stats') ?? writeIssues.get('settings');
+  if (writeIssue === 'replaced') return 'Слот заменён в другой вкладке. Сохрани свою игру в файл и перезагрузи страницу.';
   if (writeIssue) {
     const subject = writeIssues.has('stats') ? 'Прогресс' : 'Настройки';
     return (writeIssue === 'quota' ? 'Хранилище браузера заполнено. ' : 'Запись в хранилище браузера недоступна. ') +
@@ -106,7 +125,7 @@ export function storageMessage() {
 function readValue(key: StorageKey) {
   let raw: string | null;
   try {
-    raw = localStorage.getItem('neon-dive.' + key);
+    raw = localStorage.getItem(storageKey(key));
   } catch {
     noteStorage(readIssues, key, 'blocked');
     return undefined;
@@ -122,9 +141,10 @@ function readValue(key: StorageKey) {
   }
 }
 
-function write(key: StorageKey, value: Settings | Stats) {
+function write(key: StorageKey, value: Settings | Stats, slot = activeSlot) {
   try {
-    localStorage.setItem('neon-dive.' + key, JSON.stringify(value));
+    if (key === 'stats') (value as Stats).savedAt = Date.now();
+    localStorage.setItem(storageKey(key,slot), JSON.stringify(value));
   } catch (error) {
     noteStorage(writeIssues, key, error instanceof DOMException && error.name === 'QuotaExceededError' ? 'quota' : 'blocked');
     return false;
@@ -157,7 +177,13 @@ export function loadSettings() { return settingsFrom(readValue('settings')); }
 
 export function loadStats(fallback = initialStats): Stats {
   const pending = unsaved.has(fallback);
-  const value = pending ? fallback : readValue('stats');
+  const stored = readValue('stats');
+  const value = pending ? fallback : stored;
+  if (fallback !== initialStats && stored && stored.profileId !== fallback.profileId) {
+    noteStorage(writeIssues, 'stats', 'replaced');
+    unsaved.add(fallback);
+    return statsFrom(fallback);
+  }
   const profile = statsFrom(value, fallback);
   if (!pending && value?.activeRun && !profile.activeRun) noteStorage(readIssues, 'stats', 'corrupt');
   return profile;
@@ -188,7 +214,12 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
   const activeRun = readCheckpoint(saved.activeRun);
   const career = readCareer(saved.career, history);
   if (activeRun) career.testedImplants = [...new Set([...career.testedImplants, ...activeRun.combat.implants])];
-  return { ...saved, city:city && validCity(city) ? city : undefined, cores, starter, unlockedStarters, history, records, endings,
+  const source = isObject(value) ? value : fallback;
+  return { ...saved,
+    playerName: cleanName(source.playerName),
+    profileId: typeof source.profileId === 'string' ? source.profileId : undefined,
+    savedAt: count(source.savedAt) && source.savedAt < 8640000000000000 ? source.savedAt : undefined,
+    city:city && validCity(city) ? city : undefined, cores, starter, unlockedStarters, history, records, endings,
     lessonProgress: Math.floor(bounded(lessonProgress, -1, lessonLength, 0)),
     tipsSeen: Array.isArray(saved.tipsSeen) ? [...new Set(saved.tipsSeen.filter(isTip))] : [],
     errands: Object.fromEntries(lineIds.filter(id=>saved.errands?.[id]==='waiting' || saved.errands?.[id]==='read')
@@ -198,13 +229,65 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
     career, story: readStory(saved.story), activeRun };
 }
 
+function cleanName(value:unknown) {
+  return typeof value === 'string' ? value.replace(/[^\p{L}\p{N} _.-]/gu,'').trim().slice(0,16) : '';
+}
+
+export function playerLabel(stats:Stats,slot:Slot) {
+  return stats.playerName || 'Игрок ' + slot;
+}
+
+export function inspectSlot(slot:Slot) {
+  let raw:string|null;
+  try { raw = localStorage.getItem(statsKey(slot)); }
+  catch { return {slot,raw:undefined}; }
+  if (raw === null) return {slot,raw};
+  try {
+    const data:unknown = JSON.parse(raw);
+    if (isObject(data)) {
+      const stats = statsFrom(data);
+      if (!data.activeRun || stats.activeRun) return {slot,raw,stats};
+    }
+  } catch { /* A broken slot is occupied. Never silently replace it. */ }
+  return {slot,raw};
+}
+export type SlotEntry = ReturnType<typeof inspectSlot>;
+
+export function canLeaveProfile(profile:Stats) {
+  return !unsaved.has(profile) || updateStats(profile,()=>{}).saved;
+}
+
+function freshId() {
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
+
+export function selectProfile(profile:Stats,entry:SlotEntry,newName?:string) {
+  if (!canLeaveProfile(profile)) return 'Сначала выгрузи копию текущей игры и освободи место в браузере.';
+  const {slot,raw,stats} = inspectSlot(entry.slot);
+  if (raw === undefined) return 'Нет доступа к хранилищу браузера.';
+  let selected = stats;
+  if (newName !== undefined) {
+    // The slot could have been updated since the overwrite warning opened.
+    if (raw !== entry.raw) return 'Слот изменился. Открой список заново.';
+    selected = statsFrom({playerName:cleanName(newName),profileId:freshId()});
+    if (!write('stats',selected,slot)) return 'Не удалось создать игру. Проверь свободное место.';
+  }
+  if (!selected) return 'Сохранение недоступно. Проверь резервную копию.';
+  activeSlot = slot;
+  try { localStorage.setItem('neon-dive.slot', String(slot)); }
+  catch { /* Only the last selection is optional. The profile is already saved. */ }
+  noteStorage(readIssues,'stats');
+  Object.assign(profile,selected);
+  return '';
+}
+
 export const saveSettings = (value: Settings) => write('settings', value);
 
 export function updateStats<T>(profile: Stats, change: (latest: Stats) => T) {
   const latest = loadStats(profile);
   if (!latest.career.boardSeed) latest.career.boardSeed = (Math.random() * 0xffffffff) >>> 0 || 1;
   const value = change(latest);
-  const saved = write('stats', latest);
+  const saved = writeIssues.get('stats') !== 'replaced' && write('stats', latest);
   if (saved) unsaved.delete(profile);
   else unsaved.add(profile);
   Object.assign(profile, latest);
@@ -260,7 +343,8 @@ export function replaceBackup(backup: Backup, profile: Stats, prefs: Settings) {
     return false;
   }
   if (!write('settings', backup.settings)) return false;
-  if (!write('stats', backup.stats)) {
+  const restored = { ...backup.stats, profileId:freshId() };
+  if (!write('stats', restored)) {
     try {
       if (previous === null) localStorage.removeItem('neon-dive.settings');
       else localStorage.setItem('neon-dive.settings', previous);
@@ -268,7 +352,7 @@ export function replaceBackup(backup: Backup, profile: Stats, prefs: Settings) {
     return false;
   }
   unsaved.delete(profile);
-  Object.assign(profile, backup.stats);
+  Object.assign(profile, restored);
   Object.assign(prefs, backup.settings);
   return true;
 }
