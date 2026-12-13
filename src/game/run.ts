@@ -23,6 +23,7 @@ import { paintAccess } from './wayfinding';
 import { reloadCue, reloadPose, weaponFeel } from './weapon-feel';
 import { BattleTraces } from './battle-traces';
 import { LivingRoom } from './living-room';
+import { Soundscape } from './soundscape';
 import { enemyMaterial } from './enemy-look';
 import type { Ambience, Music } from './audio';
 import Phaser from 'phaser';
@@ -152,6 +153,7 @@ export class Run extends Phaser.Scene implements RunView {
   private aimMark!: Phaser.GameObjects.Graphics;
   private scenery!: Scenery;
   private living!: LivingRoom;
+  private soundscape!: Soundscape;
   private projectiles!: Projectiles;
   private force!: EnemyForce;
   private fx!: Effects;
@@ -364,6 +366,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.scenery.reveal(this.room);
     }
     const audio = this.options.audio;
+    this.soundscape = new Soundscape(audio);
     this.living = new LivingRoom(this, this.metro, () => this.player, () => {
       const system=this.industry ?? this.colony;
       return !system?.terminalPosition(true) || !!system.terminalPosition();
@@ -564,6 +567,7 @@ export class Run extends Phaser.Scene implements RunView {
       launch: (origin, spec) => {
         const point = spec.secondary === 'support' && blocked(this.metro, origin.x, origin.y, 1) ? this.player : origin;
         this.projectiles.spawn(point, spec);
+        if (spec.secondary === 'support') audio.at('tech-surge', point, 1.24, false, .23);
       },
       arc: (from, to) => {
         this.fx.arc(from, to);
@@ -572,7 +576,7 @@ export class Run extends Phaser.Scene implements RunView {
       burst: (point, radius, tint, sound) => {
         this.fx.ring(point, tint, radius);
         this.fx.burst(point, tint, 14, radius * 2);
-        this.options.audio.play(sound);
+        if (this.inCombatView(point, radius)) audio.at(sound, point);
       },
       visible: (a, b) => canSee(this.metro, a, b)
     }, this.condition === 'storm' ? 22 : 0);
@@ -725,7 +729,7 @@ export class Run extends Phaser.Scene implements RunView {
 
   private createPilot() {
     const audio = this.options.audio;
-    audio.hearFrom(this.player);
+    audio.hearFrom(this.player, point => canSee(this.metro, this.player, point));
     const actorAtlas = this.metroPilot ? 'metro-pilot-actors' : 'actors';
     const pilotScale = this.metroPilot ? .5 : 1;
     const gun = this.guns[this.activeSlot].id;
@@ -2117,6 +2121,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.lessonAction('dash');
       this.fx.ring(this.player, 0x00e5ff, 22, 0.18);
       this.options.audio.play('dash');
+      this.options.audio.play('breath', this.hp < this.maxHp * .28 ? 1.12 : 1, .25);
       controls.feedback(18);
     }
     if (this.elapsed < this.dashEnd) {
@@ -2151,6 +2156,9 @@ export class Run extends Phaser.Scene implements RunView {
           this.force.bloodAt(this.player) || this.traces.inBlood(this.player),
           surface === 'step-wet' || (!this.range && this.scenery.puddle(this.room, this.player)), this.fx.light || this.options.controls.touch);
         this.options.audio.play(surface, soundStep % 2 ? 1.058 : .96);
+        if (soundStep % 4 === 1) this.options.audio.play('harness', .98 + .07 * Math.sin(this.elapsed), .21);
+        if (soundStep % 4 === 3 && this.implants.size && this.combat.techOnline)
+          this.options.audio.play('prosthetic', 1 + .04 * this.cyber.tier, .18);
         if (!this.fx.light && soundStep % 2 === 0 && (surface === 'step-wet' || surface === 'step-fracture')) {
           this.fx.atmosphere(this.player, 'motes', surface === 'step-wet' ? 0xa2cc8e : 0xa4a3f1, direction + Math.PI);
         }
@@ -2270,6 +2278,7 @@ export class Run extends Phaser.Scene implements RunView {
           const eject = this.aim + 1.8;
           const point = { x: this.player.x + Math.cos(eject) * 12, y: this.player.y + Math.sin(eject) * 12 };
           if (!blocked(this.metro, point.x, point.y, 1) && (this.range || this.scenery.hasSurveyed(point))) {
+            this.options.audio.at(feel.casing === 'shell' ? 'hull-drop' : 'brass-drop', point, .98 + .09 * Math.sin(this.elapsed * 5), false, .28);
             this.traces.stamp({ ...point, kind: feel.casing === 'shell' ? 'shell' : 'brass', angle: eject }, this.fx.light || this.options.controls.touch);
           }
         }
@@ -2311,6 +2320,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (controls.take('ability') && this.elapsed >= this.abilityAt) {
       this.abilityDuration = this.combat.ability(this.player) * (this.condition === 'blackout' ? 1.40 : 1);
       this.abilityAt = this.elapsed + this.abilityDuration;
+      this.options.audio.play('tech-surge', .81, .38);
       controls.feedback(25);
       this.lessonAction('emp');
     }
@@ -2409,6 +2419,10 @@ export class Run extends Phaser.Scene implements RunView {
       biome === 'rot' ? 'rot-air' : biome === 'iron' ? 'foundry' : biome === 'slums' ? 'slum-air' :
       !inside || technical ? 'tunnel' : bossFight ? 'danger' : 'platform';
     const sheltered = safe && inside && (biome !== 'metro' || this.room.kind !== 'entry');
+    this.options.audio.acoustics(!inside ? 'tunnel' : safe ? 'quiet' : this.room.kind === 'boss' ? 'hall' :
+      technical || biome === 'iron' ? 'metal' : this.room.width * this.room.height >= 210 ? 'hall' : 'open');
+    this.soundscape.update(this.elapsed, this.player, safe && inside ? [] : this.force.active,
+      this.hp / this.maxHp, this.cyber.tier, this.combat.heat, this.combat.techOnline);
     const score: Music = bossFight ? (biome === 'zero' ? 'final-boss' : 'boss') : biome;
     if (!this.farewell || biome !== 'zero') this.options.audio.scene(score, ambience, sheltered);
   }

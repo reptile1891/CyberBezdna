@@ -18,7 +18,8 @@ export class StoryRadio {
   private readonly queue: StoryLine[] = [];
 
   constructor(private readonly ribbon: HTMLElement, private readonly portraits: Record<CrewId, string>,
-    private readonly textures: () => Phaser.Textures.TextureManager | undefined) {}
+    private readonly textures: () => Phaser.Textures.TextureManager | undefined,
+    private readonly onAir: (speaker: string, enemy: boolean) => void) {}
 
   get busy() { return !!this.queue.length || !this.ribbon.hidden; }
 
@@ -71,6 +72,7 @@ export class StoryRadio {
     card.classList.remove('boss-call');
     const crew = crewForSpeaker(speaker);
     const enemy = unit ?? intercepts.get(speaker);
+    if (card === this.ribbon) this.onAir(speaker, !!enemy);
     const reef = speaker === 'Риф';
     card.dataset.voice = crew ?? (enemy ? 'enemy' : reef ? 'reef' : 'unknown');
     card.innerHTML = `

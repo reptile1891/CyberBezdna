@@ -1090,6 +1090,7 @@ button:disabled { cursor: progress; opacity: .46; }
   .modal[data-panel="settings"] .settings-grid:has(select) label { flex-wrap:nowrap; gap:4px; }
   .modal[data-panel="settings"] .settings-grid:has(select) select { max-width: 53%; text-overflow: ellipsis; }
   .modal[data-panel="settings"] .settings-grid label:has(input[type=range]) { gap: 4px; }
+  .modal[data-panel="settings"] .settings-grid:has([name=output]) label:has(input[type=range]) { flex-wrap:wrap; }
   .modal.docked .credits-mark { float:right; width: 26%; height:auto; margin:0 0 6px 12px; }
   .modal .dispatch-metrics { margin:6px 0; }
   .modal .range-door { min-height:44px; margin-bottom:6px; }

@@ -25,7 +25,9 @@ export function preferenceMarkup(s: Settings, tab: PreferenceTab, status: string
         check('debug', 'Диагностика', s.debug);
       break;
     case 'sound':
-      content = range('music', 'Музыка', Math.round(s.music * 100), 0, 100) +
+      content = select('output', 'Профиль эффектов', s.output, [
+        ['speakers', 'Колонки'], ['headphones', 'Наушники'], ['phone', 'Телефон']
+      ]) + range('music', 'Музыка', Math.round(s.music * 100), 0, 100) +
         range('sfx', 'Звуковые эффекты', Math.round(s.sfx * 100), 0, 100) +
         range('ambience', 'Окружение', Math.round(s.ambience * 100), 0, 100);
       break;

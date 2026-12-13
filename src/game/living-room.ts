@@ -15,6 +15,11 @@ interface Device {
   period: number;
 }
 
+const installation: Record<BiomeId, Sound> = {
+  metro: 'rail-joints', slums: 'shutter', iron: 'chain-drive',
+  rot: 'bio-vat', data: 'disk-seek', zero: 'void-wake'
+};
+
 const devices = {
   metro: [
     { match: /vent|duct|fan|filter/, shape: 'motes', color: 0xb7d2c8, sound: 'metro-vent', period: 3.8 },
@@ -56,6 +61,7 @@ export class LivingRoom {
   private walls: Prop[] = [];
   private struck?: { panel:Prop; end:number };
   private nextHit = 0;
+  private nextSound = 6;
   private exhaust = 0;
   private emitters: Emitter[] = [];
   private readonly highlights: Phaser.GameObjects.Graphics;
@@ -249,6 +255,11 @@ export class LivingRoom {
     if (sector.discovered) this.district(elapsed,light,flashes);
     else this.detail.setVisible(false);
     if ((this.biome==='iron' || this.biome==='rot') && !this.powered()) return;
+    if (sector.discovered && elapsed >= this.nextSound) {
+      const fixture = this.emitters[0]?.point ?? this.walls[0];
+      if (fixture) this.hear(installation[this.biome], fixture, .92 + .16 * Math.abs(Math.sin(room)));
+      this.nextSound = elapsed + 12 + room % 7;
+    }
     if (!light) this.activity(elapsed,flashes);
     const fan = this.biome === 'metro' ? this.emitters.find(emitter => emitter.shape === 'motes'
       && !String(emitter.sprite.frame.name).startsWith('vent-loop/')) : undefined;

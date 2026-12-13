@@ -203,6 +203,9 @@
 }
 
 .room-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,206px),1fr)); gap:7px; }
+.room-choices.stations { grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:8px; }
+.modal .room-choices.stations .btn { padding:6px; justify-content:center; text-align:center; }
+.room-choices.stations .btn[aria-current=true] { color:#89e3ef; background:#162838; }
 .room-choices .btn { display:flex; align-items:center; justify-content:flex-start; text-align:left; gap:9px; }
 .room-choices .btn[aria-pressed=true] { border-color:#ffbe72; background:#392a26; color:#ffe5bd; }
 .room-choices .btn[aria-pressed=true]::after { content:'✓'; margin-left:auto; }

@@ -19,8 +19,8 @@ import { MobileDisplay, setupMobilePresentation } from './ui/mobile';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const fullscreen = setupMobilePresentation(app);
-const view = new View(document.querySelector<HTMLElement>('#ui')!);
 const audio = new Audio();
+const view = new View(document.querySelector<HTMLElement>('#ui')!, (speaker, enemy) => audio.radio(speaker, enemy));
 let exited = false;
 audio.setMix(view.settings);
 

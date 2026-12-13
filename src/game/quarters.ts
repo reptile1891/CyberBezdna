@@ -19,7 +19,7 @@ const stops=[
   {id:'diary',label:'Дневник',x:225,y:168,pin:43},
   {id:'album',label:'Снимки',x:312,y:169,pin:42},
   {id:'trophies',label:'Трофеи',x:445,y:166,pin:62},
-  {id:'cassette',label:'Кассеты',x:96,y:204,pin:218},
+  {id:'cassette',label:'Кассеты и эфир',x:96,y:204,pin:218},
   {id:'wardrobe',label:'Одежда',x:415,y:187,pin:213},
 ] as const;
 type Spot=typeof stops[number];

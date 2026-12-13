@@ -1,6 +1,8 @@
 import encounters from '../audio/encounters.mp3';
 import type { BiomeId } from './biomes';
-import cues from '../audio/cues.json';
+import foley from '../audio/foley.json';
+import foleyUrl from '../audio/foley.mp3';
+import original from '../audio/cues.json';
 import effectsUrl from '../audio/effects.mp3';
 import menu from '../../docs/music/audio-engine/main-menu.mp3';
 import metro from '../../docs/music/audio-engine/dead-transit.mp3';
@@ -23,17 +25,29 @@ import slumAir from '../audio/amb-slums.mp3';
 import titleStation from '../audio/amb-title.mp3';
 import type { Point } from './world';
 
+const cues = { ...original, ...foley };
 export type Sound = keyof typeof cues;
 export type Music = keyof typeof musicTracks;
 export type Ambience = 'safe' | 'tunnel' | 'platform' | 'danger' | 'foundry' | 'rot-air' | 'data-air' | 'zero-air' | 'slum-air' | 'title-station';
 type Track = Music | Ambience;
 type Bus = 'music' | 'ambience' | 'sfx';
 
-export interface Mix { music: number; ambience: number; sfx: number }
+export interface Mix { music: number; ambience: number; sfx: number; output: 'speakers' | 'headphones' | 'phone' }
+type Space = 'quiet' | 'tunnel' | 'metal' | 'hall' | 'open';
+const reflections: Record<Space, [number, number]> = {
+  quiet: [.035, 0], tunnel: [.16, .085], metal: [.13, .036], hall: [.065, .12], open: [.028, .018]
+};
+const profiles = {
+  headphones: { width: 1.13, cutoff: 36, presence: 0, room: .86 },
+  speakers: { width: .89, cutoff: 54, presence: .5, room: 1 },
+  phone: { width: .32, cutoff: 151, presence: 2, room: .36 }
+};
+const warning = new Set<Sound>(['sniper-lock','ray-lock','warden-charge','architect-wind','matriarch-wind',
+  'zero-wind','chorus-wind','rot-tell','alarm','mill-alarm','zero-warning','data-warning','hurt','reinforce']);
 
 const musicTracks = { menu, metro, slums, iron, rot, data, zero, boss, 'final-boss': finalBoss };
 const urls: Record<Track, string> = { ...musicTracks, safe, tunnel, platform, danger, foundry, 'slum-air': slumAir, 'rot-air': rotAir, 'data-air': dataAir, 'zero-air': zeroAir, 'title-station': titleStation };
-export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60 };
+export const DEFAULT_MIX: Mix = { music: .50, ambience: .55, sfx: .60, output: 'speakers' };
 const VOICE_LIMIT = 12;
 const pitchedEffects = new Set<Sound>(['hit-chassis', 'hit-flesh', 'hit-phase', 'armor-chip', 'wall',
   'enemy-carbine', 'enemy-shotgun', 'enemy-turret', 'enemy-lunge', 'enemy-rotor', 'swap-weapon']);
@@ -69,6 +83,13 @@ export class Audio {
   private accentVoice?: AudioBufferSourceNode;
   private readonly music: Layer = { wanted: 'menu' };
   private readonly ambience: Layer = { wanted: 'title-station' };
+  private foley?: AudioBuffer;
+  private clearPath?: (source: Point) => boolean;
+  private space: Space = 'quiet';
+  private field?: {
+    cutoff: BiquadFilterNode; presence: BiquadFilterNode;
+    background: GainNode; details: GainNode; returns: { input: DelayNode; send: GainNode }[];
+  };
   private bank?: AudioBuffer;
   private entrances?: AudioBuffer;
   private readonly cached = new Map<Track, AudioBuffer>();
@@ -97,7 +118,31 @@ export class Audio {
       compressor.release.value = 0.18;
       compressor.connect(ctx.destination);
       this.buses = { music: ctx.createGain(), ambience: ctx.createGain(), sfx: ctx.createGain() };
-      for (const bus of Object.values(this.buses)) bus.connect(compressor);
+      this.buses.music.connect(compressor);
+      // The room and device profile affect only the effects and ambience buses.
+      const cutoff = ctx.createBiquadFilter(), presence = ctx.createBiquadFilter();
+      cutoff.type = 'highpass';
+      cutoff.Q.value = -.5;
+      presence.type = 'peaking';
+      presence.frequency.value = 1700;
+      presence.Q.value = .72;
+      cutoff.connect(presence).connect(compressor);
+      const background = ctx.createGain(), details = ctx.createGain();
+      this.buses.ambience.connect(background).connect(cutoff);
+      this.buses.sfx.connect(cutoff);
+      details.connect(this.buses.sfx);
+      // Fixed tap lengths avoid pitch shifts when passing a doorway. No feedback loop.
+      const returns = [.046, .114].map((time, i) => {
+        const delay = ctx.createDelay(.15), filter = ctx.createBiquadFilter(), send = ctx.createGain();
+        delay.delayTime.value = time;
+        filter.frequency.value = i ? 1860 : 3420;
+        send.gain.value = 0;
+        delay.connect(filter).connect(send).connect(details);
+        return { input: delay, send };
+      });
+      this.field = { cutoff, presence, background, details, returns };
+      this.profile();
+      void this.decode(foleyUrl).then(buffer => { this.foley = buffer; });
       this.applyMix(0);
       void this.decode(encounters).then(buffer => { this.entrances = buffer; });
       void this.decode(effectsUrl).then(buffer => { this.bank = buffer; });
@@ -125,7 +170,8 @@ export class Audio {
   }
 
   setMix(mix: Mix) {
-    this.mix = { music: mix.music, ambience: mix.ambience, sfx: mix.sfx };
+    this.mix = { music: mix.music, ambience: mix.ambience, sfx: mix.sfx, output: mix.output };
+    this.profile();
     this.applyMix(.045);
   }
 
@@ -147,7 +193,32 @@ export class Audio {
     } else this.sync();
   }
 
-  hearFrom(point?: Point) { this.listener = point; }
+  hearFrom(point?: Point, clearPath?: (source: Point) => boolean) {
+    this.listener = point;
+    this.clearPath = clearPath;
+    if (!point) this.acoustics('quiet');
+  }
+
+  acoustics(space: Space) {
+    if (space === this.space) return;
+    this.space = space;
+    this.profile();
+  }
+
+  private profile() {
+    if (!this.field || !this.context) return;
+    const preset = profiles[this.mix.output], now = this.context.currentTime;
+    this.field.cutoff.frequency.setTargetAtTime(preset.cutoff, now, .03);
+    this.field.presence.gain.setTargetAtTime(preset.presence, now, .03);
+    this.field.returns.forEach(({send}, i) =>
+      send.gain.setTargetAtTime(reflections[this.space][i] * preset.room, now, .065));
+  }
+
+  radio(speaker: string, enemy: boolean) {
+    const cue = enemy ? 'com-enemy' : speaker === 'Кира' ? 'com-kira' : speaker === 'Марк' ? 'com-mark' :
+      speaker === 'Вера' ? 'com-vera' : speaker === 'Лида' ? 'com-lida' : speaker === 'Риф' ? 'com-reef' : 'com-scan';
+    this.play(cue, 1, .32);
+  }
 
   scene(music?: Music, ambience: Ambience | undefined = music === 'menu' ? 'title-station' : undefined, sheltered = false) {
     if (sheltered !== this.sheltered) {
@@ -164,17 +235,19 @@ export class Audio {
     this.cue(sound, rate, 'sfx', volume);
   }
 
-  at(sound: Sound, point: Point, rate = 1, distant = false) {
+  at(sound: Sound, point: Point, rate = 1, distant = false, level = 1) {
     const listener = this.listener;
     if (!listener) return;
     const dx = point.x - listener.x;
     const distance = Math.hypot(dx, point.y - listener.y);
     const aimedReport = sound === 'sniper-shot' || sound === 'warden-laser' || sound === 'mill-laser' || sound === 'zero-ray' || sound === 'chorus-beam';
-    const reach = distant ? 420 : aimedReport ? 460 : 315;
+    const critical = aimedReport || warning.has(sound);
+    const reach = distant ? 420 : critical ? 460 : 315;
     if (distance > reach) return;
     const loss = 1 - distance / reach;
-    const volume = (distant ? .52 : 1) * loss * loss;
-    this.cue(sound, rate, distant ? 'ambience' : 'sfx', volume, Math.max(-.84, Math.min(.84, dx / (aimedReport ? 110 : 175))));
+    const muffled = this.clearPath && (distant || Object.hasOwn(foley, sound)) && !this.clearPath(point);
+    const volume = level * (muffled ? .38 : 1) * (distant ? .52 : 1) * (critical ? loss : loss * loss);
+    this.cue(sound, rate, distant ? 'ambience' : 'sfx', volume, Math.max(-.84, Math.min(.84, dx / (aimedReport ? 110 : 175))), muffled);
   }
 
   encounter(biome: BiomeId) {
@@ -208,13 +281,16 @@ export class Audio {
     this.stopLayer(this.music);
   }
 
-  private cue(sound: Sound, rate: number, bus: Bus, volume = 1, pan = 0) {
+  private cue(sound: Sound, rate: number, bus: Bus, volume = 1, pan = 0, muffled = false) {
     const ctx = this.context;
-    if (!ctx || ctx.state !== 'running' || this.hidden || !this.bank || !this.buses || this.mix[bus] <= 0 || volume < .028) return;
+    const bank = Object.hasOwn(foley, sound) ? this.foley : this.bank;
+    if (!ctx || ctx.state !== 'running' || this.hidden || !bank || !this.buses || this.mix[bus] <= 0 || volume < .028) return;
     const [offset, duration, gap, priority] = cues[sound];
     const now = ctx.currentTime;
     if (now - (this.last.get(sound) ?? -Infinity) < gap) return;
-    const incoming = priority * (.66 + volume * .34);
+    const alert = warning.has(sound);
+    const incoming = bus === 'music' ? 6 : alert ? 5 : priority * (.66 + volume * .34);
+    if (incoming < 1 && this.voices.size >= VOICE_LIMIT - 3) return;
     if (this.voices.size >= VOICE_LIMIT) {
       let weakest: AudioBufferSourceNode | undefined;
       let rank = incoming;
@@ -229,7 +305,7 @@ export class Audio {
     }
     this.last.set(sound, now);
     const voice = ctx.createBufferSource();
-    voice.buffer = this.bank;
+    voice.buffer = bank;
     if (pitchedEffects.has(sound)) {
       const variant = this.pitches.get(sound) ?? 0;
       this.pitches.set(sound, (variant + 1) % pitchVariants.length);
@@ -243,15 +319,37 @@ export class Audio {
       voice.connect(gain);
     }
     if (stereo) {
-      stereo.pan.value = pan;
+      stereo.pan.value = pan * profiles[this.mix.output].width;
       (gain ?? voice).connect(stereo);
     }
-    (stereo ?? gain ?? voice).connect(this.buses[bus]);
+    const dry = stereo ?? gain ?? voice;
+    const wall = muffled ? ctx.createBiquadFilter() : undefined;
+    if (wall) {
+      wall.frequency.value = 840;
+      dry.connect(wall);
+    }
+    const source = wall ?? dry;
+    const field = this.field;
+    const detail = field && bus === 'sfx' && !alert && priority <= 2 && !sound.startsWith('ui');
+    source.connect(detail ? field.details : this.buses[bus]);
+    if (field && this.listener && (sound.startsWith('gun-') || sound.startsWith('enemy-') ||
+        sound.endsWith('-drop') || sound === 'explosion' || sound === 'hit-chassis' || sound === 'door')) {
+      for (const tap of field.returns) source.connect(tap.input);
+    }
+    if (field && alert) {
+      for (const node of [field.background, field.details]) {
+        const level = node.gain;
+        level.cancelScheduledValues(now);
+        level.setTargetAtTime(node === field.background ? .46 : .66, now, .014);
+        level.setTargetAtTime(1, now + .23, .105);
+      }
+    }
     this.voices.set(voice, incoming);
     voice.onended = () => {
       voice.disconnect();
       gain?.disconnect();
       stereo?.disconnect();
+      wall?.disconnect();
       this.voices.delete(voice);
       if (this.accentVoice === voice) {
         this.accentVoice = undefined;

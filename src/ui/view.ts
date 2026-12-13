@@ -46,6 +46,7 @@ import { FinaleScene } from './finale';
 import { showEpilogue, coreArt } from './epilogues';
 import { defaultLanguage } from './sign-text';
 import { biomes, type BiomeId } from '../game/biomes';
+import { stations, tune } from '../game/data/broadcasts';
 import type { Mix } from '../game/audio';
 import { version } from '../../package.json';
 import { consumables, enemies, implants, isUnlockableStarter, starterCosts, supplies, weapons } from '../game/catalog';
@@ -204,7 +205,9 @@ export class View {
   private focusBeforePanel?: HTMLElement;
   private readonly modalPresses = new Map<number, Element>();
 
-  constructor(private readonly root: HTMLElement) {
+  private readonly tuning = stations.map(() => 0);
+
+  constructor(private readonly root: HTMLElement, private readonly onAir: (speaker: string, enemy: boolean) => void) {
     const seed = new URLSearchParams(location.search).get('seed');
     if (seed && /^\d{1,10}$/.test(seed) && Number(seed) <= 0xffffffff) this.safeSeed = Number(seed);
     root.innerHTML = `
@@ -297,7 +300,7 @@ export class View {
     this.mini = root.querySelector('.hud-nav canvas')!;
     this.fields = Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-field]')]
       .map(node => [node.dataset.field!, node]));
-    this.radio = new StoryRadio(this.fields.radio, portraits, () => this.run?.textures);
+    this.radio = new StoryRadio(this.fields.radio, portraits, () => this.run?.textures, onAir);
     const warning = root.querySelector<HTMLElement>('[data-storage-banner]')!;
     const showStorageIssue = () => {
       const message = storageMessage();
@@ -536,6 +539,17 @@ export class View {
           if (action==='shirt' && this.panel==='wardrobe' && shirts[Number(choice)]) {
             updateStats(this.stats,s=>s.room.shirt=Number(choice));
             this.hidePanel();
+          } else if (action==='tune' && this.panel==='cassette' && stations[Number(choice)]) {
+            const channel = Number(choice);
+            const line = tune(channel, this.tuning[channel]++, this.stats.city);
+            const card = this.modal.querySelector<HTMLElement>('[data-receiver]')!;
+            for (const station of this.modal.querySelectorAll('.stations button')) {
+              station.setAttribute('aria-current', String(station === element));
+            }
+            card.hidden = false;
+            this.radio.display(card, line);
+            this.onAir(line[0], false);
+            card.scrollIntoView({ block: 'nearest' });
           } else if (action==='tape' && this.panel==='cassette') {
             const tape=tapes(this.stats.career.deepest).find(t=>t===choice);
             if(tape) updateStats(this.stats,s=>s.room.tape=tape);
@@ -618,7 +632,10 @@ export class View {
         this.modal.querySelector<HTMLSelectElement>('[name="expedition-condition"]')?.focus({ preventScroll: true });
         return;
       }
-      if (name === 'music' || name === 'sfx' || name === 'ambience') {
+      if (name === 'output') {
+        this.settings.output = input.value === 'headphones' || input.value === 'phone' ? input.value : 'speakers';
+        setMix(this.settings);
+      } else if (name === 'music' || name === 'sfx' || name === 'ambience') {
         this.settings[name] = Number(input.value) / 100;
         input.parentElement!.querySelector('output')!.textContent = input.value + '%';
         setMix(this.settings);
@@ -835,8 +852,11 @@ export class View {
         shirts.map((shirt,i)=>`<button class="btn" data-action="shirt/${i}" aria-pressed="${room.shirt===i}">
           <i class="shirt" style="background:${shirt.ink}"></i>${shirt.name}</button>`);
       this.open(kind,`<div class="dialog-kicker">КОМНАТА РИФА</div>
-        <h2>${radio?'Магнитофон':'Сундук с одеждой'}</h2>
-        <p>${radio ? 'В коллекцию попадают записи с тех глубин, где ты уже побывал. Выбери «Шум станции», чтобы выключить музыку.' :
+        <h2>${radio?'Кассеты и эфир':'Сундук с одеждой'}</h2>
+        ${radio ? `<div class="room-choices stations">${stations.map((name,i) => button(name,'tune/'+i,'quiet')).join('')}</div>
+          <div class="radio-card" data-receiver hidden aria-live="polite"></div>
+          <p>Нажми ещё раз для следующей передачи. Эфир не прерывает кассету.</p>` : ''}
+        <p>${radio ? 'Кассеты с посещённых глубин. «Шум станции» выключает музыку.' :
           'Выбери футболку для комнаты. Перед выходом Риф наденет костюм дайвера.'}</p>
         <div class="room-choices">${options.join('')}</div>
         <div class="dialog-actions">${button('Закрыть','close','quiet')}</div>`);

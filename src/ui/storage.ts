@@ -167,6 +167,7 @@ function settingsFrom(value: unknown): Settings {
     const value = Number.isFinite(saved[bus]) ? saved[bus] : fallback;
     saved[bus] = Math.max(0, Math.min(1, value));
   }
+  if (saved.output !== 'headphones' && saved.output !== 'phone') saved.output = 'speakers';
   if (saved.effects !== 'reduced' && saved.effects !== 'full') saved.effects = 'balanced';
   if (saved.art !== 'classic') saved.art = 'authored';
   if (saved.quality !== 'light') saved.quality = 'full';
