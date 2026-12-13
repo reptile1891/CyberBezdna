@@ -43,6 +43,22 @@ class AudioTest(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual((first / "loop.wav").read_bytes(), self.original)
 
+    @unittest.skipUnless(hasattr(wave.Wave_read, "getformat"), "Python 3.15 required")
+    def test_float_wav(self):
+        with wave.open(str(self.path), "wb") as target:
+            target.setparams((1, 4, 48000, 0, "NONE", ""))
+            target.setformat(wave.WAVE_FORMAT_IEEE_FLOAT)
+            target.writeframes(struct.pack("<f", 0.25) * 96000)
+            target.writeframes(struct.pack("<f", -0.75) * 4800)
+        folder = self.run_audio(bars=1, bpm=120, fade=0.1)
+        with wave.open(str(folder / "loop.wav")) as audio:
+            self.assertEqual(audio.getformat(), wave.WAVE_FORMAT_IEEE_FLOAT)
+            self.assertEqual(audio.getnframes(), 96000)
+            data = struct.unpack("<4800f", audio.readframes(4800))
+            self.assertEqual(data[0], -0.75)
+            self.assertAlmostEqual(data[2400], -0.75 + 2400 / 4799, places=6)
+            self.assertEqual(data[-1], 0.25)
+
     def test_bad_input(self):
         for options in [dict(bars=1, bpm=96), dict(bars=2, bpm=140),
                         dict(bars=1, bpm=0), dict(bars=1), dict(start=-1, ogg=True)]:

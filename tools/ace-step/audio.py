@@ -1,10 +1,11 @@
-"""Локальная подготовка петель 4/4 и OGG Vorbis из PCM WAV."""
+"""Локальная подготовка петель 4/4 и OGG Vorbis из WAV."""
 
 import argparse
 import json
 import math
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import wave
@@ -13,12 +14,17 @@ import wave
 OUTPUT = Path(__file__).resolve().parent / "output"
 
 
-def crossfade(head, tail, frames, channels, width):
+def crossfade(head, tail, frames, channels, width, floating):
     """Продолжение после конца петли плавно переходит в её начало."""
     mixed = bytearray(head)
     for frame in range(frames):
         for channel in range(channels):
             i = (frame * channels + channel) * width
+            if floating:
+                a = struct.unpack_from("<f", tail, i)[0]
+                b = struct.unpack_from("<f", head, i)[0]
+                struct.pack_into("<f", mixed, i, a + (b - a) * frame / (frames - 1))
+                continue
             a = int.from_bytes(tail[i:i + width], "little", signed=True)
             b = int.from_bytes(head[i:i + width], "little", signed=True)
             value = round(a + (b - a) * frame / (frames - 1))
@@ -52,8 +58,9 @@ def prepare(path, *, bars=None, bpm=None, start=0.0, fade=None, ogg=False, outpu
 
     with wave.open(str(path), "rb") as source:
         channels, width, rate, total, _, _ = source.getparams()
+        floating = hasattr(source, "getformat") and source.getformat() == wave.WAVE_FORMAT_IEEE_FLOAT
         if channels not in (1, 2) or width not in (2, 3, 4) or not rate or not total:
-            raise ValueError("Нужен непустой PCM WAV, моно или стерео, 16, 24 или 32 бита.")
+            raise ValueError("Нужен непустой WAV, моно или стерео, 16, 24 или 32 бита.")
         first = round(start * rate)
         length = round(bars * 240 * rate / bpm) if bars else total
         overlap = round(fade * rate)
@@ -73,13 +80,16 @@ def prepare(path, *, bars=None, bpm=None, start=0.0, fade=None, ogg=False, outpu
                 audio = folder / "loop.wav"
                 with wave.open(str(audio), "wb") as target:
                     target.setparams(source.getparams())
+                    # getparams() omits the IEEE float flag even on Python 3.15.
+                    if floating:
+                        target.setformat(wave.WAVE_FORMAT_IEEE_FLOAT)
                     target.setnframes(length)
                     if overlap:
                         source.setpos(first + length)
                         tail = read_frames(source, overlap)
                         source.setpos(first)
                         head = read_frames(source, overlap)
-                        target.writeframesraw(crossfade(head, tail, overlap, channels, width))
+                        target.writeframesraw(crossfade(head, tail, overlap, channels, width, floating))
                     source.setpos(first + overlap)
                     remaining = length - overlap
                     while remaining:
@@ -93,6 +103,7 @@ def prepare(path, *, bars=None, bpm=None, start=0.0, fade=None, ogg=False, outpu
                                 str(folder / ("loop.ogg" if bars else "track.ogg"))],
                                check=True, timeout=300)
             info = dict(source=path.name, sample_rate=rate, channels=channels, bits=8 * width,
+                        encoding="float" if floating else "pcm",
                         source_frames=total, start_frame=first, fade_frames=overlap,
                         frames=length, seconds=length / rate, bars=bars, bpm=bpm, ogg=ogg)
             metadata = json.dumps(info, ensure_ascii=False, indent=2)
@@ -104,7 +115,7 @@ def prepare(path, *, bars=None, bpm=None, start=0.0, fade=None, ogg=False, outpu
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("wav", type=Path, help="Исходный файл PCM WAV")
+    parser.add_argument("wav", type=Path, help="Исходный WAV (PCM или float32)")
     parser.add_argument("--bars", type=int, help="Количество тактов 4/4")
     parser.add_argument("--bpm", type=float, help="Темп в ударах в минуту")
     parser.add_argument("--start", type=float, default=0, help="Начало петли в секундах")
