@@ -32,6 +32,8 @@ import { hasEnding, hasReturned, recordCareer } from './career';
 import { errandStatus, boardMarkup, careerMarkup, replayTalk } from './expedition-board';
 import kiraPortrait from '../art/story/portraits/kira.webp';
 import { creditsMarkup, titleMenu, nameMarkup, slotsMarkup } from './title-menu';
+import { heroText, readLook, voiceFor } from '../game/identity';
+import { heroImage, refreshTitle, selectLook } from './identity';
 import veraPortrait from '../art/story/portraits/vera.webp';
 import markPortrait from '../art/story/portraits/mark.webp';
 import { briefing, crew, crewForSpeaker, firstRecovery, isCrewId, recoveryTalk, shelterBriefing, shelterTalk } from '../game/data/shelter-story';
@@ -289,7 +291,7 @@ export class View {
     this.mini = root.querySelector('.hud-nav canvas')!;
     this.fields = Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-field]')]
       .map(node => [node.dataset.field!, node]));
-    this.radio = new StoryRadio(this.fields.radio, portraits, () => this.run?.textures, onAir);
+    this.radio = new StoryRadio(this.fields.radio, portraits, () => this.run?.textures, onAir, () => this.stats.look);
     const warning = root.querySelector<HTMLElement>('[data-storage-banner]')!;
     const showStorageIssue = () => {
       const message = storageMessage();
@@ -352,6 +354,9 @@ export class View {
           } else if (this.panel === 'load-profile') this.chooseProfile(entry);
           break;
         }
+        case 'pick-look':
+          if (this.panel === 'name-profile') selectLook(this.modal,readLook(Number(element.dataset.look)));
+          break;
         case 'create-slot':
           if (this.panel === 'name-profile' && this.selectedProfile) {
             this.chooseProfile(this.selectedProfile,this.modal.querySelector<HTMLInputElement>('[name=player-name]')!.value);
@@ -812,7 +817,8 @@ export class View {
   }
 
   private chooseProfile(entry:SlotEntry,name?:string) {
-    const error = selectProfile(this.stats,entry,name);
+    const selected = this.modal.querySelector<HTMLElement>('[data-look][aria-pressed=true]');
+    const error = selectProfile(this.stats,entry,name,readLook(Number(selected?.dataset.look)));
     if (error) { this.slotError(error); return; }
     this.hidePanel();
     this.resetProfileUI();
@@ -939,7 +945,7 @@ export class View {
 
   private playOpening(startCampaign: boolean, toHome=false) {
     this.openingAudio(true);
-    showOpening(this.root, this.settings, startCampaign, seen => {
+    showOpening(this.root, this.settings, this.stats.look, startCampaign, seen => {
       this.openingAudio(false, toHome || !(seen && startCampaign));
       if (!seen || !startCampaign) return;
       this.storyFlag('intro');
@@ -1038,6 +1044,7 @@ export class View {
   }
 
   private syncContinue() {
+    refreshTitle(this.menu, this.stats);
     const slot = currentSlot();
     this.menu.querySelector<HTMLElement>('[data-profile]')!.textContent = '0'+slot+' · '+playerLabel(this.stats,slot);
     this.menu.querySelector<HTMLButtonElement>('[data-action="continue"]')!.hidden = !this.hasProfile();
@@ -1226,15 +1233,21 @@ export class View {
     const show = () => {
       const [voice, text] = lines[index];
       const shown = crewForSpeaker(voice);
-      const faceData=shown ? {portrait:portraits[shown],role:crew[shown].role} : residentSpeaker(voice) || locals.find(actor=>actor.name===voice);
+      const reef = voice === 'Риф';
+      const faceData=reef ? {portrait:'',role:this.stats.playerName || 'Дайвер'} :
+        shown ? {portrait:portraits[shown],role:crew[shown].role} : residentSpeaker(voice) || locals.find(actor=>actor.name===voice);
       face.hidden=!faceData;
       if(faceData && image.alt!==voice) {
+        face.querySelector('.reef-image')?.remove();
+        image.hidden = reef;
         image.alt=voice;
-        image.src=faceData.portrait;
+        if (reef) face.insertAdjacentHTML('afterbegin',heroImage(this.stats.look));
+        else image.src=faceData.portrait;
         label.textContent=faceData.role;
       }
       speaker.textContent = voice;
-      words.textContent = text;
+      words.dataset.speaker = voiceFor(voice,this.stats.look);
+      words.textContent = heroText(text,this.stats.look);
       next.textContent = index + 1 === lines.length ? 'Готово' : 'Далее';
       this.modal.scrollTop = 0;
     };
@@ -1283,6 +1296,8 @@ export class View {
     this.openingAudio(true);
     this.finaleScene = new FinaleScene({
       art: coreArt,
+      look: this.stats.look,
+      name: this.stats.playerName || 'Дайвер',
       portraits,
       show: markup => { this.open('finale', markup, false); return this.modal; },
       close: () => {
@@ -1300,7 +1315,7 @@ export class View {
 
   private playFinale(id: EndingId, close: () => void) {
     this.openingAudio(true);
-    showEpilogue(this.root, this.settings, id, () => {
+    showEpilogue(this.root, this.settings, this.stats.look, id, () => {
       this.openingAudio(false);
       close();
     });
@@ -1539,7 +1554,7 @@ export class View {
     this.clearNotice();
     this.shownMessage = message;
     this.fields.notice.hidden = false;
-    this.fields.notice.textContent = message;
+    this.fields.notice.textContent = heroText(message,this.stats.look);
     this.messageTimer = window.setTimeout(() => this.clearNotice(), duration);
   }
 
@@ -2299,6 +2314,15 @@ export class View {
     this.modal.dataset.panel = panel;
     this.modal.classList.toggle('title-panel', !this.menu.hidden || this.atHome || !!this.run?.trial);
     this.modal.innerHTML = markup;
+    if (this.stats.look > 5 && !['create-profile','load-profile','name-profile'].includes(panel)) {
+      // Only authored text nodes. Profile names, links and data attributes stay untouched.
+      const nodes = document.createTreeWalker(this.modal, NodeFilter.SHOW_TEXT);
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode as Text;
+        const adapted = heroText(node.data,this.stats.look);
+        if (adapted !== node.data) node.data = adapted;
+      }
+    }
     this.dockActions(panel);
     this.modal.querySelector('h2')!.id = 'dialog-title';
     this.modal.parentElement!.hidden = false;

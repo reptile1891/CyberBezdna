@@ -196,7 +196,7 @@ export class DiverTech {
       this.direction = -1;
       return;
     }
-    this.layer.setPosition(pilot.x, pilot.y).setAlpha(pilot.alpha);
+    this.layer.setPosition(pilot.x, pilot.y).setAlpha(pilot.alpha).setScale(pilot.scaleY === .5 ? pilot.scaleX : .5,.5);
     if (time < this.next && this.direction === facing) return;
     this.next = time + (fx.light ? .22 : .12);
     this.direction = facing;

@@ -4,6 +4,7 @@ import room from '../art/shelter/quarters.webp';
 import { earnedRelics } from '../ui/shelter-wall';
 import { pinned } from '../ui/album';
 import casual from '../art/shelter/rif-home.png';
+import { buildWidth } from './identity';
 import { facingOctant } from './enemy-art';
 import { keyName } from './input-settings';
 import type { Options } from './shelter';
@@ -75,8 +76,8 @@ export class Quarters extends Phaser.Scene {
     const led=this.add.rectangle(57,229,3,2,0x82ffff);
     const shadow=this.add.ellipse(0,0,41,10,0x080a1e,.57);
     // The boots meet the floor on row 119. Bed length is 110 world units.
-    const rif=this.add.image(0,0,'rif-home',0).setOrigin(.5,119/130).setScale(.79);
-    ui.innerHTML=`<div class="home-banner room-title"><b>КОМНАТА РИФА</b></div>
+    const rif=this.add.image(0,0,'rif-home',0).setOrigin(.5,119/130).setScale(.79*buildWidth(stats.look),.79);
+    ui.innerHTML=`<div class="home-banner room-title"><b>ЛИЧНАЯ КОМНАТА</b></div>
       <div class="room-layer"><img class="pinned" alt="" src="${pinned(view.stats).src}">
         ${available.map(s=>`<button class="home-pin" data-room="${s.id}" style="left:${s.x/5.12}%;top:max(var(--pin-limit),${s.pin/2.88}%);--ink:#ffdfaa"><span>${s.label}</span></button>`).join('')}
         <span class="threshold">В УБЕЖИЩЕ</span>
@@ -89,7 +90,7 @@ export class Quarters extends Phaser.Scene {
       const {room}=stats;
       if(shirt!==room.shirt) {
         shirt=room.shirt;
-        rif.setTexture(clothes(this,shirt),0);
+        rif.setTexture(clothes(this,shirt,stats.look),0);
       }
       layer.classList.toggle('night',room.night);
       shade.visible=room.night;

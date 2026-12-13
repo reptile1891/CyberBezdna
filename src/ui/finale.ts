@@ -2,8 +2,12 @@ import { endings, finalChoices, finalConversation, finalFacts } from '../game/da
 import type { EndingId } from '../game/data/finales';
 import { crew, crewForSpeaker } from '../game/data/shelter-story';
 import type { CrewId } from '../game/data/shelter-story';
+import { heroText, voiceFor } from '../game/identity';
+import { heroImage } from './identity';
 
 type FinaleOptions = {
+  look: number;
+  name: string;
   art: string;
   portraits: Record<CrewId, string>;
   show: (markup: string) => HTMLElement;
@@ -51,12 +55,19 @@ export class FinaleScene {
       const [voice, text] = finalConversation[this.index];
       const memory = voice === 'Лида' && text.startsWith('Я помню, как держала');
       speaker.textContent = voice;
-      words.textContent = text;
+      words.textContent = heroText(text,this.options.look);
+      words.dataset.speaker = voiceFor(voice,this.options.look);
       const person = crewForSpeaker(voice);
       const signal = voice === 'Лида' || voice === 'Отклик';
-      portrait.hidden = !person && !signal;
+      const reef = voice === 'Риф';
+      portrait.hidden = !person && !signal && !reef;
+      portrait.querySelector('.reef-image')?.remove();
+      image.hidden = reef;
       portrait.classList.toggle('is-signal', signal);
-      if (person) {
+      if (reef) {
+        portrait.insertAdjacentHTML('afterbegin',heroImage(this.options.look));
+        role.textContent = this.options.name;
+      } else if (person) {
         image.src = this.options.portraits[person];
         image.alt = crew[person].name;
         role.textContent = crew[person].role;
@@ -64,7 +75,7 @@ export class FinaleScene {
         image.src = this.options.art;
         image.alt = 'Сигнал из ядра Эребуса';
       }
-      role.hidden = !person;
+      role.hidden = !person && !reef;
       next.textContent = this.index + 1 === finalConversation.length ? 'Открыть панель' : 'Далее';
       next.disabled = memory;
       modal.scrollTop = 0;

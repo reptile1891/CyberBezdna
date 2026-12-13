@@ -1,3 +1,4 @@
+import { heroText } from '../game/identity';
 import core from '../art/story/epilogues/core.webp';
 import shutdown from '../art/story/epilogues/silence-1.webp';
 import evacuation from '../art/story/epilogues/silence-2.webp';
@@ -26,7 +27,7 @@ const film = {
     farewell: [0, 7, 12] }
 } as const;
 
-export function showEpilogue(root: HTMLElement, settings: Settings, id: EndingId, close: () => void) {
+export function showEpilogue(root: HTMLElement, settings: Settings, look: number, id: EndingId, close: () => void) {
   const { first, firstAlt, second, secondAlt, firstAt, cut, credits, farewell } = film[id];
   const ending = endings[id];
   const goodbye = ending.response.slice(-farewell.length);
@@ -39,6 +40,8 @@ export function showEpilogue(root: HTMLElement, settings: Settings, id: EndingId
     { start: credits, treatment: 'credits', caption: '' }
   );
   showCinematic(root, settings, {
-    label: `Эпилог «${ending.title}»`, duration: credits + 7, score, shots, epilogue: true, lastSlideLabel: 'Готово', exitLabel: 'Выйти из просмотра'
+    label: `Эпилог «${ending.title}»`, duration: credits + 7, score,
+    shots: shots.map(shot => ({...shot, caption: heroText(shot.caption,look)})),
+    epilogue: true, lastSlideLabel: 'Готово', exitLabel: 'Выйти из просмотра'
   }, close);
 }

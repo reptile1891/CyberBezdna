@@ -1,4 +1,5 @@
 import patient from '../art/shelter/patient.png';
+import { buildWidth, SuitTrim } from './identity';
 import neighbors from '../art/shelter/residents.webp';
 import { readyToTalk, residentIds, residents, type ResidentId } from './data/residents';
 import Phaser from 'phaser';
@@ -33,7 +34,7 @@ export function preloadShelter(scene: Phaser.Scene) {
 
 // Foot positions, destination on the floor, and label anchor are in the same 512 × 288 room.
 const places = {
-  bunk:    { x:56, y:137, label:'Комната Рифа', action:'Войти в комнату', pin:[48,77], color:'#ffe0ad' },
+  bunk:    { x:56, y:137, label:'Моя комната', action:'Войти в комнату', pin:[48,77], color:'#ffe0ad' },
   lift:    { x:256, y:100, label:'В экспедицию', action:'Выбрать маршрут', pin:[256,59], color:'#ffca60' },
   vera:    { x:182, y:136, label:'Вера', action:'Поговорить с Верой', pin:[151,66], color:'#7affbc' },
   kira:    { x:324, y:138, label:'Кира', action:'Поговорить с Кирой', pin:[355,68], color:'#71f4ff' },
@@ -76,6 +77,7 @@ export class Shelter extends Phaser.Scene {
   private panel!: HTMLElement;
   private legs!: Phaser.GameObjects.Image;
   private body!: Phaser.GameObjects.Image;
+  private trim!: SuitTrim;
   private shadow!: Phaser.GameObjects.Ellipse;
   private reflection!: Phaser.GameObjects.Image;
   private glow!: Phaser.GameObjects.Graphics;
@@ -161,6 +163,7 @@ export class Shelter extends Phaser.Scene {
       .setOrigin(.5,.05).setFlipY(true).setScale(.84,.5).setDepth(2).setAlpha(.18);
     this.legs=this.add.image(0,0,'metro-pilot-diver','diver-legs-6-idle/0');
     this.body=this.add.image(0,0,'metro-pilot-diver','diver-body-6-idle/0');
+    this.trim=new SuitTrim(this,view.stats.look);
     this.flash=this.add.circle(0,0,5).setStrokeStyle(1,0x88ffff,.9).setDepth(4).setVisible(false);
 
     const ui=this.panel=view.shelterHud;
@@ -366,8 +369,11 @@ export class Shelter extends Phaser.Scene {
     this.reflection.setVisible(lit);
     if(lit) this.reflection.setFrame(this.legs.frame.name).setPosition(Math.round(x),Math.round(y))
       .setTint(light).setAlpha(.18*Math.min(1,(193-y)/38));
-    for(const sprite of [this.legs,this.body]) sprite.setScale(.84).setTint(light)
+    const width=buildWidth(this.opt.view.stats.look);
+    this.reflection.scaleX=.84*width;
+    for(const sprite of [this.legs,this.body]) sprite.setScale(.84*width,.84).setTint(light)
       .setPosition(Math.round(x),Math.round(y)-24).setDepth(y);
+    this.trim.follow(this.body,this.facing);
   }
 
   update(_time:number,delta:number) {

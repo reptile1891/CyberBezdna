@@ -88,7 +88,7 @@ export class CarryPose {
   private readonly primary: Sprite[];
   private readonly secondary: Sprite[];
 
-  constructor(scene: Phaser.Scene, private readonly detailed: boolean) {
+  constructor(scene: Phaser.Scene, private readonly detailed: boolean, private readonly build: number) {
     prepare(scene);
     const arm = () => ['sleeve','bracer','glove'].map(part =>
       scene.add.image(0, 0, atlasKey, part).setScale(detailed ? .5 : .73));
@@ -151,6 +151,7 @@ export class CarryPose {
 
     const jacket = this.detailed ? 'jacket-' + face : 'top';
     if (body.frame.name !== jacket) body.setTexture(atlasKey, jacket);
+    if (this.detailed) body.scaleX = .5 * this.build;
     const offset = ((bx ?? ax) - ax) * length;
     const secondX = x + cos * offset - sin * normal;
     const secondY = y + sin * offset + cos * normal;
@@ -158,7 +159,7 @@ export class CarryPose {
     for (const sign of [1, -1]) {
       const free = single && sign < 0;
       const arm = sign === 1 ? this.primary : this.secondary;
-      const shoulder = sign * (this.detailed ? 4.7 : 10);
+      const shoulder = sign * (this.detailed ? 4.7 * this.build : 10);
       const sx = body.x - dy * shoulder;
       const sy = body.y + (this.detailed ? -7.3 + sign * dx * .8 : dx * shoulder);
       const swing = stride * 2.4 + (this.detailed ? -3.2 : 6);

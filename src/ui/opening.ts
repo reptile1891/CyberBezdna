@@ -1,3 +1,4 @@
+import { heroText } from '../game/identity';
 import city from '../art/story/intro/city.webp';
 import station from '../art/story/intro/station.webp';
 import isolation from '../art/story/intro/isolation.webp';
@@ -36,12 +37,12 @@ const shots = [
   }
 ] as const;
 
-export function showOpening(root: HTMLElement, settings: Settings, startsCampaign: boolean, close: (seen: boolean) => void) {
+export function showOpening(root: HTMLElement, settings: Settings, look: number, startsCampaign: boolean, close: (seen: boolean) => void) {
   showCinematic(root, settings, {
     label: 'Вступление NEON DIVE',
     score,
     duration: 55,
-    shots,
+    shots: shots.map(shot => ({...shot, caption: heroText(shot.caption,look)})),
     lastSlideLabel: startsCampaign ? 'Начать' : 'Готово',
     exitLabel: startsCampaign ? 'Назад' : 'В меню'
   }, close);

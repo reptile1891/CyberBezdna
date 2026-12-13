@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import crowd from '../art/places/locals.webp';
 import { interiors, type Stop } from './data/interiors';
+import { buildWidth, SuitTrim } from './identity';
 import { places } from './data/places';
 import { residents, residentIds } from './data/residents';
 import { animate } from './animation';
@@ -38,6 +39,7 @@ export class Passage extends Phaser.Scene {
   private use!:HTMLButtonElement;
   private hint!:HTMLElement;
   private body!:Phaser.GameObjects.Image;
+  private trim!:SuitTrim;
   private legs!:Phaser.GameObjects.Image;
   private shadow!:Phaser.GameObjects.Ellipse;
   private reflection!:Phaser.GameObjects.Image;
@@ -96,6 +98,7 @@ export class Passage extends Phaser.Scene {
       .setAlpha(.2).setScale(1,.55).setDepth(2);
     this.legs=this.add.image(0,0,'metro-pilot-diver','diver-legs-6-idle/0');
     this.body=this.add.image(0,0,'metro-pilot-diver','diver-body-6-idle/0');
+    this.trim=new SuitTrim(this,view.stats.look);
     this.paint(false);
 
     const ui=view.passageHud;
@@ -237,7 +240,10 @@ export class Passage extends Phaser.Scene {
     const phase=walking?this.stride:this.clock*.64;
     animate(this.legs,'diver-legs-'+this.facing+(walking?'-run':'-idle'),phase,true,true);
     animate(this.body,'diver-body-'+this.facing+(walking?'-walk':'-rest'),phase,true,true);
-    for(const sprite of [this.legs,this.body]) sprite.setScale(.96).setPosition(x,y-27).setDepth(y);
+    const width=buildWidth(view.stats.look);
+    this.reflection.scaleX=width;
+    for(const sprite of [this.legs,this.body]) sprite.setScale(.96*width,.96).setPosition(x,y-27).setDepth(y);
+    this.trim.follow(this.body,this.facing);
     this.shadow.setPosition(x,y).setDepth(y-1);
     this.reflection.setVisible(!light);
     if(!light) this.reflection.setFrame(this.legs.frame.name).setPosition(x,y);

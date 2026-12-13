@@ -1,5 +1,7 @@
 import { residentSpeaker } from '../game/data/residents';
 import { diverPortrait } from './diver-portrait';
+import { heroText, voiceFor } from '../game/identity';
+import { heroImage } from './identity';
 import type Phaser from 'phaser';
 import type { StoryLine } from '../game/data/story';
 import { crewForSpeaker, type CrewId } from '../game/data/shelter-story';
@@ -19,7 +21,8 @@ export class StoryRadio {
 
   constructor(private readonly ribbon: HTMLElement, private readonly portraits: Record<CrewId, string>,
     private readonly textures: () => Phaser.Textures.TextureManager | undefined,
-    private readonly onAir: (speaker: string, enemy: boolean) => void) {}
+    private readonly onAir: (speaker: string, enemy: boolean) => void,
+    private readonly look: () => number) {}
 
   get busy() { return !!this.queue.length || !this.ribbon.hidden; }
 
@@ -84,8 +87,13 @@ export class StoryRadio {
         <span></span>
       </div>`;
     card.querySelector('b')!.textContent = speaker;
-    card.querySelector('span')!.textContent = text;
+    card.dataset.speaker = voiceFor(speaker, this.look());
+    card.querySelector('span')!.textContent = heroText(text,this.look());
     const avatar = card.querySelector('.radio-avatar')!;
+    if (reef) {
+      avatar.innerHTML = heroImage(this.look());
+      return;
+    }
     const resident=residentSpeaker(speaker);
     if (crew || resident) {
       const photo = new Image();
@@ -102,19 +110,18 @@ export class StoryRadio {
       return;
     }
     const textures = this.textures();
-    const frame = textures && (enemy ? enemyPortrait(textures, enemy) :
-      reef ? textures.getFrame('metro-pilot-diver', 'diver-body-2-idle/0') : undefined);
+    const frame = textures && enemy ? enemyPortrait(textures, enemy) : undefined;
     if (!frame) {
       avatar.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 16h6l3-7 4 14 4-18 3 14 2-3h6"/></svg>';
       return;
     }
-    // Sample the loaded front-facing frame once. Boss frames are trimmed, the diver has a full 64px rig.
+    // Sample the trimmed front-facing frame once.
     const picture = document.createElement('canvas');
-    const size = reef ? 32 : Math.min(frame.cutHeight, frame.cutWidth);
+    const size = Math.min(frame.cutHeight, frame.cutWidth);
     const x = frame.cutX + Math.floor((frame.cutWidth - size) / 2);
     picture.width = picture.height = size;
     picture.getContext('2d')!.drawImage(frame.source.image as HTMLImageElement,
-      x, frame.cutY + (reef ? 6 : 0), size, size, 0, 0, size, size);
+      x, frame.cutY, size, size, 0, 0, size, size);
     avatar.append(picture);
   }
 

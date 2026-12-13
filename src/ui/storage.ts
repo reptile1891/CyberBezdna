@@ -1,3 +1,4 @@
+import { readLook } from '../game/identity';
 import { emptyLeads, validLeads, type Leads } from '../game/data/leads';
 import { readRoom, type RoomStyle } from '../game/data/room';
 import { validCity, type City } from '../game/city';
@@ -31,6 +32,7 @@ export interface Settings extends Mix {
   uiScale: number; textSize: number; keys: KeyBindings; touch: TouchOptions;
 }
 export interface Stats {
+  look: number;
   leads: Leads;
   playerName?: string;
   profileId?: string;
@@ -66,6 +68,7 @@ const settings: Settings = {
   quality: 'full', art: 'authored', debug: false, uiScale: 100, textSize: 100, keys: defaultKeys(), touch: defaultTouch()
 };
 const initialStats: Stats = {
+  look: 1,
   leads:emptyLeads(),
   room:readRoom(null,0),
   runs: 0, wins: 0, evacuations: 0, cores: 0, kills: 0, best: 0,
@@ -223,6 +226,7 @@ function statsFrom(value: unknown, fallback = initialStats): Stats {
   if (activeRun) career.testedImplants = [...new Set([...career.testedImplants, ...activeRun.combat.implants])];
   const source = isObject(value) ? value : fallback;
   return { ...saved,
+    look: readLook(source.look),
     leads:validLeads(saved.leads) ? structuredClone(saved.leads) : emptyLeads(),
     playerName: cleanName(source.playerName),
     profileId: typeof source.profileId === 'string' ? source.profileId : undefined,
@@ -270,7 +274,7 @@ function freshId() {
   return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
 }
 
-export function selectProfile(profile:Stats,entry:SlotEntry,newName?:string) {
+export function selectProfile(profile:Stats,entry:SlotEntry,newName?:string,look = 1) {
   if (!canLeaveProfile(profile)) return 'Сначала выгрузи копию текущей игры и освободи место в браузере.';
   const {slot,raw,stats} = inspectSlot(entry.slot);
   if (raw === undefined) return 'Нет доступа к хранилищу браузера.';
@@ -278,7 +282,7 @@ export function selectProfile(profile:Stats,entry:SlotEntry,newName?:string) {
   if (newName !== undefined) {
     // The slot could have been updated since the overwrite warning opened.
     if (raw !== entry.raw) return 'Слот изменился. Открой список заново.';
-    selected = statsFrom({playerName:cleanName(newName),profileId:freshId()});
+    selected = statsFrom({playerName:cleanName(newName) || 'Риф',profileId:freshId(),look:readLook(look)});
     if (!write('stats',selected,slot)) return 'Не удалось создать игру. Проверь свободное место.';
   }
   if (!selected) return 'Сохранение недоступно. Проверь резервную копию.';

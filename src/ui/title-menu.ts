@@ -1,8 +1,6 @@
-import stationArt from '../art/title/station.webp';
+import { editor, heroImage } from './identity';
 import wordmark from '../art/title/wordmark.png';
 
-import refuge from '../art/shelter/refuge.webp';
-import airlock from '../art/story/intro/airlock.webp';
 import { biomes } from '../game/biomes';
 import { playerLabel, currentSlot, type SlotEntry } from './storage';
 
@@ -14,18 +12,7 @@ const actions = [
 
 export function titleMenu() {
   return `<section class="menu" id="menu" aria-label="Главное меню">
-    <div class="title-world" aria-hidden="true">
-      <div class="title-station">
-        <img class="title-illustration" src="${stationArt}" alt="" fetchpriority="high">
-        <div class="title-animated">
-          <img class="title-diver title-motion" src="${stationArt}" alt="">
-          <i class="title-lamp title-motion"></i><i class="title-indicator title-motion"></i>
-          <i class="title-drip title-motion"></i><i class="title-drip title-drip-second title-motion"></i>
-          <i class="title-steam title-motion"></i><i class="title-spark title-motion"></i>
-          <i class="title-reflection title-motion"></i>
-        </div>
-      </div>
-    </div>
+    <div class="title-world" aria-hidden="true"></div>
     <div class="title-scroll">
       <div class="title-content">
         <h1 class="title-logo"><img src="${wordmark}" alt="NEON DIVE" width="248" height="112"></h1>
@@ -74,7 +61,7 @@ export function slotsMarkup(entries:SlotEntry[], creating:boolean) {
       <span><strong>${label}</strong>${active?'<em>Выбран</em>':''}<small>${detail}</small></span>
       <span class="slot-end">${creating && !empty && !disabled ? '<em>Заменить</em>':''}
         ${stats?.savedAt?'<small>'+date.format(stats.savedAt)+'</small>':''}</span>
-      ${stats?'<img alt="" src="'+(run?airlock:refuge)+'">':''}
+      ${stats?heroImage(stats.look):''}
     </button>`;
   }).join('');
   return `<h2>${creating?'Новая игра':'Загрузить игру'}</h2>
@@ -88,10 +75,10 @@ export function slotsMarkup(entries:SlotEntry[], creating:boolean) {
 export function nameMarkup({slot,raw,stats}:SlotEntry) {
   const replacing = raw !== null;
   return `<div class="dialog-kicker">СЛОТ 0${slot} · НОВАЯ ИГРА</div>
-    <h2>${replacing?'Заменить сохранение?':'Кто будет играть?'}</h2>
+    <h2>${replacing?'Заменить сохранение?':'Биометрический профиль'}</h2>
     ${replacing?`<p class="slot-warning">Весь прогресс ${stats?'«'+playerLabel(stats,slot)+'»':'в этом слоте'}${stats?.activeRun?', включая текущую экспедицию,':''} будет удалён. Отменить это действие нельзя.</p>`:''}
-    <label class="slot-name">Имя игрока <input name="player-name" maxlength="16" autocomplete="off" placeholder="Игрок ${slot}"></label>
-    <p class="slot-note">Имя видно только в сохранениях. По сюжету ты играешь за Рифа.</p>
+    ${editor()}
+    <p class="slot-note">В эфире тебя будут звать Риф. Внешность не влияет на характеристики.</p>
     <p role="alert" data-slot-error hidden></p>
     <div class="dialog-actions"><button class="btn quiet" data-action="close">Назад</button>
       <button class="btn ${replacing?'danger':'primary'}" data-action="create-slot">${replacing?'Стереть и начать заново':'Начать игру'}</button></div>`;

@@ -8,6 +8,7 @@ import { Range, rangeMap, type Trial } from './range';
 import { DistrictPulse } from './district-pulse';
 import { CarryPose, type CarryAction } from './carry-pose';
 import { DiverShadow } from './diver-shadow';
+import { buildWidth, SuitTrim } from './identity';
 import { bond, voices } from './data/contacts';
 import { divers, hunters } from './data/outcasts';
 import { variants, findVariant, type Variant } from './variants';
@@ -168,6 +169,7 @@ export class Run extends Phaser.Scene implements RunView {
   private death?: { clock: number; reveal: () => void };
   private pilotShadow!: Phaser.GameObjects.Image;
   private cast?: DiverShadow;
+  private trim?: SuitTrim;
   private heldWeapon!: Phaser.GameObjects.Image;
   private hands!: CarryPose;
   private lootMarker!: Phaser.GameObjects.Image;
@@ -770,8 +772,10 @@ export class Run extends Phaser.Scene implements RunView {
     this.pilot = this.add.image(this.player.x, this.player.y, this.metroPilot ? 'metro-pilot-diver' : actorAtlas,
       this.metroPilot ? 'diver-body-0-idle/0' : 'pilot').setRotation(this.metroPilot ? 0 : this.aim).setDepth(13).setScale(pilotScale);
     this.heldWeapon = this.add.image(this.player.x, this.player.y, 'gear', gun);
-    this.hands = new CarryPose(this, this.metroPilot);
+    this.hands = new CarryPose(this, this.metroPilot, buildWidth(this.options.view.stats.look));
     this.hands.draw(this.pilot, this.heldWeapon, gun, this.aim, this.aim, 0, 0, 'idle', 0);
+    this.trim = this.metroPilot ? new SuitTrim(this,this.options.view.stats.look) : undefined;
+    this.trim?.follow(this.pilot,facingOctant(this.aim));
     this.cast = this.metroPilot && !this.range && this.game.renderer.type === Phaser.WEBGL ?
       new DiverShadow(this, this.metro, [this.pilotLegs, this.pilot, ...this.hands.sprites, this.heldWeapon]) : undefined;
     this.lootMarker = this.add.image(0, 0, 'effects', 'charge').setDepth(7).setTint(0x86ebff).setVisible(false);
@@ -2091,6 +2095,7 @@ export class Run extends Phaser.Scene implements RunView {
       this.heldWeapon.setVisible(false);
       this.hands.hide();
       this.cast?.hide();
+      this.trim?.hide();
       this.options.view.resultScreen(outcome, reveal => { this.death = { clock: 0, reveal }; });
     } else if (finale) {
       this.options.controls.enable(false);
@@ -2322,6 +2327,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (this.metroPilot) {
       const travel = facingOctant(this.walkAngle);
       animate(this.pilotLegs, `diver-legs-${travel}-${legClip}`, legs, !dashing, true);
+      this.pilotLegs.scaleX = .5 * buildWidth(this.options.view.stats.look);
       const bob = this.walking ? .65 * Math.sin(stride * Math.PI * 4) : .35 * Math.sin(this.elapsed * 4);
       const tuck = body === 'dash' || body === 'hurt' ? 2 : body === 'reload' ? 1 : 0;
       if (body === 'shoot') this.pilot.x -= Math.cos(this.aim) * (1 - bodyPhase);
@@ -2345,6 +2351,7 @@ export class Run extends Phaser.Scene implements RunView {
     this.pilotLegs.setTint(light);
     this.pilotLegs.setAlpha(this.elapsed < this.protectedUntil ? 0.82 : 1);
     this.pilot.setAlpha(this.pilotLegs.alpha);
+    this.trim?.follow(this.pilot,facingOctant(this.aim));
     this.rig.draw(this.pilot, this.implants, this.cyber, facingOctant(this.aim), this.elapsed, !!this.combat.droneCount, this.fx, this.suitIntegrity, this.telemetry.spores);
     return { action: body, phase: bodyPhase, source };
   }
