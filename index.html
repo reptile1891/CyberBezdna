@@ -14,7 +14,13 @@
 <body>
   <main id="app">
     <div id="game" aria-label="Игровое поле"></div>
-    <div id="ui"></div>
+    <div id="ui">
+      <div role="status" style="position:fixed;inset:0;display:grid;place-content:center;gap:12px;background:#090b14;color:#88e8e4;font:16px system-ui;text-align:center;pointer-events:auto">
+        <strong>NEON DIVE</strong>
+        Загрузка игры…
+        <a href="" style="color:#e4ad65">Обновить страницу</a>
+      </div>
+    </div>
     <dialog class="rotate" aria-labelledby="rotate-title" aria-describedby="rotate-help">
       <span aria-hidden="true">↻</span>
       <strong id="rotate-title">NEON DIVE</strong>

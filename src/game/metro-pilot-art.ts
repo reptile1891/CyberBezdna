@@ -24,11 +24,14 @@ const sources = [
   ['metro-station-tiles', stationTiles],
   ['metro-station-props', stationProps, stationFrames],
   ['metro-pilot-architecture', architecture, architectureFrames],
-  ['metro-pilot-diver', diver, diverFrames],
   ['metro-pilot-actors', actors, actorFrames],
   ['metro-pilot-motion', motion, motionFrames],
   ['metro-pilot-props', props, propFrames]
 ] as const;
+
+export function loadDiver(scene: Phaser.Scene) {
+  scene.load.atlas('metro-pilot-diver', diver, diverFrames);
+}
 
 export function loadMetroPilot(scene: Phaser.Scene) {
   for (const [key, file, atlas] of sources) {

@@ -18,10 +18,11 @@ export function titleMenu() {
         <h1 class="title-logo"><img src="${wordmark}" alt="NEON DIVE" width="248" height="112"></h1>
         <nav class="title-actions" aria-label="Разделы игры">
           ${actions.map(([id, label, glyph]) => `<button type="button" class="title-choice" data-action="${id}" style="--glyph:${glyph}"
-            ${['continue','start','home','load'].includes(id) ? 'disabled' : ''}${id === 'continue' || id === 'home' ? ' hidden' : ''}>
+            ${id === 'continue' || id === 'home' ? 'hidden' : ''}>
             <i aria-hidden="true"></i><span>${label}</span>${id==='continue'?'<small data-profile></small>':''}
           </button>`).join('')}
         </nav>
+        <div class="boot-status" role="status">Загрузка убежища…</div>
       </div>
     </div>
     <nav class="title-footer">

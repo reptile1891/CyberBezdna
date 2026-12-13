@@ -1,7 +1,7 @@
-import roster from '../art/identity/divers.png';
-import station from '../art/title/platform.png';
-import depthArt from '../art/title/depths.png';
-import campArt from '../art/title/camp.png';
+import roster from '../art/identity/divers.webp';
+import station from '../art/title/platform.webp';
+import depthArt from '../art/title/depths.webp';
+import campArt from '../art/title/camp.webp';
 import core from '../art/story/epilogues/core.webp';
 import { biomes } from '../game/biomes';
 import { depthOf, depths } from '../game/expedition';

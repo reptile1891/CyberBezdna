@@ -93,7 +93,8 @@ export interface FieldChoice {
   action: () => void;
 }
 
-export type Panel = 'cassette' | 'wardrobe' | 'create-profile' | 'load-profile' | 'name-profile' | 'exit' | 'offline' | 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'album' | 'trophies' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
+type LoadStage = 'shelter' | 'expedition';
+export type Panel = 'loading' | 'cassette' | 'wardrobe' | 'create-profile' | 'load-profile' | 'name-profile' | 'exit' | 'offline' | 'echo' | 'credits' | 'guidebook' | 'pause' | 'map' | 'inventory' | 'implants' | 'settings' | 'controls' | 'evacuation' | 'loadout' | 'workshop' | 'trial-pause' | 'bunk' | 'album' | 'trophies' | 'keepsakes' | 'commons' | 'history' | 'replace-run' | 'service' | 'merchant' | 'clinic' | 'expedition-event' | 'archive' | 'story' | 'dialogue' | 'finale' | 'endings' | 'new-line' | 'result' | 'expeditions' | 'statistics' | 'keys' | 'pad' | 'backup-confirm' | 'weapon-compare';
 
 export interface RunView extends MapRun {
   readonly trial?: Trial;
@@ -330,7 +331,9 @@ export class View {
       }
       if (field.name === 'save-file' && field.files?.[0]) void this.readBackup(field.files[0]);
     });
-    this.launch = launch;
+    this.launch = (...args) => {
+      if (!this.waitFor('expedition', () => launch(...args))) launch(...args);
+    };
     this.leave = leave;
     this.openingAudio = openingAudio;
     this.root.addEventListener('click', event => {
@@ -338,6 +341,10 @@ export class View {
       if (!element) return;
       if (element.dataset.command) { command(element.dataset.command as Command); return; }
       switch (element.dataset.action) {
+        case 'reload-game':
+          if (canLeaveProfile(this.stats)) window.location.reload();
+          else this.modal.querySelector('p')!.textContent = 'Прогресс пока не записан. Сохрани копию в настройках перед обновлением.';
+          break;
         case 'start': this.show('create-profile'); break;
         case 'load': this.show('load-profile'); break;
         case 'home':
@@ -781,9 +788,57 @@ export class View {
     this.show('backup-confirm');
   }
 
-  ready() {
-    for (const id of ['start', 'continue', 'home', 'load']) {
-      this.menu.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!.disabled = false;
+  private loadingStage?: LoadStage = 'shelter';
+  private loadPercent = 0;
+  private failed = false;
+  private pendingScene?: { stage: LoadStage; start: () => void };
+  private slowTimer?: number;
+
+  loading(value: number) {
+    this.loadPercent = Math.min(99, Math.floor(value * 100));
+    clearTimeout(this.slowTimer);
+    this.renderLoading();
+    if (this.loadingStage && !this.failed) {
+      this.slowTimer = window.setTimeout(() => this.renderLoading(true), 30000);
+    }
+  }
+
+  loadFailed() {
+    this.failed = true;
+    clearTimeout(this.slowTimer);
+    this.renderLoading();
+  }
+
+  private renderLoading(slow = false) {
+    const status = this.menu.querySelector<HTMLElement>('.boot-status')!;
+    status.hidden = !this.loadingStage;
+    const target = this.loadingStage === 'shelter' ? 'убежища' : 'экспедиции';
+    const text = this.failed ? 'Ошибка загрузки ' + target : 'Загрузка ' + target + ' · ' + this.loadPercent + '%';
+    status.textContent = text;
+    if (this.panel !== 'loading') return;
+    this.modal.querySelector('progress')!.value = this.loadPercent;
+    this.modal.querySelector('h2')!.textContent = text;
+    this.modal.querySelector('p')!.textContent = this.failed ? 'Не все файлы скачались. Обнови страницу, чтобы повторить.' :
+      slow ? 'Скачивание затянулось. Можно подождать или обновить страницу.' : 'Игра продолжится автоматически.';
+    this.modal.querySelector<HTMLElement>('[data-action="reload-game"]')!.hidden = !(slow || this.failed);
+  }
+
+  private waitFor(stage: LoadStage, start: () => void) {
+    if (!this.loadingStage || (stage === 'shelter' && this.loadingStage === 'expedition')) return false;
+    this.pendingScene = {stage, start};
+    this.open('loading', `<h2></h2><progress max="100" aria-label="Загрузка"></progress><p role="status"></p>
+      <div class="dialog-actions">${button('Назад','close','quiet')}${button('Обновить страницу','reload-game','primary')}</div>`);
+    this.loading(this.loadPercent);
+    return true;
+  }
+
+  ready(stage: LoadStage) {
+    this.loadingStage = stage === 'shelter' ? 'expedition' : undefined;
+    this.loading(0);
+    const pending = this.pendingScene;
+    if (pending?.stage === stage && this.panel === 'loading') {
+      this.hidePanel();
+      pending.start();
     }
   }
 
@@ -834,6 +889,7 @@ export class View {
 
   private goHome(arrival: Arrival = 'start') {
     if (this.atHome) return;
+    if (this.waitFor('shelter', () => this.goHome(arrival))) return;
     if (this.run) this.leave();
     this.refreshProfile();
     this.pendingLaunch = undefined;
@@ -2221,6 +2277,7 @@ export class View {
   }
 
   private close() {
+    if (this.panel === 'loading') { this.hidePanel(); return; }
     if (this.panel === 'offline') this.setExited(false);
     if (this.panel === 'name-profile') { this.show('create-profile'); return; }
     if (this.panel === 'weapon-compare' && this.cancelComparison) {
@@ -2362,6 +2419,7 @@ export class View {
   }
 
   private hidePanel() {
+    this.pendingScene = undefined;
     this.selectedProfile = undefined;
     this.trail.length = 0;
     this.modalPresses.clear();

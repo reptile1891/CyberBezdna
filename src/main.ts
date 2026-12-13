@@ -8,7 +8,7 @@ import { Quarters } from './game/quarters';
 import { preloadShelter, Shelter } from './game/shelter';
 import './ui/title-menu.css';
 import './ui/terminal.css';
-import { preloadArt, usePixelFiltering } from './game/art';
+import { preloadArt, preloadSharedArt, usePixelFiltering } from './game/art';
 import { Audio } from './game/audio';
 import { Controls } from './game/controls';
 import type { Command } from './game/controls';
@@ -40,11 +40,29 @@ const controls = new Controls(app, command, view.settings);
 let mobile: MobileDisplay;
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
-  preload() { preloadArt(this); preloadShelter(this); preloadPassages(this); preloadRange(this); }
+  preload() {
+    preloadSharedArt(this);
+    preloadShelter(this);
+    this.load.on('progress', (value: number) => view.loading(value));
+  }
   create() {
-    usePixelFiltering(this);
+    if (this.load.totalFailed) return view.loadFailed();
+    for (const key of ['streetlife', 'metro-pilot-diver']) {
+      this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    }
     mobile = new MobileDisplay(app, this.game.canvas, (width, height) => this.scale.resize(width, height), () => controls.reset());
-    view.ready();
+    view.ready('shelter');
+
+    // The shelter can run while the same loader fills the expedition texture cache.
+    preloadArt(this);
+    preloadPassages(this);
+    preloadRange(this);
+    this.load.once('complete', () => {
+      if (this.load.totalFailed) return view.loadFailed();
+      usePixelFiltering(this);
+      view.ready('expedition');
+    });
+    this.load.start();
   }
 }
 export const game = new Phaser.Game({
@@ -57,6 +75,7 @@ export const game = new Phaser.Game({
   roundPixels: true,
   scale: { mode: Phaser.Scale.NONE, width: 440, height: 248 },
   audio: { noAudio: true },
+  loader: { maxParallelDownloads: 4, timeout: 600000, maxRetries: 1 },
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
   scene: [Boot, Shelter, Quarters, Run, new Run('range'), Passage]
 });
@@ -80,7 +99,7 @@ view.bind((seed, checkpoint, plan, trial) => {
   game.scene.stop('passage');
   game.scene.stop('run');
   game.scene.stop('range');
-  mobile.useMetroPilot(false);
+  mobile?.useMetroPilot(false);
   audio.setPaused(false);
   audio.scene('menu');
 }, command, settings => audio.setMix(settings), (active, resume = true) => {

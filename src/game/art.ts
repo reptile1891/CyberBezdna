@@ -9,7 +9,7 @@ import { loadActorColors } from './architecture-actors';
 import { filterEnemyArt, loadEnemyArt } from './enemy-art';
 import { loadSlumNight } from './slum-night';
 import { ARCHITECTURE_TILES, preloadArchitecture } from './architecture-art';
-import { filterMetroPilot, loadMetroPilot } from './metro-pilot-art';
+import { filterMetroPilot, loadDiver, loadMetroPilot } from './metro-pilot-art';
 import tiles from '../art/metro/tiles.png';
 import actors from '../art/metro/actors.png';
 import actorFrames from '../art/metro/actors.json';
@@ -61,8 +61,12 @@ import dataPropFrames from '../art/data/props.json';
 import dataMotion from '../art/data/motion.png';
 import dataMotionFrames from '../art/data/motion.json';
 
-export function preloadArt(scene: Phaser.Scene) {
+export function preloadSharedArt(scene: Phaser.Scene) {
   scene.load.atlas('streetlife', streetlife, streetFrames);
+  loadDiver(scene);
+}
+
+export function preloadArt(scene: Phaser.Scene) {
   loadMetroPilot(scene);
   preloadArchitecture(scene);
   loadSlumNight(scene);
