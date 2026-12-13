@@ -47,7 +47,8 @@ import { Anomalies } from './anomalies';
 import { NetworkGrid } from './network-grid';
 import { Colony } from './colony';
 import { Industry } from './industry';
-import { animateLoot, mountSocket, opening, startOpening } from './loot-art';
+import { animateLoot, opening, startOpening } from './loot-art';
+import { deviceFrame, deviceState, paintControl, paintDevice } from './device-art';
 import type { Loot, LootKind } from './loot-art';
 import { classicWeapons, clinicCosts, consumables, enemies, implants, supplies, weapons } from './catalog';
 import type { EnemyId, ClinicImplantId, ConsumableId, ImplantId, Pouch, SupplyService, WeaponId } from './catalog';
@@ -1011,7 +1012,6 @@ export class Run extends Phaser.Scene implements RunView {
     const frame = eventSprite ?? (kind === 'exit' ? 'gate' : kind);
     const sprite = this.add.image(point.x, point.y, 'props', frame).setDepth(6);
     const item: Loot = { ...point, kind, room, weapon, sprite, frame, used: false, travel: 0 };
-    if (this.metroPilot) item.socket = mountSocket(item);
     if (kind === 'relay' || kind === 'exit') {
       item.accessPanel = this.add.graphics().setPosition(point.x, point.y + 5).setDepth(6.5);
     }
@@ -1103,13 +1103,21 @@ export class Run extends Phaser.Scene implements RunView {
         (!item.room || item.room.discovered) && (item.kind !== 'exit' || this.metro.boss.discovered);
       const enabled = item.kind === 'exit' ? this.exitReady : !item.room || item.room.cleared;
       item.sprite.setVisible(visible).setAlpha(enabled && (isOpening || item.kind !== 'event' || !item.used) ? 1 : 0.42);
-      item.socket?.setVisible(visible);
+      if (this.metroPilot && visible) {
+        this.setDeviceState(item);
+        if (item.device && !isOpening) paintDevice(item, item.travel ? deviceFrame(item.travel) : 0);
+      }
       if (item.accessPanel) {
         item.accessPanel.setVisible(visible);
         if (visible) paintAccess(item.accessPanel, this.metro.relays, item.kind === 'exit', !this.bossDown);
       }
       if (visible && this.metro.biome === 'slums') item.sprite.setTint(this.scenery.tintAt(item));
     }
+  }
+
+  private setDeviceState(item: Loot) {
+    const station = item.kind === 'service' ? item.room : undefined;
+    item.device = deviceState(item, !!station && this.spentMedStations.has(station.id), !!station && this.serviceOffline(station));
   }
 
   private locateInteraction() {
@@ -1135,11 +1143,14 @@ export class Run extends Phaser.Scene implements RunView {
       sprite.setVisible(seen);
       if (!seen) continue;
       const near = this.nearby === item;
-      sprite.setPosition(Math.round(item.x), Math.round(item.y - (item.gun ? item.sprite.displayHeight : item.sprite.height) * .44 - (this.metroPilot ? 6 : 10)))
+      const height = item.device && ['tech', 'med', 'cache'].includes(item.kind) ? 16 : item.sprite.displayHeight;
+      sprite.setPosition(Math.round(item.x), Math.round(item.y - height * .44 - (this.metroPilot ? 6 : 10)))
         .setAlpha(near ? 1 : item.sprite.alpha > .5 ? .93 : .57)
         .setScale(this.metroPilot ? (near ? .96 : .76) : (near ? 1.16 : 1));
     }
     const terminal = this.environmentTerminal;
+    if (terminal && this.metroPilot) paintControl(terminal.point, terminal.kind, terminal.ready,
+      this.fx.flashes && this.fx.level !== 'reduced' ? this.elapsed * .65 : 0);
     this.terminalMarker.setVisible(!!terminal && DISTANCE(this.player, terminal.point) < 145);
     if (terminal && this.terminalMarker.visible) this.terminalMarker
       .setPosition(terminal.point.x, terminal.point.y - 23).setAlpha(terminal.ready ? 1 : .55);
@@ -1540,6 +1551,7 @@ export class Run extends Phaser.Scene implements RunView {
     if (service === 'heal') {
       if (this.hp >= this.maxHp || this.spentMedStations.has(roomId)) return;
       this.spentMedStations.add(roomId);
+      this.refreshLoot();
       if (this.destination?.kind === 'service' && this.destination.roomId === roomId) this.destination = undefined;
       this.options.view.updateMap();
       const before = this.hp;
@@ -2597,14 +2609,15 @@ export class Run extends Phaser.Scene implements RunView {
     const exitReady = this.exitReady;
     for (const item of this.loot) {
       if (item.room !== this.room) continue;
-      animateLoot(item, this.elapsed, dt, DISTANCE(item, this.player), item.kind !== 'exit' || exitReady, this.metroPilot);
+      animateLoot(item, this.elapsed, dt, DISTANCE(item, this.player), item.kind !== 'exit' || exitReady,
+        this.metroPilot, this.fx.flashes && this.fx.level !== 'reduced');
     }
     this.locateInteraction();
     this.echo?.update(this.metro, this.player, this.room, this.elapsed,
       !this.nearby && this.echo.site.roomId === this.room.id && this.room.cleared && this.quiet());
     const nearby = this.nearby;
     this.lootMarker.setVisible(!!nearby && nearby.sprite.alpha > 0.5);
-    if (nearby && this.lootMarker.visible) this.lootMarker.setPosition(nearby.x, nearby.y + (nearby.gun ? nearby.sprite.displayHeight : nearby.sprite.height) * 0.42)
+    if (nearby && this.lootMarker.visible) this.lootMarker.setPosition(nearby.x, nearby.y + nearby.sprite.displayHeight * .42)
       .setAlpha(0.7 + Math.sin(this.elapsed * 5) * 0.13);
     const interacting = this.options.controls.take('interact');
     if (interacting) this.interact();
@@ -2641,8 +2654,9 @@ export class Run extends Phaser.Scene implements RunView {
       this.drawTrains();
     }
     this.fx.update(dt);
-    if (this.scenery.update(this.player) || this.condition === 'blackout' &&
-      Math.floor(this.elapsed / 10) !== Math.floor((this.elapsed - dt) / 10)) this.options.view.updateMap();
+    const powerChanged = this.condition === 'blackout' && Math.floor(this.elapsed / 10) !== Math.floor((this.elapsed - dt) / 10);
+    if (powerChanged && this.metroPilot) this.refreshLoot();
+    if (this.scenery.update(this.player) || powerChanged) this.options.view.updateMap();
 
     if (this.room.kind !== 'entry' && this.room.kind !== 'secret' && !this.room.cleared && !this.force.alive &&
         !this.security?.warningIn(this.room.id)) {

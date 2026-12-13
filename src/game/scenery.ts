@@ -1,7 +1,7 @@
 import { PassageSigns } from './wayfinding';
 import { SurveyRoute } from './survey-route';
 import { districtSurface, DISTRICT_GID, DISTRICT_TILES, frontages, dressErebusTiles } from './erebus-walls';
-import { DECK, HULL_GID, hullTexture } from './hull';
+import { DECK, HULL_GID, hullTexture, wallRelief } from './hull';
 import { Descent } from './descent';
 import { slumNight } from './slum-night';
 import type { LivingRoom } from './living-room';
@@ -128,6 +128,7 @@ function displayTile(metro: Metro, tile: Tile, x: number, y: number) {
 export class Scenery {
   readonly descent: Descent;
   private readonly layer: Phaser.Tilemaps.TilemapLayer;
+  private readonly relief?: Phaser.Tilemaps.TilemapLayer;
   readonly passages: PassageSigns;
   private readonly routes = new SurveyRoute();
   private topologyRevision = 0;
@@ -212,12 +213,15 @@ export class Scenery {
     const sets = [set];
     if (stationSet) sets.push(stationSet);
     if (authoredSet) sets.push(authoredSet);
+    let shell: Phaser.Tilemaps.Tileset | undefined;
     if (metroPilot) {
       const hull = hullTexture(scene, metro.biome);
-      sets.push(map.addTilesetImage(hull, hull, pixels, pixels, 0, 0, HULL_GID)!);
+      shell = map.addTilesetImage(hull, hull, pixels, pixels, 0, 0, HULL_GID)!;
+      sets.push(shell);
     }
     if (metroPilot) sets.push(map.addTilesetImage(DISTRICT_TILES, DISTRICT_TILES, pixels, pixels, 0, 0, DISTRICT_GID)!);
     this.layer = map.createLayer(0, sets, 0, 0)!.setScale(metroPilot ? .5 : 1).setDepth(0);
+    if (shell) this.relief = wallRelief(map, shell, metro, data);
     // A tile of overscan covers camera shake and rounding on the Zero level.
     if (metro.biome === 'zero') this.layer.setCullPadding(1, 1);
     this.layer.forEachTile(tile => { tile.alpha = 0.18; });
@@ -354,7 +358,18 @@ export class Scenery {
   private revealTile(x: number, y: number) {
     const tile = this.layer.getTileAt(x, y);
     if (!tile || tile.index < 0) return;
-    if (tile.alpha !== 1) tile.alpha = 1;
+    if (tile.alpha !== 1) {
+      tile.alpha = 1;
+      const shade = this.relief?.getTileAt(x, y);
+      if (shade) shade.alpha = 1;
+      if (this.relief && tile.index >= HULL_GID && tile.index < DECK) {
+        for (const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+          if (this.layer.hasTileAt(x + dx, y + dy)) continue;
+          const lip = this.relief.getTileAt(x + dx, y + dy);
+          if (lip) lip.alpha = 1;
+        }
+      }
+    }
     this.surveyed.add(y * MAP_W + x);
   }
 

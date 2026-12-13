@@ -1,6 +1,7 @@
 import { terminalDurations } from './mechanics-guide';
 import type Phaser from 'phaser';
 import { animate } from './animation';
+import { deviceAtlas } from './device-art';
 import type { Sound } from './audio';
 import { zeroPlans } from './data/zero-rooms';
 import type { AnomalyKind } from './data/zero-rooms';
@@ -150,7 +151,7 @@ export class Anomalies {
     const off = this.stabilized.has(room.id) || arena && (bossPhase < 0 || time < this.arenaUntil);
     this.distortions.length = 0;
     const terminal = this.terminals.get(room.id);
-    if (terminal) animate(terminal, 'zero-stabilizer', time * (off ? .32 : .88), true);
+    if (terminal && terminal.texture.key !== deviceAtlas) animate(terminal, 'zero-stabilizer', time * (off ? .32 : .88), true);
     for (const [index, zone] of this.active.entries()) {
       const limit = bossPhase === 0 ? 2 : bossPhase === 1 ? 3 : bossPhase === 2 ? 6 : this.active.length;
       const scheduled = !off && (!arena || index < limit);
