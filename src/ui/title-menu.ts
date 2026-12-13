@@ -23,12 +23,12 @@ export function titleMenu() {
           </button>`).join('')}
         </nav>
         <div class="boot-status" role="status">Загрузка убежища…</div>
+        <nav class="title-footer">
+          <button data-action="credits">Авторы</button>
+          <button data-action="exit"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M7 2H2v12h5M5 8h9m-4-4 4 4-4 4"/></svg>Выход</button>
+        </nav>
       </div>
     </div>
-    <nav class="title-footer">
-      <button data-action="credits">Авторы</button>
-      <button data-action="exit"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M7 2H2v12h5M5 8h9m-4-4 4 4-4 4"/></svg>Выход</button>
-    </nav>
   </section>`;
 }
 

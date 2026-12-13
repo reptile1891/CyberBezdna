@@ -161,7 +161,7 @@
   color:#ffc788; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
 }
 .title-footer {
-  position:absolute; right:max(3vw,env(safe-area-inset-right)); bottom:max(3vh,env(safe-area-inset-bottom));
+  width:fit-content; margin-top:clamp(8px,2.4vh,24px);
   display:flex; background:#060b16bb; border-bottom:1px solid #6b777d;
 }
 .title-footer button {
@@ -206,4 +206,3 @@
   .title-choice { min-height:clamp(32px,10.2vh,39px); }
   .title-logo img { width:min(100%,31vh); }
 }
-@media (orientation:portrait) { .title-scroll { bottom:58px; } }

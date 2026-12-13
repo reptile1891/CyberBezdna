@@ -81,11 +81,47 @@ const origins = [4,394,781,1170,1566,3,394,781,1170,1566];
 function camp(look:number) {
   const x = origins[look-1], y = female(look) ? 401 : 8;
   const width = look%5===0 ? 400 : 389;
-  const sprite = (layer:string) => `<svg class="camp-sprite ${layer}" viewBox="${x} ${y} ${width} 378" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-    <image href="${campArt}" width="1983" height="793"/></svg>`;
+  // Both the platform and the puddle use the same pose and animation clock.
   return `<div class="camp">
-    <div class="camp-spill title-motion"></div><div class="camp-contact"></div>
-    ${sprite('camp-water')}${sprite('camp-ground')}${sprite('camp-upper title-motion')}
+    <div class="camp-spill title-motion"></div>
+    <svg class="camp-sprite" viewBox="0 0 389 378" aria-hidden="true">
+      <defs>
+        <svg id="camp-art" width="389" height="378" viewBox="${x} ${y} ${width} 378" preserveAspectRatio="xMidYMax meet" overflow="hidden">
+          <image href="${campArt}" width="1983" height="793"/>
+        </svg>
+        <clipPath id="camp-base"><path d="M0 200H241L272 170V0H389V378H0Z"/></clipPath>
+        <clipPath id="camp-torso"><path d="M0 0H268V178L241 204H0Z"/></clipPath>
+        <clipPath id="camp-pack"><path d="M0 0H117L128 91L183 170L389 174V378H0Z"/></clipPath>
+        <clipPath id="camp-face"><path d="M97 0H300V178L175 174L121 95Z"/></clipPath>
+        <filter id="camp-waves" filterUnits="userSpaceOnUse" x="-4" y="0" width="397" height="378" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency=".009 .25" numOctaves="1" seed="23" result="wave"/>
+          <feDisplacementMap in="SourceGraphic" in2="wave" scale="8" xChannelSelector="R" yChannelSelector="G"/>
+          <feColorMatrix values="1.25 0 0 0 0  0 1.25 0 0 0  0 0 1.25 0 0  0 0 0 1 0"/>
+        </filter>
+        <linearGradient id="camp-fade" x2="0" y2="1">
+          <stop stop-color="white" stop-opacity=".94"/>
+          <stop offset=".76" stop-color="white" stop-opacity=".84"/>
+          <stop offset="1" stop-color="white" stop-opacity="0"/>
+        </linearGradient>
+        <mask id="camp-puddle" maskUnits="userSpaceOnUse" x="0" y="0" width="389" height="378">
+          <rect width="389" height="378" fill="url(#camp-fade)"/>
+          <path d="M195 0V378" stroke="black" stroke-width="390" stroke-opacity=".48" stroke-dasharray="3 14 2 21 5 17"/>
+        </mask>
+      </defs>
+      <svg class="camp-water" y="371" width="389" height="158" viewBox="0 0 389 378" preserveAspectRatio="none">
+        <g mask="url(#camp-puddle)">
+          <use href="#camp-pose" transform="translate(0 378) scale(1 -1)" filter="url(#camp-waves)"/>
+        </g>
+      </svg>
+      <g id="camp-pose">
+        <use href="#camp-art" clip-path="url(#camp-base)"/>
+        <g class="camp-upper title-motion" clip-path="url(#camp-torso)">
+          <use href="#camp-art" clip-path="url(#camp-pack)"/>
+          <use href="#camp-art" class="camp-head title-motion" clip-path="url(#camp-face)"/>
+        </g>
+      </g>
+    </svg>
+    <div class="camp-contact"></div>
     <i class="camp-lantern title-motion"></i><i class="camp-ripple title-motion"></i>
   </div>`;
 }
