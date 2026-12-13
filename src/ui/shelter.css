@@ -86,7 +86,9 @@
   width:min(33%,446px); --avatar:clamp(38px,5.6vh,60px); gap:8px;
   padding:6px; font-size:clamp(12px,1.7vh,16px);
 }
-.home-talk:not([hidden]) + .home-instructions, .home-talk .radio-header > i { display:none; }
+.home-pin.speaking span { color:#081524; background:var(--ink); text-shadow:none; box-shadow:0 0 10px color-mix(in srgb,var(--ink) 44%,transparent); }
+.home-talk.above-prompt { bottom:calc(max(3vh,env(safe-area-inset-bottom)) + 49px); }
+.home-talk:not([hidden],.above-prompt) + .home-instructions, .home-talk .radio-header > i { display:none; }
 .home-talk .radio-header { letter-spacing:.03em; }
 .home-talk .radio-header small { font-size:9px; }
 

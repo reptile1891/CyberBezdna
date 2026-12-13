@@ -22,7 +22,9 @@ export function shelterCrew(scene:Phaser.Scene) {
 }
 export type Residents = ReturnType<typeof shelterCrew>;
 
-export function updateResident(actor:Residents[CrewId],dt:number,feet:Point,called:boolean) {
+export type Duty = { x:number; face:number; work?:boolean };
+
+export function updateResident(actor:Residents[CrewId],dt:number,feet:Point,called:boolean,duty?:Duty) {
   const {shift,row,sprite,shadow}=actor;
   const dx=feet.x-actor.x;
   if (called || Math.hypot(dx,feet.y-actor.y)<42) {
@@ -33,23 +35,35 @@ export function updateResident(actor:Residents[CrewId],dt:number,feet:Point,call
     return;
   }
   let frame=8;
-  if (actor.waiting>0) {
+  if (duty) actor.waiting=0;
+  if (duty && actor.x===duty.x) {
+    actor.left=duty.face<actor.x;
+    frame=duty.work ? 9 : 8;
+  } else if (actor.waiting>0) {
     actor.waiting-=dt;
     const remaining=actor.waiting;
     const busy = row===0 ? remaining%2.1<1.55 : row===1 ? remaining%1.15<.54 : remaining%3.6<2.1;
     if (remaining>.6 && busy) frame=9;
     actor.left=row===2 ? actor.x<154 : row===1 ? actor.x>68 : actor.x>369;
   } else {
-    const diff=shift.stations[actor.index]-actor.x;
-    const step=Math.min(Math.abs(diff),dt*29);
+    const diff=(duty?.x ?? shift.stations[actor.index])-actor.x;
+    const step=Math.min(Math.abs(diff),dt*(duty ? 44 : 29));
     actor.left=diff<0;
     actor.x+=Math.sign(diff)*step;
     actor.stride+=step;
     frame=Math.floor(actor.stride/4)%8;
     sprite.x=shadow.x=Math.round(actor.x);
+    // Mark crosses the open aisle above the rug on his way to the radio desk.
+    if (row===1) {
+      actor.y=shift.y-Math.round(Math.min(23,Math.max(0,actor.x-145)*.16));
+      sprite.setY(actor.y+1).setDepth(actor.y);
+      shadow.setY(actor.y).setDepth(actor.y-1);
+    }
     if (step>=Math.abs(diff)) {
-      actor.index=(actor.index+1)%shift.stations.length;
-      actor.waiting=shift.work;
+      if (!duty) {
+        actor.index=(actor.index+1)%shift.stations.length;
+        actor.waiting=shift.work;
+      } else actor.x=duty.x;
       actor.stride=0;
     }
   }

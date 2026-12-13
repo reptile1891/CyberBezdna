@@ -1,8 +1,78 @@
 import type Phaser from 'phaser';
 import { keepsakes, type Keepsake } from './data/keepsakes';
 import type { Point } from './world';
+import type { ResidentId } from './data/residents';
 
 const heart = ['0110110','1111111','1111111','0111110','0011100','0001000'];
+
+// Fit each addition to the painted crate, radio or stack of books beneath it.
+export function residentStation(scene:Phaser.Scene,id:ResidentId,x:number,y:number) {
+  const film=id==='lev', sound=id==='nika' || id==='asya';
+  const base=sound ? (id==='nika' ? 'books' : 'receiver') : 'cargo';
+  scene.add.image(x,y,'streetlife',base).setDisplaySize(20,15).setOrigin(.5,1).setDepth(y);
+  if(id==='inga') scene.add.image(x,y-13,'streetlife','scout').setOrigin(.5,1).setDisplaySize(17,12).setDepth(y+.1);
+  if(id==='nika') scene.add.image(x,y-12,'streetlife','receiver').setOrigin(.5,1).setDisplaySize(15,13).setDepth(y+.1);
+  const g=scene.add.graphics().setPosition(x,y).setDepth(y+.2).setScale(.5);
+  const ink=0x100e20, steel=0x586579, edge=0xb9c7bc, gold=0xffad43;
+  const box=(x:number,y:number,w:number,h:number,c:number)=>g.fillStyle(c).fillRect(x,y,w,h);
+  return (stage:number,time:number,working:boolean)=>{
+    const t=stage>=2 ? time : 0;
+    g.clear().fillStyle(0x040418,.4).fillEllipse(0,0,45,5);
+    if(id==='rustam') {
+      // The hot plate stands next to his bag. Steam drifts towards the lamp.
+      box(-14,-29,28,5,ink);
+      box(-11,-28,22,2,stage>=2 ? 0xff8024 : steel);
+      box(-12,-40,24,12,ink);
+      box(-11,-39,22,9,0x563732);
+      box(-9,-38,15,7,0x98644a);
+      box(-7,-38,5,7,0xd99051);
+      box(8,-38,2,6,gold);
+      box(-15,-39,30,2,0xf5c996);
+      box(-9,-42,18,3,steel);
+      box(-8,-42,12,1,edge);
+      box(-3,-44,6,2,ink);
+      if(t) for(let i=0;i<4;i++) {
+        const a=(t*.58+i/4)%1;
+        g.fillStyle(0xffefda,(1-a)*.64).fillRect(i*4-7+Math.round(Math.sin(a*7)*3), -44-Math.floor(a*21),3,4);
+      }
+    } else if(film) {
+      box(-12,-39,24,12,ink);
+      box(-10,-37,20,8,0x75463b);
+      box(-9,-37,18,1,gold);
+      box(9,-36,8,6,ink);
+      box(14,-36,2,5,steel);
+      box(16,-35,2,4,stage>=2 ? 0xffeda4 : edge);
+      for(const x of [-7,6]) {
+        g.fillStyle(ink).fillCircle(x,-43,7).fillStyle(steel).fillCircle(x,-43,6)
+          .fillStyle(0x282535).fillCircle(x,-43,5);
+        for(let i=0;i<5;i++) {
+          const a=t*2+i*Math.PI*.4;
+          box(x-1+Math.round(Math.cos(a)*3),-44+Math.round(Math.sin(a)*3),2,2,edge);
+        }
+        box(x,-43,1,1,gold);
+      }
+      if(stage>=3) g.fillStyle(0xffdf8c,.16).fillTriangle(18,-33,34,-39,34,-28);
+    } else if(id==='asya') {
+      g.fillStyle(ink).fillEllipse(-2,-24,26,8).fillStyle(0xaa7691).fillEllipse(-2,-25,24,7)
+        .fillStyle(ink).fillEllipse(-2,-25,20,6).fillStyle(0xff59ae).fillEllipse(-2,-25,7,3);
+      if(stage>=2) for(let i=0;i<4;i++) {
+        const h=t ? 2+Math.round(Math.abs(Math.sin(t*4+i))*6) : 3;
+        box(-13+i*3,-8-h,2,h,i===0 ? gold : 0xff59ae);
+      }
+    } else if(stage>=2) {
+      const scan=working && t ? Math.round(3*Math.sin(t*4)) : 0;
+      if(id==='inga') {
+        box(-3+scan,-36,5,2,0x89ffbe);
+        g.fillStyle(0x86ffcb,.14).fillEllipse(scan,-36,16,10);
+      } else box(3+scan,-36,2,3,0x56f8ce);
+    }
+    if(stage>=3 && !film) {
+      box(-17,-6,9,5,ink);
+      box(-16,-5,7,3,0xe6c398);
+      box(-15,-4,4,1,0x754447);
+    }
+  };
+}
 
 // These are furnishings of the existing stations. Only the rug lies on the walkable floor.
 export class ShelterDetails {

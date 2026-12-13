@@ -4,10 +4,10 @@ import neighbors from '../art/shelter/residents.webp';
 import { readyToTalk, residentIds, residents, type ResidentId } from './data/residents';
 import Phaser from 'phaser';
 import things from '../art/shelter/keepsakes.webp';
-import { ShelterDetails } from './shelter-details';
+import { residentStation, ShelterDetails } from './shelter-details';
 import shift from '../art/shelter/shift.webp';
-import { nightOperator, shelterCrew, team, updateResident, type Residents } from './shelter-crew';
-import { houseTalk, nightWatch, neighborTalk } from './data/home';
+import { nightOperator, shelterCrew, team, updateResident, type Duty, type Residents } from './shelter-crew';
+import { commonRoom, houseTalk, nightWatch, neighborTalk, radioCheck, rounds, settledTalk } from './data/home';
 import type { StoryLine } from './data/story';
 import refuge from '../art/shelter/refuge.webp';
 import people from '../art/shelter/crew.webp';
@@ -21,7 +21,7 @@ import type { Point } from './world';
 import { keyName } from './input-settings';
 import { remembered } from './city';
 import { divers } from './data/outcasts';
-import { isCrewId } from './data/shelter-story';
+import { crew, crewForSpeaker, isCrewId, type CrewId } from './data/shelter-story';
 
 export function preloadShelter(scene: Phaser.Scene) {
   scene.load.image('home-station', refuge);
@@ -103,11 +103,17 @@ export class Shelter extends Phaser.Scene {
   private lines:readonly StoryLine[]=[];
   private line=0;
   private exchange=0;
+  private household=0;
+  private visitor=0;
+  private welcome=false;
+  private speaker?:string;
+  private receiver!: Phaser.GameObjects.Image;
   private quiet=0;
   private desk!: Phaser.GameObjects.Graphics;
   private guests:Phaser.GameObjects.Image[]=[];
   private neighbor?:ResidentId;
   private tenants=new Map<ResidentId,Phaser.GameObjects.Image>();
+  private stations=new Map<ResidentId,ReturnType<typeof residentStation>>();
 
   create(options:Options) {
     this.opt=options;
@@ -118,7 +124,7 @@ export class Shelter extends Phaser.Scene {
     this.near=this.goal=undefined;
     this.route=[];
     this.guests=[];
-    this.feet=arrival==='bunk' ? {x:56,y:137} : arrival==='bench' ? {x:149,y:184} : arrival==='recovery' ? {x:182,y:150} : arrival==='return' ? {x:256,y:131} : {x:256,y:205};
+    this.feet=arrival==='bunk' ? {x:56,y:137} : arrival==='bench' ? {x:149,y:184} : arrival==='recovery' ? {x:178,y:148} : arrival==='return' ? {x:256,y:131} : {x:256,y:205};
     this.facing=arrival==='start' ? 6 : 2;
     mobile.useMetroPilot(true);
     controls.enable(true);
@@ -130,7 +136,7 @@ export class Shelter extends Phaser.Scene {
     this.staff=shelterCrew(this);
     this.sleeper=nightOperator(this);
     this.settled.clear();
-    this.sleepUntil=!view.stats.activeRun && view.stats.runs%3===2 && arrival!=='recovery' ? 23 : 0;
+    this.sleepUntil=!view.stats.activeRun && view.stats.runs%3===2 && arrival==='start' ? 23 : 0;
     const returns=view.stats.wins+view.stats.evacuations;
     if(returns) this.add.image(79,222,'streetlife',returns%2?'pack':'books').setDisplaySize(16,12).setDepth(222);
     // Props sit on the bed, console and workbench of the painted station.
@@ -141,15 +147,22 @@ export class Shelter extends Phaser.Scene {
     this.add.image(66,219,'streetlife','tools').setDisplaySize(26,20).setDepth(220);
     this.add.image(98,219,'streetlife','scout').setDisplaySize(27,19).setDepth(220);
     this.add.image(395,76,'streetlife','receiver').setDisplaySize(18,16).setDepth(2);
+    this.receiver=this.add.image(95,213,'streetlife','receiver').setDisplaySize(10,9).setDepth(221).setVisible(false);
     this.desk=this.add.graphics().setDepth(221);
-    this.exchange=view.stats.runs;
-    this.lines=houseTalk(this.exchange,view.stats.activeRun ? undefined : view.stats.history[0],view.things);
-    if (this.sleepUntil) this.lines=nightWatch;
-    this.line=0;
-    this.quiet=arrival==='start' ? 5 : 1;
     this.tenants.clear();
+    this.stations.clear();
     this.neighbor=undefined;
     this.syncResidents();
+    this.speaker=undefined;
+    // Let established households lead a shift too, rather than always opening on the crew.
+    const changeover=this.tenants.size && view.stats.runs%4>=2;
+    this.exchange=arrival==='bench' ? 2 : arrival==='bunk' ? 5 : changeover ? 1 : view.stats.runs%2 ? 3 : 0;
+    this.household=this.visitor=view.stats.runs;
+    const last=arrival==='return' || arrival==='recovery' ? view.stats.history[0] : undefined;
+    this.welcome=!!last && !view.stats.activeRun;
+    this.lines=this.welcome ? houseTalk(view.stats.runs,last,view.things) : this.sleepUntil ? nightWatch : this.nextTalk();
+    this.line=0;
+    this.quiet=this.welcome ? .7 : 2;
     // Returning contacts gather by the table. The other names remain in the table log.
     const contacts=(view.stats.city ?? remembered(view.stats.history)).contacts ?? [];
     for(const [i,index] of contacts.slice(-2).entries()) {
@@ -191,7 +204,8 @@ export class Shelter extends Phaser.Scene {
         if(Math.abs(p.x-a.x)<19 && p.y>a.y-48 && p.y<=a.y+4) { this.visit(id);return; }
       }
       for(const [id,sprite] of this.tenants) {
-        if(Math.abs(p.x-sprite.x)<14 && p.y>sprite.y-59 && p.y<=sprite.y+3) {
+        const byEquipment=this.stations.has(id) && Math.abs(p.x-sprite.x+19)<=11 && p.y>sprite.y-30;
+        if((byEquipment || Math.abs(p.x-sprite.x)<14 && p.y>sprite.y-59) && p.y<=sprite.y+3) {
           this.cancelWalk();
           this.hints();
           view.visitResident(id);
@@ -226,7 +240,8 @@ export class Shelter extends Phaser.Scene {
       const zoom=Math.min(width/468,height/238,Math.max(width/512,height/288));
       this.cameras.main.setZoom(zoom).centerOn(256,144);
       for(const id of ids) {
-        const x=isCrewId(id) ? this.staff[id].x : places[id].pin[0], y=places[id].pin[1];
+        const x=isCrewId(id) ? this.staff[id].x : places[id].pin[0];
+        const y=isCrewId(id) ? this.staff[id].y-54 : places[id].pin[1];
         const el=this.pins[id];
         el.style.left=(50+(x-256)*zoom*100/width)+'%';
         el.style.top=(50+(y-144)*zoom*100/height)+'%';
@@ -239,6 +254,7 @@ export class Shelter extends Phaser.Scene {
       canvas.removeEventListener('click',tap);
       controls.enable(false);
       this.tenants.clear();
+      this.stations.clear();
       ui.replaceChildren();
     });
     this.near=closestStop(this.feet,this.staff);
@@ -267,13 +283,9 @@ export class Shelter extends Phaser.Scene {
         const item=({inga:'tools',rustam:'pack',lev:'books',asya:'receiver',nika:'receiver'} as const)[id];
         this.add.image(x+13,y,'streetlife',item).setOrigin(.5,1).setDisplaySize(16,13).setDepth(y+.1);
       }
-      const stage=stats.residents[id]!.read;
-      if (stage>=1 && !this.settled.has(id+'1')) this.add.image(x-14,y-3,'streetlife','pack').setOrigin(.5,1).setDisplaySize(20,14).setDepth(y-1);
-      if (stage>=2 && !this.settled.has(id+'2')) this.add.image(x-14,y-15,'streetlife',id==='inga'?'scout':id==='nika'?'books':'orchid')
-        .setOrigin(.5,1).setDisplaySize(14,12).setDepth(y-1);
-      if (stage>=3 && !this.settled.has(id+'3')) this.add.image(x+13,y-14,'streetlife',id==='lev' ? 'receiver':'orchid')
-        .setOrigin(.5,1).setDisplaySize(12,13).setDepth(y-1);
-      for(let n=1;n<=Math.min(stage,3);n++) this.settled.add(id+n);
+      if (stats.residents[id]!.read && !this.stations.has(id)) {
+        this.stations.set(id,residentStation(this,id,x-19,y-2));
+      }
     }
   }
 
@@ -282,7 +294,8 @@ export class Shelter extends Phaser.Scene {
     if(this.near===id) {this.use();return;}
     if (isCrewId(id)) {
       const actor=this.staff[id];
-      this.walkTo({x:actor.x+(id==='kira' ? -30 : 30),y:actor.y+(id==='mark' ? -20 : 16)},id);
+      const byRadio=id==='mark' && actor.x>260;
+      this.walkTo({x:actor.x+(id==='kira' || byRadio ? -30 : 30),y:actor.y+(id==='mark' && !byRadio ? -20 : 16)},id);
     } else this.walkTo(places[id],id);
   }
 
@@ -425,7 +438,7 @@ export class Shelter extends Phaser.Scene {
       if(Math.floor(this.stride*2)!==last) audio.play('step-metal',last%2 ? .93 : 1.04,.38);
     }
     for(const id of team) {
-      const actor=this.staff[id], old=actor.x;
+      const actor=this.staff[id], old=actor.x, oldY=actor.y;
       const pin=this.pins[id];
       const called=id===this.goal || id===arrived || pin.matches(':active');
       if(id==='kira') {
@@ -435,10 +448,11 @@ export class Shelter extends Phaser.Scene {
         actor.sprite.setVisible(!asleep);
         if(asleep) continue;
       }
-      updateResident(actor,dt,a,called);
+      updateResident(actor,dt,a,called,this.duty(id));
       if (Math.round(actor.x)!==Math.round(old)) {
         pin.style.left=(50+(actor.sprite.x-256)*this.cameras.main.zoom*100/this.scale.width)+'%';
       }
+      if (actor.y!==oldY) pin.style.top=(50+(actor.y-54-144)*this.cameras.main.zoom*100/this.scale.height)+'%';
     }
     let near=arrived ?? closestStop(a,this.staff);
     // Keep an explicitly selected destination ahead of nearby residents.
@@ -466,40 +480,85 @@ export class Shelter extends Phaser.Scene {
     if(petOnArrival) this.pet();
     this.paintPilot(!arrived && !petOnArrival && travel>.01);
     if(controls.take('interact') || arrived) this.use();
-    this.conversation(dt, travel>0 || !!view.panel || !!this.route.length);
+    this.conversation(dt, travel>0 || !!this.route.length);
     const frame=Math.floor(this.clock*(view.settings.quality==='light' ? 6 : 12));
     if(this.frame!==frame) {this.frame=frame;this.ambient();}
   }
 
   private nextTalk() {
-    this.exchange++;
+    const slot=this.exchange++%6;
+    if(slot===0) return radioCheck;
+    if(slot===3) return rounds;
     const home=[...this.tenants.keys()];
-    if (home.length && this.exchange%2) return neighborTalk[home[Math.floor(this.exchange/2)%home.length]];
-    return houseTalk(this.exchange,undefined,this.opt.view.things);
+    if(slot===5 && home.length>1) {
+      const visits=commonRoom.filter(({pair})=>pair.every(id=>this.tenants.has(id)));
+      if(visits.length) return visits[(this.opt.view.stats.runs+Math.floor((this.exchange-1)/6))%visits.length].lines;
+    }
+    if (home.length && slot%3===1) {
+      const id=home[this.visitor++%home.length];
+      return this.opt.view.stats.residents[id]?.read===residents[id].chapters.length ? settledTalk[id] : neighborTalk[id];
+    }
+    return houseTalk(this.household++,undefined,this.opt.view.things);
+  }
+
+  private partner(name:string) {
+    if(!this.speaker || !this.lines.some(([who])=>who===name)) return;
+    const other=this.lines.find(([who])=>who!==name)?.[0];
+    if (!other) return;
+    const colleague=crewForSpeaker(other);
+    if (colleague) return this.staff[colleague];
+    for (const [id,sprite] of this.tenants) if (residents[id].name===other) return sprite;
+  }
+
+  private duty(id:CrewId):Duty|undefined {
+    if (!this.speaker && this.quiet>3) return;
+    if (this.welcome) {
+      if(id==='vera' && this.opt.arrival==='recovery') return {x:153,face:this.feet.x};
+      if(id==='kira') return {x:308,face:this.feet.x};
+      if(id==='mark' && this.opt.arrival==='return') return {x:158,face:this.feet.x};
+    }
+    if (this.lines===radioCheck) {
+      if(id==='mark') return {x:314,face:355};
+      if(id==='kira') return {x:355,face:314,work:this.line===3};
+    }
+    if (this.lines===rounds) {
+      if(id==='vera') return {x:134,face:124,work:this.line>0};
+      if(id==='kira') return {x:351,face:385,work:this.line===2};
+    }
+    const other=this.partner(crew[id].name);
+    if(other) return {x:this.staff[id].x,face:other.x};
+  }
+
+  private endTalk(delay:number) {
+    this.talk.hidden=true;
+    this.talk.classList.remove('above-prompt');
+    this.speaker=undefined;
+    for(const id of team) this.pins[id].classList.remove('speaking');
+    this.welcome=false;
+    this.lines=this.nextTalk();
+    this.line=0;
+    this.quiet=delay;
   }
 
   private conversation(dt:number,moving:boolean) {
-    // Background banter cedes the space to the action prompt and never blocks input.
-    if (moving || this.near || this.neighbor || this.atCat || this.feet.y>215) {
-      if (!this.talk.hidden) {
-        this.talk.hidden=true;
-        this.lines=this.nextTalk();
-        this.line=0;
-        this.quiet=15;
-      }
-      this.quiet=Math.max(this.quiet,3);
+    // Recovery starts beside Vera. Keep her interaction button available during the greeting.
+    const prompt=this.near || this.neighbor || this.atCat;
+    if (this.lines===nightWatch && this.clock>=this.sleepUntil) this.endTalk(5);
+    if (this.opt.view.panel || !this.welcome && (moving || prompt || this.feet.y>215)) {
+      if (this.speaker || this.welcome || this.lines===radioCheck && this.staff.mark.x>110) this.endTalk(10);
+      this.quiet=Math.max(this.quiet,4);
       return;
     }
+    if(this.welcome) this.talk.classList.toggle('above-prompt',!!prompt);
     this.quiet-=dt;
     if (this.quiet>0) return;
     if (this.line===this.lines.length) {
-      this.talk.hidden=true;
-      this.lines=this.nextTalk();
-      this.line=0;
-      this.quiet=24;
+      this.endTalk(this.welcome ? 7 : 16);
       return;
     }
     const line=this.lines[this.line++];
+    this.speaker=line[0];
+    for(const id of team) this.pins[id].classList.toggle('speaking',crew[id].name===this.speaker);
     this.opt.view.sayAtHome(this.talk,line);
     this.talk.hidden=false;
     this.quiet=Math.max(3.5,1.3+line[1].length*.055);
@@ -511,16 +570,23 @@ export class Shelter extends Phaser.Scene {
     const low=quality==='light' || effects==='reduced';
     for(const [id,sprite] of this.tenants) {
       const {wins,evacuations,residents:neighbors}=this.opt.view.stats;
-      const dx=this.feet.x-sprite.x;
+      const partner=this.partner(residents[id].name);
+      const dx=(partner ?? this.feet).x-sprite.x;
       const frame=residents[id].frame;
       if(Math.abs(dx)>10) sprite.setFlipX(dx<0);
-      const working=Math.hypot(dx,this.feet.y-sprite.y)>52 && (t+frame*2)%7<4;
+      const working=!partner && Math.hypot(dx,this.feet.y-sprite.y)>52 && (t+frame*2)%7<4;
+      this.stations.get(id)?.(neighbors[id]!.read,low ? 0 : t,working);
       const pose=frame+(working ? residentIds.length : 0);
       if(Number(sprite.frame.name)!==pose) sprite.setFrame(pose);
-      if(readyToTalk(id,neighbors,wins+evacuations)) {
+      if(this.speaker===residents[id].name || readyToTalk(id,neighbors,wins+evacuations)) {
         const x=sprite.x,y=sprite.y-53;
+        const speaking=this.speaker===residents[id].name;
         g.fillStyle(0x0b1524).fillRoundedRect(x-9,y-5,18,10,3).fillTriangle(x-3,y+4,x,y+8,x+3,y+4)
-          .fillStyle(0xffcc79).fillRect(x-5,y-1,2,2).fillRect(x-1,y-1,2,2).fillRect(x+3,y-1,2,2);
+          .fillStyle(speaking ? 0x7affdd : 0xffcc79);
+        for(let i=-1;i<=1;i++) {
+          const h=speaking ? low ? 4 : 2+Math.round(4*Math.abs(Math.sin(t*8+i))) : 2;
+          g.fillRect(x+4*i-1,y-Math.floor(h/2),2,h);
+        }
       }
     }
     this.guests.forEach((sprite,i)=>{
@@ -529,6 +595,12 @@ export class Shelter extends Phaser.Scene {
       sprite.setScale(.72);
     });
     const desk=this.desk.clear();
+    const {mark}=this.staff;
+    this.receiver.setVisible(mark.x>110 && mark.pose!==-1);
+    if(this.receiver.visible) {
+      const side=mark.sprite.flipX ? -1 : 1;
+      this.receiver.setPosition(mark.sprite.x+side*(mark.pose<8 ? 6 : 4),mark.y-(mark.pose<8 ? 23 : 29)).setDepth(mark.y+1);
+    }
     if(this.sleeper.visible) {
       for(let i=0;i<2;i++){
         const phase=(t*.55+i*.5)%1;
@@ -536,6 +608,15 @@ export class Shelter extends Phaser.Scene {
       }
     }
     const reading=this.staff.vera.pose>=8 && this.staff.vera.x<154;
+    if (this.lines===rounds && this.speaker) {
+      g.fillStyle(0x7affbc,.13).fillEllipse(126,79,56,20);
+      desk.fillStyle(0x050c21,.8).fillRect(164,73,16,9);
+      const trace=[0,0,1,0,0,0,-1,3,-2,0,0,1,0,0,0,0];
+      for(let i=0;i<16;i++) {
+        const x=low ? i : (i+Math.floor(t*13))%16;
+        desk.fillStyle(0x96ffd0,.24+i*.05).fillRect(164+x,77-trace[x],1,1);
+      }
+    }
     const cursor=low ? 4 : Math.floor(t*13)%10;
     desk.fillStyle(0x9dffbd,.85).fillRect(166+cursor,77-(cursor===4?3:0),1,cursor===4?4:1);
     if(reading) {
