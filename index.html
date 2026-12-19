@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#090b14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/svg+xml" href="./public/art/mark.svg">
+  <title>NEON DIVE — Мёртвое метро</title>
+  <style>
+    /* Visible even before the game scripts and the main stylesheet arrive. */
+    #startup {
+      position:fixed; inset:0; z-index:1000; overflow:hidden; background:#050b16;
+      font:600 clamp(16px,1.3vw,23px)/1.4 Consolas,monospace; color:#d5faff;
+      --signal:#49eff9; transition:opacity .22s ease-out;
+    }
+    #startup.leaving { opacity:0; pointer-events:none; }
+    #startup .startup-city {
+      position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+      image-rendering:pixelated; opacity:.72;
+    }
+    #startup::after {
+      content:""; position:absolute; inset:0;
+      background:repeating-linear-gradient(#020a151c 0 1px,transparent 1px 4px),
+        radial-gradient(ellipse 52% 38% at 50% 46%,#040c19e8 0%,#050e1caf 48%,transparent 100%),
+        linear-gradient(#0206185e,transparent 26%,#04081842 62%,#020615de);
+    }
+    .startup-center {
+      position:absolute; left:50%; top:50%; z-index:1; transform:translate(-50%,-50%);
+      width:min(80vw,clamp(500px,48vw,900px));
+    }
+    .startup-logo {
+      position:absolute; bottom:clamp(32px,5.5vh,80px); left:50%; transform:translateX(-50%);
+      width:min(51%,49vh); height:auto; image-rendering:pixelated;
+      filter:drop-shadow(0 5px 0 #020917) drop-shadow(0 0 18px #3bf6ff29);
+    }
+    .startup-track {
+      position:relative; height:clamp(12px,1.45vh,20px); padding:3px; box-sizing:content-box;
+      background:#142c40; border:1px solid #799baa; box-shadow:0 0 0 3px #030b18,0 0 16px #00d9ff30;
+    }
+    .startup-track::before,.startup-track::after {
+      content:""; position:absolute; top:-3px; bottom:-3px; width:4px; background:var(--signal);
+    }
+    .startup-track::before { left:-9px; }
+    .startup-track::after { right:-9px; }
+    .startup-fill {
+      height:100%; width:var(--loaded,0%);
+      background:repeating-linear-gradient(90deg,transparent 0 12px,#0b213573 12px 14px),
+        linear-gradient(90deg,#0e98ae,var(--signal) 94%,#efffff);
+      box-shadow:0 0 14px #08edf879;
+    }
+    .startup-row { display:flex; align-items:baseline; gap:1em; justify-content:space-between;
+      position:absolute; top:calc(100% + 15px); width:100%; text-shadow:0 2px 3px #010613,0 0 8px #010613; }
+    .startup-row b { color:var(--signal); font-size:1.26em; }
+    .startup-help { position:absolute; width:100%; top:calc(100% + 5em); text-align:center; }
+    .startup-help p { color:#ffb6cc; background:#080d1ce6; padding:.7em; }
+    .startup-help :is(a,button) {
+      background:#071322; color:var(--signal); padding:10px 15px; border:1px solid currentColor;
+      font:inherit; text-decoration:none; cursor:pointer;
+    }
+    #startup.error { --signal:#ff7798; }
+    #startup.error .startup-row { visibility:hidden; }
+    #startup.error .startup-help { top:calc(100% + 6px); }
+    #startup.error .startup-help :is(a,p) { display:block !important; }
+    @media (prefers-reduced-motion:reduce) { #startup, .startup-fill { transition:none; } }
+  </style>
+</head>
+<body>
+  <main id="app">
+    <div id="game" aria-label="Игровое поле"></div>
+    <section id="startup" aria-label="Загрузка NEON DIVE">
+      <img class="startup-city" src="./src/art/story/intro/city.webp" alt="">
+      <div class="startup-center">
+        <img class="startup-logo" src="./src/art/title/wordmark.png" alt="NEON DIVE" width="236" height="106">
+        <div class="startup-track" role="progressbar" aria-label="Загрузка игры" aria-valuenow="0">
+          <div class="startup-fill"></div>
+        </div>
+        <div class="startup-row"><span role="status">Устанавливаем связь с убежищем…</span><b>0%</b></div>
+        <div class="startup-help">
+          <p role="alert" hidden>Не удалось запустить игру. Проверь, что все файлы распакованы в одну папку.</p>
+          <a href="" hidden>Повторить загрузку</a>
+          <button type="button" hidden>Перейти в меню</button>
+        </div>
+      </div>
+    </section>
+    <div id="ui" inert></div>
+    <dialog class="rotate" aria-labelledby="rotate-title" aria-describedby="rotate-help">
+      <span aria-hidden="true">↻</span>
+      <strong id="rotate-title">NEON DIVE</strong>
+      <p id="rotate-help">Поверни телефон горизонтально.</p>
+      <button type="button" class="btn primary" hidden>Открыть на весь экран</button>
+    </dialog>
+  </main>
+  <!-- local-start -->
+  <link rel="stylesheet" href="./local-game/game.css">
+  <script src="./local-game/phaser.min.js" onerror="document.getElementById('startup').classList.add('error')"></script>
+  <script src="./local-game/game.js" onerror="document.getElementById('startup').classList.add('error')"></script>
+  <!-- local-end -->
+</body>
+</html>
