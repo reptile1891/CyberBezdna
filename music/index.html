@@ -1,140 +1,153 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0d0e17">
-  <title>Саундтрек NEON DIVE</title>
-  <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #f2f1f8; background: #0d0e17; }
-    body { margin: 0; }
-    main { max-width: 46rem; margin: auto; padding: 2rem 1rem 3rem; }
-    h1 { margin: .55rem 0 1.6rem; font-size: clamp(2.1rem, 8vw, 4rem); line-height: 1.04; letter-spacing: -.055em; }
-    .back, a { color: #76e9ef; text-underline-offset: .25em; }
-    ol { list-style: none; padding: 0; display: grid; gap: .75rem; }
-    li { background: #181a29; border-top: 1px solid #44445e; padding: 1rem; }
-    h2 { font-size: 1.15rem; margin: 0; }
-    p { margin: .35rem 0 .85rem; color: #c1bed6; }
-    .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; }
-    audio { height: 48px; flex: 1 1 245px; min-width: 0; }
-    [download] { padding-block: .7rem; }
-    [role="status"] { color: #ffb6cf; margin: .5rem 0 0; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090c13">
+<title>NEON DIVE · Саундтрек</title>
+<style>
+:root{color-scheme:dark;--bg:#090c13;--panel:#111823;--line:#253442;--ink:#eef5f7;--muted:#a1b0bf;--cyan:#69f2e4;--pink:#ff78b7;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 85% 0%,#18253b 0,transparent 42%),radial-gradient(ellipse at 0% 40%,#202039 0,transparent 40%),var(--bg)}
+button,input,select{font:inherit}button,select{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}a{color:var(--cyan);text-underline-offset:3px}button{color:inherit;background:#182331;border:1px solid var(--line);border-radius:8px}button:disabled{opacity:.45;cursor:default}
+main{max-width:980px;margin:auto;padding:clamp(16px,4vw,36px) 18px 48px}.nav{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px}.nav a{text-decoration:none}.tag{color:var(--muted);letter-spacing:.12em;font-size:11px}
+.hero{margin:32px 0 24px;display:grid;grid-template-columns:116px minmax(0,1fr);gap:22px;align-items:center}.cover{aspect-ratio:1;border:1px solid #47737c;border-radius:12px;display:grid;place-items:center;overflow:hidden;position:relative;background:linear-gradient(145deg,#172e3b,#100c23);box-shadow:0 0 28px #69f2e418}.cover svg{width:85%;height:85%}.eyebrow{font-size:11px;letter-spacing:.21em;color:var(--pink);font-weight:700}h1{margin:5px 0;font-size:clamp(28px,6vw,57px);line-height:1;letter-spacing:-.05em}.sub{color:var(--muted);font-size:14px;margin:9px 0 0;line-height:1.55}
+.player{position:sticky;top:8px;z-index:5;padding:16px;background:#101823f5;border:1px solid #3b5f69;border-radius:14px;box-shadow:0 8px 26px #0006;backdrop-filter:blur(14px)}.now{display:flex;align-items:center;gap:13px;min-width:0}.signal{width:42px;height:42px;flex:none;border:1px solid #315e63;border-radius:8px;display:flex;gap:4px;justify-content:center;align-items:center;color:var(--cyan);background:#0b242b}.signal i{width:4px;height:14px;background:currentColor;border-radius:2px}.signal i:nth-child(2){height:25px}.signal i:nth-child(3){height:19px}.playing .signal i{animation:pulse .8s infinite alternate}.playing .signal i:nth-child(2){animation-delay:.2s}.playing .signal i:nth-child(3){animation-delay:.4s}@keyframes pulse{to{transform:scaleY(.4)}}.nowtext{min-width:0;flex:1}.nowtext strong{display:block;font-size:clamp(16px,3vw,20px);overflow-wrap:anywhere}.meta{color:var(--muted);font-size:12px;margin-top:3px}.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;margin:12px 0 8px}.controls button{min-width:42px;min-height:44px;padding:8px 12px}.controls .primary{background:var(--cyan);border-color:var(--cyan);color:#082024;font-size:20px;min-width:56px;font-weight:700}.controls button[aria-pressed=true]{border-color:var(--cyan);color:var(--cyan);background:#123339}.controls .toggle{font-size:12px}.timeline{display:grid;grid-template-columns:45px minmax(0,1fr) 45px;align-items:center;gap:8px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.timeline span:last-child{text-align:right}input[type=range]{accent-color:var(--cyan);width:100%;margin:0;cursor:pointer}.utility{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:9px;font-size:12px;color:var(--muted)}.volume{display:flex;align-items:center;gap:8px}.volume input{width:90px}.status{font-size:12px;color:var(--pink);margin:7px 0 0;line-height:1.4}.status:empty{display:none}
+.toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:24px 0 12px}.toolbar input,.toolbar select{width:100%;min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;color:var(--ink);background:var(--panel)}.listhead{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px;margin:12px 0}.listhead button{padding:9px 12px;color:var(--cyan)}
+#tracks{display:grid;gap:5px;margin:0;padding:0;list-style:none}.track{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;min-height:58px;text-align:left;padding:9px 12px;background:#121b27;border:1px solid transparent;border-radius:8px}.track:hover{background:#1b2b38}.track.active{border-color:#407e83;background:#152d34}.number{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);text-align:center}.active .number,.active .mark{color:var(--cyan)}.trackname{font-size:14px;font-weight:600;overflow-wrap:anywhere}.trackgroup{font-size:12px;color:var(--muted);margin-top:3px}.mark{font-size:13px;color:var(--muted)}footer{margin-top:25px;color:var(--muted);font-size:12px;line-height:1.6}
+@media(max-width:520px){main{padding:16px 12px 32px}.hero{grid-template-columns:75px minmax(0,1fr);gap:13px;margin:24px 0 18px}.player{padding:12px;top:4px}.controls{gap:5px}.controls button{padding:7px 9px}.controls .toggle{font-size:11px}.toolbar{grid-template-columns:1fr;margin-top:18px}.track{grid-template-columns:28px minmax(0,1fr) 20px;gap:8px;padding:9px}.volume input{width:75px}}
+@media(prefers-reduced-motion:reduce){.playing .signal i{animation:none}}@media(max-height:500px){.player{position:static}}
+</style>
 </head>
 <body>
-  <main>
-    <a class="back" href="../">← К игре</a>
-    <h1>Саундтрек NEON DIVE</h1>
-    <ol>
-      <li id="main-menu">
-        <h2>Afterimage</h2>
-        <p>Главное меню · 128 BPM · 2:30</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="Afterimage" src="../docs/music/audio-engine/main-menu.mp3"></audio>
-          <a download="main-menu.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="dead-transit">
-        <h2>Dead Transit</h2>
-        <p>Мёртвое метро · 142 BPM · 2:15</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="Dead Transit" src="../docs/music/audio-engine/dead-transit.mp3"></audio>
-          <a download="dead-transit.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="neon-slums">
-        <h2>Night Circuit</h2>
-        <p>Неоновые трущобы · 136 BPM · 2:21</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="Night Circuit" src="../docs/music/audio-engine/neon-slums.mp3"></audio>
-          <a download="neon-slums.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="iron-depths">
-        <h2>The Foundry</h2>
-        <p>Железные недра · 150 BPM · 2:08</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="The Foundry" src="../src/audio/soundtrack/iron-depths.mp3"></audio>
-          <a download="iron-depths.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="green-rot">
-        <h2>Spore Memory</h2>
-        <p>Зелёная гниль · 138 BPM · 2:19</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="Spore Memory" src="../src/audio/soundtrack/green-rot.mp3"></audio>
-          <a download="green-rot.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="data-necropolis">
-        <h2>Cold Archive</h2>
-        <p>Некрополь данных · 145 BPM · 2:12</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="Cold Archive" src="../src/audio/soundtrack/data-necropolis.mp3"></audio>
-          <a download="data-necropolis.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="zero-level">
-        <h2>Event Horizon</h2>
-        <p>Нулевой уровень · 148 BPM · 2:10</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="Event Horizon" src="../src/audio/soundtrack/zero-level.mp3"></audio>
-          <a download="zero-level.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="bosses">
-        <h2>Breach Protocol</h2>
-        <p>Боссы районов · 156 BPM · 2:03</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="Breach Protocol" src="../src/audio/soundtrack/bosses.mp3"></audio>
-          <a download="bosses.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="final-boss">
-        <h2>The Last Signal</h2>
-        <p>Финальный босс · 160 BPM · 2:12</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="The Last Signal" src="../src/audio/soundtrack/final-boss.mp3"></audio>
-          <a download="final-boss.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-      <li id="epilogue">
-        <h2>After the Descent</h2>
-        <p>Эпилог · 85 BPM · 2:16</p>
-        <div class="controls">
-          <audio controls preload="none" aria-label="After the Descent" src="../src/audio/soundtrack/epilogue.mp3"></audio>
-          <a download="epilogue.mp3" hidden>Скачать MP3</a>
-        </div>
-        <p role="status" hidden></p>
-      </li>
-    </ol>
-  </main>
-  <script>
-    const players = [...document.querySelectorAll('audio')];
-    for (const player of players) {
-      const download = player.nextElementSibling;
-      const status = player.closest('li').querySelector('[role="status"]');
-      download.href = player.src;
-      download.hidden = false;
-      player.addEventListener('play', () => {
-        for (const other of players) {
-          if (other !== player) other.pause();
-        }
-      });
-      player.addEventListener('error', () => {
-        status.textContent = 'Не удалось воспроизвести трек. Его можно скачать.';
-        status.hidden = false;
-      });
-    }
-  </script>
+<main>
+<nav class="nav"><a href="../">← К игре</a><a href="https://github.com/reptile1891/CyberBezdna/tree/soundtrack">Исходные MP3 ↗</a></nav>
+<header class="hero">
+<div class="cover" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none"><path d="M10 15H90L77 30H23ZM23 35H77L64 50H36ZM36 55H64L50 73Z" stroke="#69f2e4" stroke-width="2"/><path d="M8 84H92M50 74V93" stroke="#ff78b7" stroke-width="2"/><circle cx="50" cy="50" r="44" stroke="#617c91" stroke-dasharray="2 7"/></svg></div>
+<div><div class="eyebrow">ORIGINAL SOUNDTRACK / 01–74</div><h1>NEON DIVE</h1><p class="sub">Саундтрек подземного города · 74 композиции<br>Слушай прямо в браузере.</p></div>
+</header>
+<section class="player" id="player" aria-label="Аудиоплеер">
+<div class="now"><div class="signal" aria-hidden="true"><i></i><i></i><i></i></div><div class="nowtext"><strong id="nowTitle">Выбери композицию</strong><div class="meta" id="nowMeta">Трансляция из ветки soundtrack</div></div></div>
+<audio id="audio" preload="none"></audio>
+<div class="controls">
+<button id="shuffle" class="toggle" type="button" aria-pressed="false" title="Случайный порядок">Случайно</button>
+<button id="prev" type="button" aria-label="Предыдущий трек">⏮</button>
+<button id="play" class="primary" type="button" aria-label="Воспроизвести">▶</button>
+<button id="next" type="button" aria-label="Следующий трек">⏭</button>
+<button id="repeat" class="toggle" type="button" aria-pressed="false" title="Повтор альбома">Повтор</button>
+</div>
+<div class="timeline"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="Позиция воспроизведения" disabled><span id="duration">–:–</span></div>
+<div class="utility"><label class="volume">Громкость <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Громкость"></label><a id="rawLink" hidden target="_blank" rel="noopener">Открыть MP3 ↗</a></div>
+<p class="status" id="status" role="status" aria-live="polite"></p>
+</section>
+<div class="toolbar"><input id="search" type="search" placeholder="Поиск композиции…" aria-label="Поиск композиции"><select id="group" aria-label="Категория"><option value="">Все категории</option></select></div>
+<div class="listhead"><span id="count"></span><button type="button" id="playList">Слушать список ▶</button></div>
+<ol id="tracks"></ol>
+<footer>Музыка хранится в отдельной ветке GitHub. Файлы загружаются браузером только при воспроизведении. На iPhone громкость может регулироваться кнопками устройства.</footer>
+<noscript>Для работы плеера включи JavaScript. <a href="https://github.com/reptile1891/CyberBezdna/tree/soundtrack">Список композиций на GitHub</a>.</noscript>
+</main>
+<script>
+"use strict";
+const tracks = [{"n":1,"title":"Вступление · музыка и звуковые эффекты","id":"prologue-mix","file":"01 - Вступление · музыка и звуковые эффекты (prologue-mix).mp3","group":"Пролог и эпилог"},{"n":2,"title":"Открытый контур","id":"menu-01","file":"02 - Открытый контур (menu-01).mp3","group":"Главное меню"},{"n":3,"title":"Ниже линии связи","id":"menu-02","file":"03 - Ниже линии связи (menu-02).mp3","group":"Главное меню"},{"n":4,"title":"Пока горит свет","id":"shelter-01","file":"04 - Пока горит свет (shelter-01).mp3","group":"Убежище"},{"n":5,"title":"Остывший чай","id":"shelter-02","file":"05 - Остывший чай (shelter-02).mp3","group":"Убежище"},{"n":6,"title":"Под последним вагоном","id":"metro-01","file":"06 - Под последним вагоном (metro-01).mp3","group":"Мёртвое метро"},{"n":7,"title":"Между станциями","id":"metro-02","file":"07 - Между станциями (metro-02).mp3","group":"Мёртвое метро"},{"n":8,"title":"Мёртвая ветка","id":"metro-03","file":"08 - Мёртвая ветка (metro-03).mp3","group":"Мёртвое метро"},{"n":9,"title":"Ночные обходчики","id":"metro-04","file":"09 - Ночные обходчики (metro-04).mp3","group":"Мёртвое метро"},{"n":10,"title":"Мокрый рынок","id":"slums-01","file":"10 - Мокрый рынок (slums-01).mp3","group":"Неоновые трущобы"},{"n":11,"title":"Свет из чужих окон","id":"slums-02","file":"11 - Свет из чужих окон (slums-02).mp3","group":"Неоновые трущобы"},{"n":12,"title":"Долг за электричество","id":"slums-03","file":"12 - Долг за электричество (slums-03).mp3","group":"Неоновые трущобы"},{"n":13,"title":"Над крышами","id":"slums-04","file":"13 - Над крышами (slums-04).mp3","group":"Неоновые трущобы"},{"n":14,"title":"Гудок в пустой цех","id":"iron-01","file":"14 - Гудок в пустой цех (iron-01).mp3","group":"Железные недра"},{"n":15,"title":"Стальная пыль","id":"iron-02","file":"15 - Стальная пыль (iron-02).mp3","group":"Железные недра"},{"n":16,"title":"Двести атмосфер","id":"iron-03","file":"16 - Двести атмосфер (iron-03).mp3","group":"Железные недра"},{"n":17,"title":"До конца смены","id":"iron-04","file":"17 - До конца смены (iron-04).mp3","group":"Железные недра"},{"n":18,"title":"Влажный воздух","id":"rot-01","file":"18 - Влажный воздух (rot-01).mp3","group":"Зелёная гниль"},{"n":19,"title":"Сон мицелия","id":"rot-02","file":"19 - Сон мицелия (rot-02).mp3","group":"Зелёная гниль"},{"n":20,"title":"Под кожей города","id":"rot-03","file":"20 - Под кожей города (rot-03).mp3","group":"Зелёная гниль"},{"n":21,"title":"Оранжерея без солнца","id":"rot-04","file":"21 - Оранжерея без солнца (rot-04).mp3","group":"Зелёная гниль"},{"n":22,"title":"Никто не отвечает","id":"data-01","file":"22 - Никто не отвечает (data-01).mp3","group":"Некрополь данных"},{"n":23,"title":"Последний пакет","id":"data-02","file":"23 - Последний пакет (data-02).mp3","group":"Некрополь данных"},{"n":24,"title":"Лица без имён","id":"data-03","file":"24 - Лица без имён (data-03).mp3","group":"Некрополь данных"},{"n":25,"title":"Копия копии","id":"data-04","file":"25 - Копия копии (data-04).mp3","group":"Некрополь данных"},{"n":26,"title":"Нет дна","id":"zero-01","file":"26 - Нет дна (zero-01).mp3","group":"Нулевой уровень"},{"n":27,"title":"Обратная сторона тишины","id":"zero-02","file":"27 - Обратная сторона тишины (zero-02).mp3","group":"Нулевой уровень"},{"n":28,"title":"До первого сигнала","id":"zero-03","file":"28 - До первого сигнала (zero-03).mp3","group":"Нулевой уровень"},{"n":29,"title":"Второй горизонт","id":"zero-04","file":"29 - Второй горизонт (zero-04).mp3","group":"Нулевой уровень"},{"n":30,"title":"Турникет закрыт","id":"boss-metro-01","file":"30 - Турникет закрыт (boss-metro-01).mp3","group":"Боссы"},{"n":31,"title":"Плата за выход","id":"boss-slums-01","file":"31 - Плата за выход (boss-slums-01).mp3","group":"Боссы"},{"n":32,"title":"Допуск к сборке","id":"boss-iron-01","file":"32 - Допуск к сборке (boss-iron-01).mp3","group":"Боссы"},{"n":33,"title":"Одна на всех","id":"boss-rot-01","file":"33 - Одна на всех (boss-rot-01).mp3","group":"Боссы"},{"n":34,"title":"Все голоса выключены","id":"boss-data-01","file":"34 - Все голоса выключены (boss-data-01).mp3","group":"Боссы"},{"n":35,"title":"За пределом снимка","id":"boss-zero-01","file":"35 - За пределом снимка (boss-zero-01).mp3","group":"Боссы"},{"n":36,"title":"Квартира 41","id":"secret-01","file":"36 - Квартира 41 (secret-01).mp3","group":"Секретные локации"},{"n":37,"title":"Передача без адреса","id":"secret-02","file":"37 - Передача без адреса (secret-02).mp3","group":"Секретные локации"},{"n":38,"title":"Под слоем пыли","id":"secret-03","file":"38 - Под слоем пыли (secret-03).mp3","group":"Секретные локации"},{"n":39,"title":"Неоновая лихорадка","id":"club-01","file":"39 - Неоновая лихорадка (club-01).mp3","group":"Ночной клуб"},{"n":40,"title":"До закрытия шлюза","id":"club-02","file":"40 - До закрытия шлюза (club-02).mp3","group":"Ночной клуб"},{"n":41,"title":"Свет на лицах","id":"club-03","file":"41 - Свет на лицах (club-03).mp3","group":"Ночной клуб"},{"n":42,"title":"Последний сеанс","id":"cinema-01","file":"42 - Последний сеанс (cinema-01).mp3","group":"Особые локации"},{"n":43,"title":"Ключ под ковриком","id":"court-01","file":"43 - Ключ под ковриком (court-01).mp3","group":"Особые локации"},{"n":44,"title":"Чужая остановка","id":"ghost-01","file":"44 - Чужая остановка (ghost-01).mp3","group":"Особые локации"},{"n":45,"title":"Нулевой пациент","id":"lab-01","file":"45 - Нулевой пациент (lab-01).mp3","group":"Особые локации"},{"n":46,"title":"На счёт восемь","id":"ring-01","file":"46 - На счёт восемь (ring-01).mp3","group":"Особые локации"},{"n":47,"title":"06-12","id":"memory-metro-01","file":"47 - 06-12 (memory-metro-01).mp3","group":"Воспоминания"},{"n":48,"title":"Последний поезд","id":"memory-metro-02","file":"48 - Последний поезд (memory-metro-02).mp3","group":"Воспоминания"},{"n":49,"title":"Три стука","id":"memory-metro-03","file":"49 - Три стука (memory-metro-03).mp3","group":"Воспоминания"},{"n":50,"title":"Последний свет","id":"memory-slums-01","file":"50 - Последний свет (memory-slums-01).mp3","group":"Воспоминания"},{"n":51,"title":"Окно пекарни","id":"memory-slums-02","file":"51 - Окно пекарни (memory-slums-02).mp3","group":"Воспоминания"},{"n":52,"title":"По сухим плитам","id":"memory-slums-03","file":"52 - По сухим плитам (memory-slums-03).mp3","group":"Воспоминания"},{"n":53,"title":"До конца смены","id":"memory-iron-01","file":"53 - До конца смены (memory-iron-01).mp3","group":"Воспоминания"},{"n":54,"title":"На весу","id":"memory-iron-02","file":"54 - На весу (memory-iron-02).mp3","group":"Воспоминания"},{"n":55,"title":"Четвёртая бригада","id":"memory-iron-03","file":"55 - Четвёртая бригада (memory-iron-03).mp3","group":"Воспоминания"},{"n":56,"title":"Покажите руки","id":"memory-rot-01","file":"56 - Покажите руки (memory-rot-01).mp3","group":"Воспоминания"},{"n":57,"title":"За стеклом","id":"memory-rot-02","file":"57 - За стеклом (memory-rot-02).mp3","group":"Воспоминания"},{"n":58,"title":"Третий бокс","id":"memory-rot-03","file":"58 - Третий бокс (memory-rot-03).mp3","group":"Воспоминания"},{"n":59,"title":"Слово на память","id":"memory-data-01","file":"59 - Слово на память (memory-data-01).mp3","group":"Воспоминания"},{"n":60,"title":"Не клади трубку","id":"memory-data-02","file":"60 - Не клади трубку (memory-data-02).mp3","group":"Воспоминания"},{"n":61,"title":"До звонка","id":"memory-data-03","file":"61 - До звонка (memory-data-03).mp3","group":"Воспоминания"},{"n":62,"title":"До нулевой отметки","id":"memory-zero-01","file":"62 - До нулевой отметки (memory-zero-01).mp3","group":"Воспоминания"},{"n":63,"title":"Малая мощность","id":"memory-zero-02","file":"63 - Малая мощность (memory-zero-02).mp3","group":"Воспоминания"},{"n":64,"title":"Вторая дорожка","id":"memory-zero-03","file":"64 - Вторая дорожка (memory-zero-03).mp3","group":"Воспоминания"},{"n":65,"title":"Эпилог","id":"epilogue","file":"65 - Эпилог (epilogue).mp3","group":"Пролог и эпилог"},{"n":66,"title":"Главное меню","id":"main-menu","file":"66 - Главное меню (main-menu).mp3","group":"Классические темы"},{"n":67,"title":"Мёртвое метро","id":"dead-transit","file":"67 - Мёртвое метро (dead-transit).mp3","group":"Классические темы"},{"n":68,"title":"Неоновые трущобы","id":"neon-slums","file":"68 - Неоновые трущобы (neon-slums).mp3","group":"Классические темы"},{"n":69,"title":"Железные недра","id":"iron-depths","file":"69 - Железные недра (iron-depths).mp3","group":"Классические темы"},{"n":70,"title":"Зелёная гниль","id":"green-rot","file":"70 - Зелёная гниль (green-rot).mp3","group":"Классические темы"},{"n":71,"title":"Некрополь данных","id":"data-necropolis","file":"71 - Некрополь данных (data-necropolis).mp3","group":"Классические темы"},{"n":72,"title":"Нулевой уровень","id":"zero-level","file":"72 - Нулевой уровень (zero-level).mp3","group":"Классические темы"},{"n":73,"title":"Боссы","id":"bosses","file":"73 - Боссы (bosses).mp3","group":"Классические темы"},{"n":74,"title":"Финальный бой","id":"final-boss","file":"74 - Финальный бой (final-boss).mp3","group":"Классические темы"}];
+const $ = id => document.getElementById(id);
+const audio = $("audio"), list = $("tracks"), search = $("search"), group = $("group");
+const base = "https://raw.githubusercontent.com/reptile1891/CyberBezdna/soundtrack/";
+let current = null, queue = tracks.slice(), visible = tracks.slice(), shuffled = false, repeat = false, seeking = false;
+let history = [], requestId = 0;
+const format = t => Number.isFinite(t) ? Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0") : "–:–";
+const normal = s => s.toLocaleLowerCase("ru").replace(/ё/g,"е");
+const url = t => base + encodeURIComponent(t.file);
+function setStatus(s){$("status").textContent=s;}
+function save(key,value){try{localStorage.setItem("neon-dive-music-"+key,String(value));}catch{}}
+function read(key){try{return localStorage.getItem("neon-dive-music-"+key);}catch{return null;}}
+const savedVolume=read("volume"); if(savedVolume!==null && Number.isFinite(Number(savedVolume)))$("volume").value=Math.min(1,Math.max(0,Number(savedVolume)));
+audio.volume=Number($("volume").value);
+for(const label of [...new Set(tracks.map(t=>t.group))]){const opt=document.createElement("option");opt.value=label;opt.textContent=label;group.append(opt);}
+function syncButtons(){
+  const playing=!audio.paused&&!audio.ended;
+  $("player").classList.toggle("playing",playing);
+  $("play").textContent=playing?"❚❚":"▶";$("play").setAttribute("aria-label",playing?"Пауза":"Воспроизвести");
+  $("prev").disabled=!current&&!visible.length;$("next").disabled=!current&&!visible.length;$("play").disabled=!current&&!visible.length;
+  for(const button of list.querySelectorAll("button[data-n]")){
+    const active=current&&Number(button.dataset.n)===current.n;
+    button.classList.toggle("active",Boolean(active));
+    button.setAttribute("aria-current",active?"true":"false");
+    button.querySelector(".mark").textContent=active&&playing?"❚❚":"▶";
+  }
+}
+function render(){
+  const q=normal(search.value.trim());
+  visible=tracks.filter(t=>(!group.value||t.group===group.value)&&(!q||normal(t.title+" "+t.group+" "+t.id+" "+String(t.n).padStart(2,"0")).includes(q)));
+  list.replaceChildren();
+  for(const t of visible){
+    const li=document.createElement("li"), b=document.createElement("button");
+    b.className="track";b.type="button";b.dataset.n=t.n;
+    const number=document.createElement("span");number.className="number";number.textContent=String(t.n).padStart(2,"0");
+    const text=document.createElement("span"),name=document.createElement("span"),meta=document.createElement("span"),mark=document.createElement("span");
+    name.className="trackname";name.textContent=t.title;meta.className="trackgroup";meta.style.display="block";meta.textContent=t.group;
+    mark.className="mark";mark.setAttribute("aria-hidden","true");mark.textContent="▶";
+    text.append(name,meta);b.append(number,text,mark);li.append(b);list.append(li);
+    b.addEventListener("click",()=>{if(current?.n===t.n){queue=visible.slice();togglePlay();}else{queue=visible.slice();history=[];select(t,true);}});
+  }
+  $("count").textContent=visible.length+" из "+tracks.length+" композиций";$("playList").disabled=!visible.length;syncButtons();
+}
+async function tryPlay(){
+  const id=++requestId;
+  try{await audio.play();}
+  catch(e){if(id===requestId&&e.name!=="AbortError")setStatus("Не удалось начать воспроизведение. Нажми ▶ ещё раз или открой MP3 по ссылке.");}
+}
+function select(t,playNow){
+  if(!t)return;
+  ++requestId;audio.pause();current=t;audio.src=url(t);
+  $("nowTitle").textContent=t.title;$("nowMeta").textContent=String(t.n).padStart(2,"0")+" / "+tracks.length+" · "+t.group;
+  $("rawLink").href=url(t);$("rawLink").hidden=false;
+  $("seek").disabled=true;$("seek").value=0;$("elapsed").textContent="0:00";$("duration").textContent="–:–";setStatus("");
+  try{window.history.replaceState(null,"","#"+encodeURIComponent(t.id));}catch{}
+  document.title=t.title+" · NEON DIVE";
+  if("mediaSession" in navigator && "MediaMetadata" in window){
+    try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:"NEON DIVE",album:"Original Soundtrack"});}catch{}
+  }
+  syncButtons();if(playNow)tryPlay();
+}
+function togglePlay(){
+  if(!current){queue=visible.slice();history=[];select(queue[0],true);return;}
+  if(audio.paused||audio.ended){setStatus("");tryPlay();}else{++requestId;audio.pause();}
+}
+function step(dir,auto=false){
+  if(!current){queue=visible.slice();history=[];select(queue[0],true);return;}
+  if(!queue.length)queue=tracks.slice();
+  let i=queue.findIndex(t=>t.n===current.n),target;
+  if(shuffled && dir<0 && history.length){target=history.pop();}
+  else if(shuffled && dir>0){
+    const options=queue.filter(t=>t.n!==current.n&&!history.some(h=>h.n===t.n));
+    if(options.length){history.push(current);target=options[Math.floor(Math.random()*options.length)];}
+    else if(repeat||!auto){history=[];const choices=queue.filter(t=>t.n!==current.n);target=choices[Math.floor(Math.random()*choices.length)]||queue[0];}
+  }else if(dir<0&&audio.currentTime>3){audio.currentTime=0;return;}
+  else{
+    const j=i<0?(dir>0?0:queue.length-1):i+dir;
+    target=queue[j]||((repeat||!auto)?queue[(j+queue.length)%queue.length]:null);
+  }
+  if(target)select(target,true);else syncButtons();
+}
+$("play").addEventListener("click",togglePlay);
+$("prev").addEventListener("click",()=>step(-1));$("next").addEventListener("click",()=>step(1));
+$("shuffle").addEventListener("click",()=>{shuffled=!shuffled;history=[];$("shuffle").setAttribute("aria-pressed",String(shuffled));});
+$("repeat").addEventListener("click",()=>{repeat=!repeat;$("repeat").setAttribute("aria-pressed",String(repeat));});
+$("playList").addEventListener("click",()=>{queue=visible.slice();history=[];select(shuffled?queue[Math.floor(Math.random()*queue.length)]:queue[0],true);});
+search.addEventListener("input",render);group.addEventListener("change",render);
+$("volume").addEventListener("input",()=>{audio.volume=Number($("volume").value);save("volume",audio.volume);});
+$("seek").addEventListener("input",()=>{seeking=true;const t=Number($("seek").value);$("elapsed").textContent=format(t);if(Number.isFinite(audio.duration))audio.currentTime=t;});
+$("seek").addEventListener("change",()=>{seeking=false;});
+$("seek").addEventListener("blur",()=>{seeking=false;});
+function updateTime(){const d=audio.duration,valid=Number.isFinite(d)&&d>0;$("seek").disabled=!valid;$("seek").max=valid?d:1;$("duration").textContent=format(d);if(!seeking){$("seek").value=valid?audio.currentTime:0;$("elapsed").textContent=format(audio.currentTime);}}
+audio.addEventListener("loadedmetadata",updateTime);audio.addEventListener("durationchange",updateTime);audio.addEventListener("timeupdate",updateTime);
+for(const ev of ["play","pause","ended"])audio.addEventListener(ev,syncButtons);
+audio.addEventListener("playing",()=>{setStatus("");syncButtons();});
+audio.addEventListener("waiting",()=>{if(!audio.paused)setStatus("Буферизация…");});
+audio.addEventListener("error",()=>{setStatus("Не удалось загрузить композицию. Проверь соединение или открой MP3 по ссылке.");syncButtons();});
+audio.addEventListener("ended",()=>step(1,true));
+if("mediaSession" in navigator){for(const [action,handler] of [["play",tryPlay],["pause",()=>audio.pause()],["previoustrack",()=>step(-1)],["nexttrack",()=>step(1)],["seekto",e=>{if(Number.isFinite(e.seekTime)&&Number.isFinite(audio.duration))audio.currentTime=Math.max(0,Math.min(audio.duration,e.seekTime));}]]){try{navigator.mediaSession.setActionHandler(action,handler);}catch{}}}
+function fromHash(){let hash="";try{hash=decodeURIComponent(location.hash.slice(1));}catch{}const t=tracks.find(t=>t.id===hash||String(t.n)===hash);if(t){queue=tracks.slice();history=[];select(t,false);}}
+render();fromHash();window.addEventListener("hashchange",fromHash);
+</script>
 </body>
 </html>
